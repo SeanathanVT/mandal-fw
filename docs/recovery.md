@@ -49,8 +49,8 @@ Caveats:
 - The PDF says the tool "may have compatibility problem with Linux System and Mac OS X".
   **Confirmed** (PDF note 2) — hence section 3.
 - Driver INFs in the tool reference `vid_10d6&pid_fe02` / `pid_ff76` (platform.md), while the
-  firmware INF says `10D6:1101`. Which PID appears in which mode is **open** — the human's
-  `lsusb` in normal vs forced-update mode settles it.
+  firmware INF says `10D6:1101`, and the human's `lsusb` confirmed it in normal mode
+  (2026-12-18). Which PID appears in forced-update mode is still **open**.
 
 ## 2. On-device self-update (UPGRADE.HEX) — Phase 5 path
 
@@ -100,8 +100,8 @@ hence the PDF's warning).
 
 ## 5. What the human should test (in order)
 
-1. `lsusb` in normal mode and in forced-update mode (hold Play ~10 s while connected) — records
-   which VID:PID appears where (settles the 1101 vs fe02/ff76 question).
+1. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). Remaining: `lsusb` in forced-update
+   mode (hold Play ~10 s while connected) — settles the fe02/ff76 question.
 2. Board photos (SoC + NAND markings) — names the flash part for the section 3 port.
 3. Phase 5: copy the built `UPGRADE.HEX` to a healthy unit and run Tools → Firmware upgrade;
    report success/failure, then revert.

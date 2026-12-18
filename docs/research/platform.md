@@ -27,7 +27,7 @@ Evidence: `strings -a -el` and plain `strings` over the files unpacked from `MSI
 
 **Confirmed (from the vendor PDF):** forced update: hold Play about 10 seconds while connected to the PC. Not yet tested on hardware.
 
-**Open:** the device's actual VID:PID in normal and forced-update modes. The decrypted firmware's `FWIM/config.bin` contains `0x10D6` and `0x1101` (Actions VID + a PID) plus `ACTIONS USB DISK FOB 2.00` / `ACTIONS USB DISK CDROM 1.00` strings — **hypothesis** that normal mode presents `10D6:1101`; would confirm: human `lsusb`.
+**Confirmed (2026-12-18, human `lsusb`):** normal mode (USB storage mounted) presents `10d6:1101` — matching `config.bin` and the tool's replace dialog. Linux names that PID "D-Wave 2GB MP4 Player / AK1025 MP3/MP4 Player" (a shared Actions alias, not our model). **Open:** the VID:PID in forced-update (ADFU) mode.
 
 ## Firmware image container
 
