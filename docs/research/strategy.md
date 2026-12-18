@@ -1,6 +1,7 @@
 # Strategy — Phase 2 branch decision
 
-Status: **draft for human approval** (2026-12-18). Branch chosen per the CLAUDE.md
+Status: **approved** 2026-12-18; Phase 3 executed the same day — results in
+[INVESTIGATION.md](../INVESTIGATION.md) §8. Branch chosen per the CLAUDE.md
 Phase 2 decision tree; every claim tagged **Confirmed** (evidence) or **Hypothesis**
 (what would confirm it). Predecessor: [INVESTIGATION.md](../INVESTIGATION.md).
 

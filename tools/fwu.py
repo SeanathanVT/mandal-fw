@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decrypt Actions FWU v3 firmware containers (.fw / UPGRADE.HEX).
+"""Decrypt (and re-encrypt) Actions FWU v3 firmware containers (.fw / UPGRADE.HEX).
 
 Port of the key derivation and body ciphers from Rockbox
 utils/atj2137/atjboottool (fwu.c + atj_tables.c + afi.c, GPL-2.0-or-later,
@@ -222,6 +222,25 @@ def atj2127_decrypt_sector(sec, session, rounds):
 
 def atj2127_decrypt(data, keybuf, rounds):
     return b"".join(atj2127_decrypt_sector(data[i:i + 512], keybuf, rounds)
+                    for i in range(0, len(data), 512))
+
+
+def atj2127_encrypt_sector(sec, session, rounds):
+    """Exact inverse of atj2127_decrypt_sector (a02fw._sector_crypt encrypt path);
+    the per-round XOR and key rotation are symmetric, so encrypt ∘ decrypt == identity."""
+    w = list(struct.unpack("<128I", sec))
+    s = struct.unpack("<8I", session)
+    key = [ATJ2127_KEY[i] ^ s[i] for i in range(8)]
+    for r in range(rounds):
+        b = w[r * 8:(r + 1) * 8]
+        c = [b[i] ^ key[i + 1] for i in range(7)] + [b[7] ^ key[1] ^ key[4]]
+        key = [key[0]] + key[2:8] + [c[7] ^ s[7]]
+        w[r * 8:(r + 1) * 8] = c
+    return struct.pack("<128I", *w)
+
+
+def atj2127_encrypt(data, keybuf, rounds):
+    return b"".join(atj2127_encrypt_sector(data[i:i + 512], keybuf, rounds)
                     for i in range(0, len(data), 512))
 
 

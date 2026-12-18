@@ -10,6 +10,8 @@ Decryption is implemented in [`tools/fwu.py`](../tools/fwu.py) — a stdlib-only
 
 The platform answers Phase 1's open questions: **Actions Semiconductor SoC, platform string `us215a`, ARM Thumb-2 (Cortex-M class) CPU, proprietary USDK130 RTOS-blob environment — not Android, not Linux.** USB VID:PID from the firmware itself: `10D6:1101`.
 
+The repack round trip (`tools/repack.py`) is script-verified: the no-op `.fw` rebuild is byte-identical, and the A02 LFI build reproduces the directory checksum and size a02-os read from a real player's NAND (§8).
+
 ---
 
 ## 1. Target
@@ -115,9 +117,31 @@ Done before the format was identified; kept because Phase 3+ may still need it. 
 
 Rejected alternatives: decompiling the `.pyo` bundle (unnecessary — scheme found in GPL sources); Ghidra/REA on the native DLLs (same); waiting for a human ADFU dump (still useful as backup + satisfies the backup rule, but no longer blocking).
 
-## 8. Open questions and next steps
+## 8. Phase 3 — repack round trip (2026-12-18)
 
-1. **Phase 3 — repack round trip:** build the LFI (`FWIMAGE.FW`) and/or `UPGRADE.HEX` from the FWIM set the way a02-os does (`build_lfi` + envelope splice + FwuTail checksums), verify with scripts, byte-identical no-op build.
+[`tools/repack.py`](../tools/repack.py) (new): no-op round trip + LFI/UPGRADE.HEX build.
+LFI/AFI/updater-check logic ported from a02-os `a02fw.py` + `mkupgrade.py` (MIT,
+(c) 2026 A02-OS contributors); container crypto from [`tools/fwu.py`](../tools/fwu.py)
+(ATJ2127 encryptor added there). Stdlib only, static analysis only, talks to no device.
+
+All results script-verified (the tool exits nonzero on any failed check):
+
+| Check | M3PL 20250704 | A02 (control) |
+|---|---|---|
+| `.fw` no-op re-encrypt | byte-identical, sha256 `2fb58b38…` = manifest pin | byte-identical, sha256 `45b19845…` = a02-os pin |
+| LFI build (FWIMAGE.FW) | 141 files, dir sum `0x6eaec5ff`, size `0x2ef9600`, sha256 `8b9a6eb7…` | 147 files, dir sum `0x3f85b825`, size `0x383f800`, sha256 `221e6b23…` |
+| LFI vs real-device control | — (no M3PL device data yet) | **dir sum + size equal a02-os's `STOCK_LFI_DIR_SUM`/`STOCK_LFI_SIZE`, read from a real A02 player's NAND** |
+| UPGRADE.HEX + updater-check replay | pass, sha256 `04767f8f…`, 49,299,456 B | pass, sha256 `93bb9023…` |
+| ATJ2127 encrypt∘decrypt identity | probe sector pass | same |
+
+Not verified yet: NAND-ID membership check (unit's NAND unknown — board photos pending);
+device-side acceptance of the M3PL UPGRADE.HEX (Phase 4/5, human flash).
+
+## 9. Open questions and next steps
+
+1. ~~Phase 3 — repack round trip~~ **Done 2026-12-18, §8.** Next: Phase 4 (recovery doc,
+   human-tested reflash) and Phase 5 (first harmless patch from the ranked candidates in
+   [strategy.md](research/strategy.md)).
 2. **Phase 5 patch candidate:** the 22 `.ap` modules / 21 `.sty` styles are the patch surface; pick a visible, low-risk change.
 3. Human items (unchanged): `lsusb` VID:PID in normal + forced-update mode; board photos (SoC + NAND markings); device firmware version (expect `1.56`); REA install decision.
 4. Optional: a second M3PL firmware version would allow cross-validating key derivation across builds.

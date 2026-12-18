@@ -17,4 +17,15 @@ RAR members carry an mtime of 2025-10-16.
 | A02 stock `.fw` (control) | `45b198455d310c15030506c1cefb654e65e505298d0cfa167fdfe1d550586484` | 60,745,728 | inside `AGPTEK_A02(20241019).rar` (SHA-256 `56b1feb77c1b81411c767bb57c86f3f82464974dbc8a200426fcf174dadac6d8`), from the a02-os vendor mirror |
 | A02 decrypted body (control) | `dd29194287946d6bf8c8e7ea127d990fd8616b0ab1f5c0925898b50facd9cbf1` | 60,743,680 | matches the a02-os `AFI_SHA` pin — verifies the decryptor end-to-end |
 
+## Repack artifacts (Phase 3, 2026-12-18)
+
+Built by `tools/repack.py`; all checks script-verified ([INVESTIGATION.md](INVESTIGATION.md) §8).
+
+| Artifact | SHA-256 | Size (bytes) | Note |
+|---|---|---|---|
+| M3PL `repacked.fw` (no-op) | `2fb58b38bce3f8c3237c12015e60d023c1afdf4a401244f6e6109490a466bc87` | 51,116,032 | byte-identical to stock |
+| M3PL `FWIMAGE.FW` (LFI) | `8b9a6eb73bdb1695bc74ab1cf6e605c4c5f0df0e0513905f23fad6fcaec82029` | 49,255,936 | dir sum `0x6eaec5ff`, 141 files |
+| M3PL `UPGRADE.HEX` | `04767f8f83b7d06db4e96fbc21abea736cdfd649f6cd7c6e6cc71dc8573375e0` | 49,299,456 | updater-check replay passes; device acceptance pending (Phase 4/5) |
+| A02 `FWIMAGE.FW` (control) | `221e6b23e2fb3c7ab25c855fa321c278703f8dc6b060d9f4aa92d00c17c2c462` | 58,980,352 | dir sum `0x3f85b825` = a02-os `STOCK_LFI_DIR_SUM` read from a real player's NAND |
+
 Container format, key derivation and verification log: [INVESTIGATION.md](INVESTIGATION.md).

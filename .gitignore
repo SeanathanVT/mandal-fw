@@ -1,3 +1,5 @@
 work/
 firmware/
 tmp/
+__pycache__/
+*.pyc
