@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-18 (Phase 3 repack session).
+Last updated: 2026-12-18 (Phase 4 recovery session).
 
 ## Confirmed
 
@@ -11,6 +11,7 @@ Last updated: 2026-12-18 (Phase 3 repack session).
 - USB VID `10D6`, PID `1101` appear in the firmware's `config.bin` (normal-mode guess, pending device check).
 - Phase 2 branch chosen: **RTOS blob**; the M3PL carries the same on-device updater pair a02-os reversed on the A02 — `FWIM/fwupdate.AP` + `FWIM/FWDec.al`; A02 flow is checksum-only, no signature. Plan approved: [strategy.md](strategy.md).
 - **Phase 3 repack round trip** ([INVESTIGATION.md](../INVESTIGATION.md) §8): [`tools/repack.py`](../tools/repack.py) rebuilds the stock `.fw` byte-identically (both M3PL and A02), builds the LFI + UPGRADE.HEX with the updater's own checksum checks replayed; the A02 LFI dir sum `0x3f85b825` / size `0x383f800` equal the values a02-os read from a real player's NAND.
+- **Phase 4 recovery doc drafted** ([recovery.md](recovery.md)): vendor forced-flash procedure from the upgrade PDF (Play ~10 s while connected; FLASH擦除 must stay unchecked; the tool's replace dialog shows VID `10D6` PID `1101`, matching `config.bin`), plus the UPGRADE.HEX self-update and a02-os-proven ADFU rewrite paths.
 
 ## Open
 
@@ -18,6 +19,7 @@ Last updated: 2026-12-18 (Phase 3 repack session).
 - Fitted NAND flash part (board photos / `flash_id.bin` table analysis).
 - Device VID:PID in normal and ADFU modes (human `lsusb`).
 - Device-side acceptance of a built UPGRADE.HEX (Phase 4/5: recovery doc + first patch flash).
+- **Phase 4 exit:** human confirms a stock reflash worked ([recovery.md](recovery.md) §6).
 - Whether a read-only flash dump is possible over ADFU.
 
 ## Next (needs the human)
@@ -27,3 +29,4 @@ Last updated: 2026-12-18 (Phase 3 repack session).
 3. Board photos showing the SoC and flash chip markings.
 4. Device's current firmware version (from its settings screen; expect `1.56`).
 5. Decide on REA install ([rea.md](rea.md)).
+6. Phase 4 test: run the recovery paths in [recovery.md](recovery.md) §5 on a healthy unit and record the outcome in §6.
