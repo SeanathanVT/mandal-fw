@@ -8,3 +8,13 @@
 | 20250704 | `AGPTEK_M3PL(20250704) Upgrade Instructions.pdf` | `20005121aec187ba8e3cfdeed7c5f421b3930bc8f9cbefbd7adceccd00a25b06` | 704,260 | inside the RAR |
 
 RAR members carry an mtime of 2025-10-16.
+
+## Decrypted result (2026-12-18)
+
+| Artifact | SHA-256 | Size (bytes) | Note |
+|---|---|---|---|
+| M3PL decrypted body (`decrypted_rc4.bin`) | `24685d9e632260f8fc56564e35549b0ae08dec57f8d09ff5378def631189596d` | 51,113,984 | SQLite firmware database; produced by `tools/fwu.py`, all self-checks pass |
+| A02 stock `.fw` (control) | `45b198455d310c15030506c1cefb654e65e505298d0cfa167fdfe1d550586484` | 60,745,728 | inside `AGPTEK_A02(20241019).rar` (SHA-256 `56b1feb77c1b81411c767bb57c86f3f82464974dbc8a200426fcf174dadac6d8`), from the a02-os vendor mirror |
+| A02 decrypted body (control) | `dd29194287946d6bf8c8e7ea127d990fd8616b0ab1f5c0925898b50facd9cbf1` | 60,743,680 | matches the a02-os `AFI_SHA` pin — verifies the decryptor end-to-end |
+
+Container format, key derivation and verification log: [INVESTIGATION.md](INVESTIGATION.md).

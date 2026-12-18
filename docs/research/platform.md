@@ -13,9 +13,13 @@ Evidence: `strings -a -el` and plain `strings` over the files unpacked from `MSI
 
 ## SoC part, CPU architecture, OS
 
-**Open.** No chip part number appears in tool strings. The firmware image has no plaintext to fingerprint (below).
+**Confirmed (2026-12-18, from the decrypted firmware — see [INVESTIGATION.md](../INVESTIGATION.md)):**
 
-**Hypothesis:** an Actions Bluetooth audio SoC running an RTOS, not Android or Linux. Basis: an Actions audio production tool with BT MAC provisioning; Actions' current audio SoCs ship RTOS SDKs. Would confirm: board photo of the SoC marking, or a decoded firmware image.
+- Platform string `us215a` (`FW_TYPE` table = `US215A`; the string also appears in `FWIM/config.bin`). SDK: `USDK130`, SDK build `20121228_SVN9494_Formal_AddUHost`, firmware version `1.10` + `1.56`.
+- CPU: **ARM Thumb-2 (Cortex-M class)** — instruction patterns in `ADFUS.BIN` (ADFU download loader), `PLOG/welcome.bin`, `HWSC/nandhwsc.bin`.
+- OS: **proprietary Actions USDK blob environment — not Android, not Linux.** No kernel/init/filesystem in any of the 174 extracted files; `.ap`/`.sty`/`.drv` module architecture.
+
+**Hypothesis:** the commercial part number behind `us215a` is an Actions ATS215x/ATJ215x-class part (community toolkit `zanzipanzi/atj2157-player-toolkit` suggests the family), exact core Cortex-M3 vs M4 unknown. Would confirm: board photo of the SoC marking; Ghidra/REA disassembly of ADFUS.BIN.
 
 ## USB modes
 
@@ -23,7 +27,7 @@ Evidence: `strings -a -el` and plain `strings` over the files unpacked from `MSI
 
 **Confirmed (from the vendor PDF):** forced update: hold Play about 10 seconds while connected to the PC. Not yet tested on hardware.
 
-**Open:** the device's actual VID:PID in normal and forced-update modes.
+**Open:** the device's actual VID:PID in normal and forced-update modes. The decrypted firmware's `FWIM/config.bin` contains `0x10D6` and `0x1101` (Actions VID + a PID) plus `ACTIONS USB DISK FOB 2.00` / `ACTIONS USB DISK CDROM 1.00` strings — **hypothesis** that normal mode presents `10D6:1101`; would confirm: human `lsusb`.
 
 ## Firmware image container
 
@@ -32,4 +36,4 @@ Evidence: `strings -a -el` and plain `strings` over the files unpacked from `MSI
 - Bytes 0x00-0x0E: `11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff`, then `75 00 f8 0b 03 00 02 00 00`.
 - Shannon entropy is 8.00 bits/byte in every 1 MiB window. No 4 KiB block has fewer than 64 distinct byte values. `strings -n 8` finds only noise.
 
-**Hypothesis:** the payload after the header is encrypted (compression alone usually leaves some low-entropy headers or tables). Would confirm: documenting the header fields and how the vendor tool reads the file.
+**Resolved (2026-12-18):** the payload is an **Actions FWU v3** container — ECIES session-key envelope + RC4 body; the body is a SQLite firmware database (174 files, 141 `FWIM` modules). Full format, key derivation and verification in [INVESTIGATION.md](../INVESTIGATION.md); decryptor: [`tools/fwu.py`](../../tools/fwu.py).
