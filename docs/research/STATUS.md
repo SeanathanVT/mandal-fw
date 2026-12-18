@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-18 (Phase 5 vetting session).
+Last updated: 2026-12-18 (NAND/boot analysis + firmware cross-validation).
 
 ## Confirmed
 
@@ -13,21 +13,22 @@ Last updated: 2026-12-18 (Phase 5 vetting session).
 - **Phase 3 repack round trip** ([INVESTIGATION.md](../INVESTIGATION.md) §8): [`tools/repack.py`](../tools/repack.py) rebuilds the stock `.fw` byte-identically (both M3PL and A02), builds the LFI + UPGRADE.HEX with the updater's own checksum checks replayed; the A02 LFI dir sum `0x3f85b825` / size `0x383f800` equal the values a02-os read from a real player's NAND.
 - **Phase 4 recovery doc drafted** ([recovery.md](recovery.md)): vendor forced-flash procedure from the upgrade PDF (Play ~10 s while connected; FLASH擦除 must stay unchecked; the tool's replace dialog shows VID `10D6` PID `1101`, matching `config.bin`), plus the UPGRADE.HEX self-update and a02-os-proven ADFU rewrite paths.
 - **Phase 5 first patch vetted** ([first-patch.md](first-patch.md)): `FWIM/alarm1.mp3` (alarm sound, loaded by name from `alarm.ap`) is the recommended data-only change; `tools/repack.py --replace NAME=PATH` builds patched UPGRADE.HEX, verified identity- and delta-clean against the stock build.
+- **NAND/boot analysis** ([nand-boot-analysis.md](nand-boot-analysis.md)): flash_id.bin (287 records, 53 gated) is byte-identical across 4 firmware versions (2024-04 → 2025-07); BREC/FWSC structure stable; key derivation consistent.
 
 ## Open
 
 - Commercial SoC part number and exact ARM core (board photos / REA).
-- Fitted NAND flash part (board photos / `flash_id.bin` table analysis).
+- Fitted NAND flash part: one of 53 gated records in flash_id.bin (board photos or hardware scan).
 - Device VID:PID in ADFU / forced-update mode (human `lsusb`; normal mode confirmed `10d6:1101` on 2026-12-18).
 - Device-side acceptance of a built UPGRADE.HEX (Phase 4/5: recovery doc + first patch flash).
 - **Phase 4 exit:** human confirms a stock reflash worked ([recovery.md](recovery.md) §6).
 - **Phase 5 exit:** human flashes the patched UPGRADE.HEX, confirms the new alarm sound and the revert ([first-patch.md](first-patch.md)).
-- Whether a read-only flash dump is possible over ADFU.
+- Whether a read-only flash dump is possible over ADFU (M3PL may not have a button-triggered ADFU mode; vendor tool works over normal USB).
 
 ## Next (needs the human)
 
 1. ~~Review and approve strategy.md~~ **Approved 2026-12-18** ([strategy.md](strategy.md)).
-2. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). Remaining: `lsusb` in forced-update mode (hold Play ~10 s while connected) — the ADFU PID the dump port needs.
+2. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). **ADFU trigger uncertain:** the PDF's "long-press Play ~10 s" is a driver-install fallback for unrecognized devices, not an ADFU entry; the M3PL vendor tool works over normal USB (MSC mode). The M3PL may not have a button-triggered ADFU mode like the A02 (`10d6:10d6`). Pending investigation.
 3. Board photos showing the SoC and flash chip markings.
 4. Device's current firmware version (from its settings screen; expect `1.56`).
 5. Decide on REA install ([rea.md](rea.md)).
