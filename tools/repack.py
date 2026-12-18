@@ -6,16 +6,18 @@ from a02-os tools/flash/{a02fw,mkupgrade}.py (MIT, (c) 2026 A02-OS
 contributors); container crypto from tools/fwu.py (Rockbox-derived, see
 its docstring). Static analysis only; talks to no device. Stdlib only.
 
-Usage: repack.py <stock.fw> <outdir>
+Usage: repack.py <stock.fw> <outdir> [--replace NAME=PATH]
   1. decrypt the stock .fw, re-encrypt it, assert the result is
      byte-identical (no-op round trip of the container)
   2. build the LFI (FWIMAGE.FW) from the FWIM set exactly like the vendor
-     Maker, verify it the way fwupdate.AP does
+     Maker, verify it the way fwupdate.AP does; --replace swaps one FWIM
+     file's bytes (the Phase 5 patch hook)
   3. build AFI{FWIMAGE.FW, FLASH_ID.BIN} + UPGRADE.HEX, verify by an
      independent unwrap replaying the on-device updater's checks
 Writes repacked.fw, FWIMAGE.FW, UPGRADE.HEX; prints sha256 + sizes.
 Exits nonzero on any failed check.
 """
+import argparse
 import hashlib
 import sqlite3
 import struct
@@ -79,10 +81,16 @@ class FirmwareDB:
 
 # ---------------------------------------------------------------- LFI (FWIMAGE.FW)
 
-def build_lfi(db):
+def build_lfi(db, replace=None):
     """Build the LFI exactly like the vendor Maker: FWIM files in table order,
-    zero-padded to 512-byte sectors, packed from sector 16."""
-    files = db.files("FWIM")
+    zero-padded to 512-byte sectors, packed from sector 16. `replace` maps an
+    8.3 name to new bytes (the patch hook); unused keys are an error."""
+    replace = {k.upper(): v for k, v in (replace or {}).items()}
+    files = []
+    for name, blob in db.files("FWIM"):
+        files.append((name, replace.pop(name.upper(), blob)))
+    if replace:
+        raise ValueError("replace: not in the firmware: %s" % ", ".join(replace))
     if len(files) > LFI_DIR_MAX:
         raise ValueError("too many files for the LFI directory")
 
@@ -282,11 +290,14 @@ def device_check(h, nand_id=None, log=print):
 # ---------------------------------------------------------------- main
 
 def main():
-    if len(sys.argv) != 3:
-        print(__doc__)
-        return 2
-    stock = Path(sys.argv[1]).read_bytes()
-    outdir = Path(sys.argv[2])
+    ap = argparse.ArgumentParser(description="Repack an Actions FWU v3 firmware (see module docstring).")
+    ap.add_argument("fw")
+    ap.add_argument("outdir")
+    ap.add_argument("--replace", action="append", default=[], metavar="NAME=PATH",
+                    help="swap one FWIM file's bytes (Phase 5 patch hook)")
+    a = ap.parse_args()
+    stock = Path(a.fw).read_bytes()
+    outdir = Path(a.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
 
     # cipher self-check: no official UPGRADE.HEX exists to test against, so
@@ -322,7 +333,10 @@ def main():
 
     print("== LFI build ==")
     db = FirmwareDB(plain)
-    lfi = build_lfi(db)
+    rep = {k: Path(p).read_bytes() for k, p in (x.split("=", 1) for x in a.replace)}
+    if rep:
+        print("  replaced :", ", ".join(sorted(rep)))
+    lfi = build_lfi(db, rep)
     d = parse_lfi(lfi)
     print("  files    : %d (LFI dir max %d)" % (len(d), LFI_DIR_MAX))
     print("  dir sum  : 0x%08x" % sum32(lfi[0x200:0x2000]))
