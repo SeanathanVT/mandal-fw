@@ -18,7 +18,7 @@ pair — same flow assumed, unproven until a flash. Consequences:
 
 | # | Candidate | Where | Reference found | Verdict |
 |---|---|---|---|---|
-| 1 | `FWIM/alarm1.mp3` (7,224 B, ID3v2.3 MP3) | FWIM | `alarm.ap` @17068 loads it **by name** | **Recommended** — audible + visible, data-only, name stays |
+| 1 | `FWIM/alarm1.mp3` (7,224 B, ID3v2.3 MP3) | FWIM | `alarm.ap` @17068 loads it **by name** — **confirmed in binary** 2026-12-19: string `alarm1.mp3` at `alarm.ap` file offset 0x42ac = 17068 ([module-re.md](module-re.md)) | **Recommended** — audible + visible, data-only, name stays |
 | 2 | `FWIM/legal.txt` (71 B ASCII) | FWIM | none in tree | Weak — display path unproven |
 | 3 | `FWIM/m_type.txt` (139 B format list) | FWIM | none in tree | Weak |
 | 4 | `FWIM/setting.ini` (`[LANG] CHI=19`) | FWIM | none in tree | Weak — first-boot language semantics unknown |

@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-18 (NAND/boot analysis + firmware cross-validation).
+Last updated: 2026-12-19 (REA installed; first module RE pass).
 
 ## Confirmed
 
@@ -15,16 +15,17 @@ Last updated: 2026-12-18 (NAND/boot analysis + firmware cross-validation).
 - **Phase 5 first patch vetted** ([first-patch.md](first-patch.md)): `FWIM/alarm1.mp3` (alarm sound, loaded by name from `alarm.ap`) is the recommended data-only change; `tools/repack.py --replace NAME=PATH` builds patched UPGRADE.HEX, verified identity- and delta-clean against the stock build.
 - **NAND/boot analysis** ([nand-boot-analysis.md](nand-boot-analysis.md)): flash_id.bin (287 records, 53 gated) is byte-identical across 4 firmware versions (2024-04 → 2025-07); BREC/FWSC structure stable; key derivation consistent.
 - **ADFU trigger investigation** ([adfu-dump-design.md](adfu-dump-design.md)): **dead** — human test (power off → hold Play → plug in USB) shows the device enumerates as `10d6:1101` (normal MSC mode), not an ADFU PID. The M3PL does not have a button-triggered ADFU mode like the A02. The update is always initiated through the vendor tool's protocol over normal USB. The "read-only ADFU dump" approach is not viable.
+- **REA/Ghidra installed and proven** ([rea.md](rea.md)): Ghidra 12.2 + JDK 25 + locally built linux/arm64 native decompiler (official archive ships none); `rea doctor` healthy. First RE pass ([module-re.md](module-re.md)): `.ap` container format decoded (code at file 0x2800 → 0x110000, data → 0x200000); `fwupdate.AP` names the package components (`UPGRADE HEX`, `BTUPG.HEX`, `FWIMAGE FW`, `FLASH_IDBIN`, `CARDBREC`) and its module deps; `alarm.ap`'s `alarm1.mp3` string confirmed at offset 0x42ac = 17068; Thumb-2 confirmed end-to-end (136 functions decompiled, 0 failures).
 
 ## Open
 
-- Commercial SoC part number and exact ARM core (board photos / REA).
+- Commercial SoC part number and exact ARM core (board photos; the REA disassembly part is done — [module-re.md](module-re.md)).
 - Fitted NAND flash part: one of 53 gated records in flash_id.bin (board photos or hardware scan).
 - Device VID:PID in ADFU / forced-update mode (human `lsusb`; normal mode confirmed `10d6:1101` on 2026-12-18).
 - Device-side acceptance of a built UPGRADE.HEX (Phase 4/5: recovery doc + first patch flash).
 - **Phase 4 exit:** human confirms a stock reflash worked ([recovery.md](recovery.md) §6).
 - **Phase 5 exit:** human flashes the patched UPGRADE.HEX, confirms the new alarm sound and the revert ([first-patch.md](first-patch.md)).
-- Whether a read-only flash dump is possible over ADFU (M3PL may not have a button-triggered ADFU mode; vendor tool works over normal USB).
+- Updater's exact validation algorithm (checksum-only vs signature): strings prove the component vocabulary, not the check. Next RE target: the `FLASH_IDBIN`/`CARDBREC` message handler; blocked on the data-section file→RAM mapping (no vendor linker map). See [module-re.md](module-re.md).
 
 ## Next (needs the human)
 
@@ -32,6 +33,6 @@ Last updated: 2026-12-18 (NAND/boot analysis + firmware cross-validation).
 2. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). **ADFU trigger uncertain:** the PDF's "long-press Play ~10 s" is a driver-install fallback for unrecognized devices, not an ADFU entry; the M3PL vendor tool works over normal USB (MSC mode). The M3PL may not have a button-triggered ADFU mode like the A02 (`10d6:10d6`). Pending investigation.
 3. Board photos showing the SoC and flash chip markings.
 4. Device's current firmware version (from its settings screen; expect `1.56`).
-5. Decide on REA install ([rea.md](rea.md)).
+5. ~~Decide on REA install~~ **Done 2026-12-19** ([rea.md](rea.md)); MCP tools need an OpenCode restart to appear in a session started before the install.
 6. Phase 4 test: run the recovery paths in [recovery.md](recovery.md) §5 on a healthy unit and record the outcome in §6.
 7. Phase 5 test: flash the patched `UPGRADE.HEX` (new `alarm1.mp3`), confirm the alarm sound and the revert ([first-patch.md](first-patch.md)).
