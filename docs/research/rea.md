@@ -62,3 +62,29 @@ Notes:
   `base_address` maps file offset 0 to the given address.
 - Binwalk/Unblob remain x64-verified only; the FWU container is already decoded by
   [`tools/fwu.py`](../../tools/fwu.py), so this has not blocked anything.
+
+## Persistence and rebuild (ephemeral container)
+
+The dev container is ephemeral; **only `/root` persists**. Everything needed is now
+under `/root`; the original installs in `/opt` and `/usr/lib/jvm` are left in place
+but unreferenced (they vanish on reset anyway):
+
+| Path | Contents |
+|---|---|
+| `/root/opt/ghidra_12.2_PUBLIC` | Ghidra 12.2 + built linux/arm64 decompiler |
+| `/root/opt/jdk-25` | JDK 25, relocated (verified working) |
+| `/root/opt/bin/rea` | CLI wrapper resolving the npx-cached installation |
+| `/root/.npm/_npx/…` | rea-agents 7.2.0 package |
+| `/root/.config/opencode/opencode.jsonc` | MCP registration; `environment` → `/root/opt` paths |
+| `/root/.config/opencode/skills/` | REA skill |
+| `/root/.bashrc` | `GHIDRA_INSTALL_DIR` / `JAVA_HOME` / `PATH` |
+
+Rebuild from zero (new machine, or after `/root` is wiped):
+
+```bash
+bash tools/bootstrap-dev-env.sh
+```
+
+Sha256-pinned Ghidra download, aarch64 decompiler build, OpenCode registration,
+doctor verification — idempotent (skips existing end states), tested 2026-12-19.
+A running MCP server picks up registration changes only at restart/respawn.
