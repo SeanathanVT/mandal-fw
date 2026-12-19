@@ -1,8 +1,8 @@
 # Design — read-only ADFU flash dump for M3PL
 
-Status: **blocked — ADFU trigger mechanism unclear** (2026-12-19). The M3PL has ADFU capability (ADFUS.BIN exists), but the vendor tool works over normal USB (MSC mode), and the "long-press Play" is a driver-install fallback, not an ADFU trigger. The M3PL may not have a button-triggered ADFU mode like the A02 (`10d6:10d6`). The design assumes a button-triggered ADFU mode; if the M3PL doesn't have one, this approach may not be viable.
+Status: **dead — no button-triggered ADFU mode** (2026-12-19). Human test: power off → hold Play → plug in USB. Result: device boots normally, enumerates as `10d6:1101` (normal MSC mode), not an ADFU PID. The M3PL does not have a button-triggered ADFU mode like the A02 (`10d6:10d6`). The update is always initiated through the vendor tool's protocol over normal USB (MSC mode).
 
-**Open question:** does the M3PL have a button-triggered ADFU mode, or is the update always initiated through the vendor tool's protocol over normal USB? Would confirm: human test (try cold-boot ADFU entry on the M3PL) or RE of the vendor tool's USB protocol.
+**Conclusion:** the "read-only ADFU dump" approach is not viable for the M3PL. The device has ADFU capability (ADFUS.BIN exists), but it is not user-accessible via buttons. The vendor tool's flow (tool detects device over MSC → initiates update) is the only update path.
 
 ## Intent and why
 

@@ -14,7 +14,7 @@ Last updated: 2026-12-18 (NAND/boot analysis + firmware cross-validation).
 - **Phase 4 recovery doc drafted** ([recovery.md](recovery.md)): vendor forced-flash procedure from the upgrade PDF (Play ~10 s while connected; FLASH擦除 must stay unchecked; the tool's replace dialog shows VID `10D6` PID `1101`, matching `config.bin`), plus the UPGRADE.HEX self-update and a02-os-proven ADFU rewrite paths.
 - **Phase 5 first patch vetted** ([first-patch.md](first-patch.md)): `FWIM/alarm1.mp3` (alarm sound, loaded by name from `alarm.ap`) is the recommended data-only change; `tools/repack.py --replace NAME=PATH` builds patched UPGRADE.HEX, verified identity- and delta-clean against the stock build.
 - **NAND/boot analysis** ([nand-boot-analysis.md](nand-boot-analysis.md)): flash_id.bin (287 records, 53 gated) is byte-identical across 4 firmware versions (2024-04 → 2025-07); BREC/FWSC structure stable; key derivation consistent.
-- **ADFU trigger investigation** ([adfu-dump-design.md](adfu-dump-design.md)): ADFUS.BIN exists (4,980-byte ARM Thumb-2 loader), but the vendor tool works over normal USB (MSC mode); the M3PL may not have a button-triggered ADFU mode like the A02. Design blocked pending confirmation.
+- **ADFU trigger investigation** ([adfu-dump-design.md](adfu-dump-design.md)): **dead** — human test (power off → hold Play → plug in USB) shows the device enumerates as `10d6:1101` (normal MSC mode), not an ADFU PID. The M3PL does not have a button-triggered ADFU mode like the A02. The update is always initiated through the vendor tool's protocol over normal USB. The "read-only ADFU dump" approach is not viable.
 
 ## Open
 
