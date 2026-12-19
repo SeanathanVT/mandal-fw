@@ -30,14 +30,28 @@ else
     rm -f /tmp/ghidra_12.2.zip
 fi
 
-# 2. JDK 25 (Ghidra 12.2 requires >= 25; the launcher needs javac too):
-#    prefer the persistent copy, else install from AppStream.
-if [ -x "$JDK_DIR/bin/java" ]; then
+# 2. JDK 25 (Ghidra 12.2 requires >= 25; the launcher needs javac too).
+#    The RHEL java-25 package symlinks conf/ to /etc/java (ephemeral), so
+#    the persistent copy must dereference symlinks (cp -aL). Validate by
+#    initializing the security classes for real: java -version does not
+#    touch them, so a broken copy passes that check and fails later.
+jdk_ok() {
+    [ -x "$1/bin/java" ] && [ -f "$1/conf/security/java.security" ] || return 1
+    printf 'public class T { public static void main(String[] a) throws Exception { java.security.MessageDigest.getInstance("SHA-256"); } }' \
+        > /tmp/jdk-sectest.java
+    "$1/bin/java" /tmp/jdk-sectest.java >/dev/null 2>&1
+    local rc=$?
+    rm -f /tmp/jdk-sectest.java
+    return $rc
+}
+if jdk_ok "$JDK_DIR"; then
     log "JDK already present at $JDK_DIR"
 else
     dnf install -y java-25-openjdk java-25-openjdk-devel
-    JDK_DIR=/usr/lib/jvm/java-25-openjdk
-    log "Installed system JDK 25 at $JDK_DIR"
+    rm -rf "$JDK_DIR"
+    cp -aL /usr/lib/jvm/java-25-openjdk "$JDK_DIR"
+    jdk_ok "$JDK_DIR" || { log "ERROR: JDK smoke test failed after copy"; exit 1; }
+    log "Installed JDK 25 (dereferenced copy) at $JDK_DIR"
 fi
 
 # 3. Native decompiler for linux/arm64 (the official archive ships x86_64/win

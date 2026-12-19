@@ -88,3 +88,8 @@ bash tools/bootstrap-dev-env.sh
 Sha256-pinned Ghidra download, aarch64 decompiler build, OpenCode registration,
 doctor verification — idempotent (skips existing end states), tested 2026-12-19.
 A running MCP server picks up registration changes only at restart/respawn.
+
+The JDK copy dereferences symlinks (`cp -aL`) and is validated by initializing
+the security classes: the RHEL java-25 package symlinks `conf/` to `/etc/java`,
+which is ephemeral, and `java -version` does not touch those classes, so a
+broken copy would otherwise pass a naive check and fail at analysis time.
