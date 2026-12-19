@@ -19,7 +19,7 @@ Evidence: `strings -a -el` and plain `strings` over the files unpacked from `MSI
 - CPU: **ARM Thumb-2 (Cortex-M class)** — instruction patterns in `ADFUS.BIN` (ADFU download loader), `PLOG/welcome.bin`, `HWSC/nandhwsc.bin`. **Upgraded 2026-12-19:** full Ghidra decode of `ADFUS.BIN` (42 functions) and `fwupdate.AP` (94 functions) confirms valid Thumb-2 end-to-end — see [module-re.md](module-re.md).
 - OS: **proprietary Actions USDK blob environment — not Android, not Linux.** No kernel/init/filesystem in any of the 174 extracted files; `.ap`/`.sty`/`.drv` module architecture.
 
-**Hypothesis:** the commercial part number behind `us215a` is an Actions ATS215x/ATJ215x-class part (community toolkit `zanzipanzi/atj2157-player-toolkit` suggests the family), exact core Cortex-M3 vs M4 unknown. Would confirm: board photo of the SoC marking. (The Ghidra/REA disassembly part of the old confirmation list is done — [module-re.md](module-re.md); it confirms Thumb-2 but not the exact core.)
+**Hypothesis:** the commercial part number behind `us215a` is an Actions ATS215x/ATJ215x-class part (community toolkit `zanzipanzi/atj2157-player-toolkit` suggests the family), exact core Cortex-M3 vs M4 unknown. Board inspection declined (2026-12-19); the part number stays Hypothesis. (The Ghidra/REA disassembly part of the old confirmation list is done — [module-re.md](module-re.md); it confirms Thumb-2 but not the exact core.)
 
 ## USB modes
 

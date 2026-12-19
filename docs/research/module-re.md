@@ -1,9 +1,10 @@
 # Module reverse-engineering (REA/Ghidra)
 
-Status: **first pass complete** (2026-12-19). Static analysis of `ADFUS.BIN`, `fwupdate.AP`
-and `alarm.ap` from the decrypted 20250704 firmware. No device interaction. Toolchain
-record and evidence IDs in [rea.md](rea.md); decompiled output kept under
-`work/probe/rea-out*/` (git-ignored scratch).
+Status: **second pass complete** (2026-12-19). Static analysis of `ADFUS.BIN`,
+`fwupdate.AP` and `alarm.ap` from the decrypted 20250704 firmware, plus an
+A02↔M3PL cross-device diff. No device interaction. Toolchain record and
+evidence IDs in [rea.md](rea.md); decompiled output kept under
+`work/probe/rea-out*/` and `work/probe/rea-diff/` (git-ignored scratch).
 
 ## `.ap`/`.drv`/`.al` module container
 
@@ -48,12 +49,43 @@ package — **Confirmed** (strings present, REA `list_strings`/`search_strings`)
 This matches the package layout we already knew (UPGRADE.HEX carries FWIMAGE.FW +
 flash_id.bin + BREC files): the updater recognises those components by name.
 
-**Open:** the exact validation algorithm (checksum-only vs signature) — the string
-evidence does not decide it. Next: trace the message handler that consumes
-`FLASH_IDBIN`/`CARDBREC` entries. Blocker: the data section's file→RAM mapping is
-unresolved (pool words target `0x2000xx` runtime addresses; no vendor map), so
-Ghidra xrefs from code to data come back empty. Would confirm: RE of the handler
-with a manual data-section mapping, or the vendor tool's behaviour.
+**Resolved 2026-12-19:** the validation algorithm is unchanged from the A02 that
+a02-os reversed — see [Cross-device diff](#cross-device-diff-a02-vs-m3pl-updater).
+The data-section file→RAM mapping was not required for this question.
+
+## Cross-device diff: A02 vs M3PL updater
+
+Question: did the M3PL build change the validation algorithm (checksum vs
+signature) relative to the A02 that a02-os reversed? Answer: **no — same code,
+different build layout.**
+
+**Confirmed** (byte-level; both firmwares local, 2026-12-19):
+
+- `FWDec.al` (decrypt module): byte-identical, `d9f8d61b…` on both devices.
+- `fwupdate.AP`: same size (76,800 B) and section layout; different hashes
+  (A02 `f2382593…`, M3PL `768778b4…`). Code-section differences are confined to
+  file `0x2a9c–0x2b06` plus 27 scattered single bytes (branch-target and pool
+  adjustments).
+- Inside that window both builds hold the same functions in a different order:
+  M3PL = `[44-byte blob][fn P][Q]`, A02 = `[P][blob][Q]`. The blob — 22 `svc`
+  instructions — is byte-identical; Ghidra fragments it into pseudo-functions,
+  so per-function counts in that window are analysis artifacts. The scan loop at
+  `0x110264` is identical except one `bl` target byte (file `0x2a86`); both
+  builds call blob+0x16. Function P ≡ P′ verified instruction-identical
+  (capstone 5.0.7); Q identical.
+- Only differing header word: offset 24 (`0xec`→`0xfc`, +0x10). M3PL adds three
+  data-section strings: `key_type`, `msg_type`, `volum_warning` (UI/state).
+
+**Consequence:** the a02-os result — checksum-only, no signature — applies to
+the M3PL.
+
+**Open observation:** the blob decodes as 22 consecutive `svc` traps; whether
+that is an OS syscall sequence or data is unresolved, and it does not gate the
+repack pipeline (the round trip already proves the updater accepts our package).
+
+**Hypothesis:** the placement difference is a linker/build artifact (same
+source, different build). Would confirm: vendor build IDs or a matching
+intermediate build.
 
 ## `alarm.ap` — first-patch cross-check (142,336 B)
 
@@ -76,4 +108,5 @@ is a dispatcher: init loop (58 iterations), then poll-flag → call function-poi
 PC-relative literal pools all resolve). This upgrades [platform.md](platform.md)'s
 instruction-pattern observation to a full decode.
 
-**Still Hypothesis:** exact core (Cortex-M3 vs M4). Would confirm: board photo.
+**Still Hypothesis:** exact core (Cortex-M3 vs M4). Board inspection declined
+(2026-12-19); no other confirmation path known.

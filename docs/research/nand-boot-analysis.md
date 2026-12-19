@@ -38,7 +38,7 @@ All 4 M3PL firmware versions are structurally identical:
 - Apple (0xef): 2 records
 - ESMT (0x9b): 1 record
 
-**Hypothesis:** the M3PL's fitted NAND is one of the 53 gated records. Would confirm: board photos (NAND chip markings) or hardware scan during an ADFU session.
+**Hypothesis:** the M3PL's fitted NAND is one of the 53 gated records. Board inspection declined (2026-12-19) and the ADFU path is dead, so no confirmation route is known.
 
 ## BREC (Boot Record) structure
 
@@ -56,7 +56,7 @@ These are the flash drivers loaded during an ADFU session. Each driver correspon
 
 ## Open questions
 
-1. **Which flash type (f644–f655) is the M3PL's fitted NAND?** Pending board photos or hardware scan.
+1. **Which flash type (f644–f655) is the M3PL's fitted NAND?** Open — board inspection declined, ADFU path dead; no known confirmation route.
 2. **Exact mapping from flash_id.bin records to BREC/FWSC flash types.** Would require RE of the FWSC driver or the vendor tool.
 3. **ADFU mode trigger mechanism.** The M3PL's vendor tool works over normal USB (MSC mode); the a02-os approach assumes a button-triggered ADFU mode (A02: `10d6:10d6`). The M3PL may not have one, or it may be triggered differently. Pending investigation.
 

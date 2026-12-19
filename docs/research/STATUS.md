@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-19 (REA installed; first module RE pass).
+Last updated: 2026-12-19 (validation algorithm resolved via A02↔M3PL diff; device version confirmed).
 
 ## Confirmed
 
@@ -17,23 +17,24 @@ Last updated: 2026-12-19 (REA installed; first module RE pass).
 - **ADFU trigger investigation** ([adfu-dump-design.md](adfu-dump-design.md)): **dead** — human test (power off → hold Play → plug in USB) shows the device enumerates as `10d6:1101` (normal MSC mode), not an ADFU PID. The M3PL does not have a button-triggered ADFU mode like the A02. The update is always initiated through the vendor tool's protocol over normal USB. The "read-only ADFU dump" approach is not viable.
 - **REA/Ghidra installed and proven** ([rea.md](rea.md)): Ghidra 12.2 + JDK 25 + locally built linux/arm64 native decompiler (official archive ships none); `rea doctor` healthy. First RE pass ([module-re.md](module-re.md)): `.ap` container format decoded (code at file 0x2800 → 0x110000, data → 0x200000); `fwupdate.AP` names the package components (`UPGRADE HEX`, `BTUPG.HEX`, `FWIMAGE FW`, `FLASH_IDBIN`, `CARDBREC`) and its module deps; `alarm.ap`'s `alarm1.mp3` string confirmed at offset 0x42ac = 17068; Thumb-2 confirmed end-to-end (136 functions decompiled, 0 failures).
 - **Dev-env persistence** (2026-12-19): the container is ephemeral and only `/root` persists — REA/Ghidra/JDK/registration now live under `/root/opt` + `/root/.config` + `/root/.npm`; [`tools/bootstrap-dev-env.sh`](../tools/bootstrap-dev-env.sh) rebuilds from zero (sha256-pinned, idempotent, tested).
+- **Device firmware version** (human, 2026-12-19): Settings → About Player → System Info reports `Ver: AGP-M3-V1.0`, `Date: 2025-07-04` — the unit runs the exact 20250704 build analyzed here.
+- **Validation algorithm resolved** ([module-re.md](module-re.md) cross-device diff): M3PL `fwupdate.AP` + `FWDec.al` are the same code as the A02 a02-os reversed (FWDec byte-identical; the fwupdate diff is build layout + three UI strings). Checksum-only, no signature, applies to M3PL.
 
 ## Open
 
-- Commercial SoC part number and exact ARM core (board photos; the REA disassembly part is done — [module-re.md](module-re.md)).
-- Fitted NAND flash part: one of 53 gated records in flash_id.bin (board photos or hardware scan).
+- Commercial SoC part number and exact ARM core — board inspection declined (2026-12-19); remains Hypothesis, no known confirmation path.
+- Fitted NAND flash part: one of 53 gated records in flash_id.bin — same constraint (no board access); ADFU path dead.
 - Device VID:PID in ADFU / forced-update mode (human `lsusb`; normal mode confirmed `10d6:1101` on 2026-12-18).
 - Device-side acceptance of a built UPGRADE.HEX (Phase 4/5: recovery doc + first patch flash).
 - **Phase 4 exit:** human confirms a stock reflash worked ([recovery.md](recovery.md) §6).
 - **Phase 5 exit:** human flashes the patched UPGRADE.HEX, confirms the new alarm sound and the revert ([first-patch.md](first-patch.md)).
-- Updater's exact validation algorithm (checksum-only vs signature): strings prove the component vocabulary, not the check. Next RE target: the `FLASH_IDBIN`/`CARDBREC` message handler; blocked on the data-section file→RAM mapping (no vendor linker map). See [module-re.md](module-re.md).
 
 ## Next (needs the human)
 
 1. ~~Review and approve strategy.md~~ **Approved 2026-12-18** ([strategy.md](strategy.md)).
 2. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). **ADFU trigger uncertain:** the PDF's "long-press Play ~10 s" is a driver-install fallback for unrecognized devices, not an ADFU entry; the M3PL vendor tool works over normal USB (MSC mode). The M3PL may not have a button-triggered ADFU mode like the A02 (`10d6:10d6`). Pending investigation.
-3. Board photos showing the SoC and flash chip markings.
-4. Device's current firmware version (from its settings screen; expect `1.56`).
+3. ~~Board photos showing the SoC and flash chip markings~~ Declined — the device will not be taken apart (2026-12-19); SoC/NAND part numbers remain open.
+4. ~~Device's current firmware version~~ Done 2026-12-19: `Ver: AGP-M3-V1.0`, `Date: 2025-07-04` — matches the analyzed 20250704 build.
 5. ~~Decide on REA install~~ **Done 2026-12-19** ([rea.md](rea.md)); MCP tools need an OpenCode restart to appear in a session started before the install.
 6. Phase 4 test: run the recovery paths in [recovery.md](recovery.md) §5 on a healthy unit and record the outcome in §6.
 7. Phase 5 test: flash the patched `UPGRADE.HEX` (new `alarm1.mp3`), confirm the alarm sound and the revert ([first-patch.md](first-patch.md)).

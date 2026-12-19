@@ -9,6 +9,12 @@
 
 RAR members carry an mtime of 2025-10-16.
 
+## Device report (2026-12-19)
+
+The unit's Settings → About Player → System Info reports `Ver: AGP-M3-V1.0`,
+`Date: 2025-07-04` (human-reported): the device runs the 20250704 build in this
+manifest.
+
 ## Decrypted result (2026-12-18)
 
 | Artifact | SHA-256 | Size (bytes) | Note |
