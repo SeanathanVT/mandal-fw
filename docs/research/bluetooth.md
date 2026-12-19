@@ -321,14 +321,59 @@ and identifying its build/toolchain. No such file is currently available to this
 
 ---
 
+## Public references for the module firmware (web survey, 2026-12-19)
+
+Searched the public web for `BTUPG.HEX` / Actions module-firmware references.
+
+- **Confirmed (public):** the `BTUPG.HEX` filename and the SD-card upgrade mechanism are
+  documented for a sibling Actions device: kilicdev/actions_flash `RE_NOTES.md`
+  (US212D / ATJ2127 host + **Beken** BK3266 module) — `BT.AP` contains the upgrade routine
+  `s_bt_upgrade`, which searches for `BTUPG.HEX` on the SD card via `card.drv`. Same
+  host-side upgrade family as this firmware's `fwupdate.AP` entries and `s_bt_upgrade`
+  strings. Different module vendor, so that file's contents do not transfer to the M3PL.
+- **Confirmed (public):** AGPTEK ships standalone module-firmware packages for some models —
+  "A61 Bluetooth Upgrade" and "A17 Bluetooth Upgrade" (verified on the agptek.com blog
+  pages; .rar downloads on hommiehk.com), plus an A09X one per search results. Module
+  firmware for Actions-based AGPTEK players exists in the wild — for those models.
+- **Confirmed (public):** no module package has ever been published for the M3PL. The M3PL
+  blog page lists only main firmware upgrades (latest 2025-07-04). For the M3PL the module
+  firmware is not a public download.
+- **Confirmed (public):** community members actively work on AGPTEK module firmware:
+  r/DigitalAudioPlayer thread `1qi3nba` (Feb 2026) — u/Urch1n36, "working on the AGPTEK
+  devices and firmware", shared a Bluetooth firmware .rar for an A19/A16-class player
+  ("same chip", cross-flashable per comments); the file had been removed from AGPTEK's
+  servers. Module files circulate in the community, but for other models.
+- **Confirmed (public):** the ATS2851 is documented in the Linux world, but only via the
+  USB-HCI dongle path: mainline `BTUSB_ACTIONS_SEMI` driver (VID `10d7`, PID `b012`,
+  commit `7722d6fb54e4`), the Bluetooth-Controllers-Reversing chip page (RISC-32 @ 234 MHz,
+  vendor cmds `0xfc04/0c/0d/0f` all "unknown"), and active ATS2851 bonding work on the BT
+  mailing list (2026). None of this is the M3PL's UART host protocol.
+- **Confirmed (public):** Rockbox runs on some AGPTEK players (rockbox.org lists the
+  AGPTEK H3 among supported devices; r/rockbox thread `1sjszwp`, Apr 2026, installs via
+  RB Utility + `update.upt` on the SD card, model unnamed in-thread). The M3PL is not a
+  Rockbox target — consistent with its Cortex-M-class main SoC (platform.md); the "M3" in
+  Rockbox's device list is the iAudio M3/M3L, a different device.
+
+**Net:** the filename, the upgrade mechanism, and sibling-device module files are public;
+the M3PL's own `BTUPG.HEX` is not. Acquisition remains limited to AGPTEK or community
+contact (requires the human's approval per the hard rules).
+
+**Follow-up (2026-12-19):** the surviving sibling packages (A09/A16) were downloaded and
+parsed. The module firmware is an **AOTA container** for the **same ATS2851 chip**, running
+**Zephyr RTOS** — the container format and a real sample are now in hand even though the
+M3PL's own file is not. Full analysis: [bt-upgrade-format.md](bt-upgrade-format.md).
+
+---
+
 ## Open questions
 
 - **AVRCP version on the actual unit** — vendor-spec Confirmed (1.6.2) but device-unverified;
   confirming needs `BTUPG.HEX` or a runtime query.
 - **AVRCP role negotiation (TG vs CT)** — Hypothesis (TG, from the transmitter name); a
   runtime connection log would confirm it.
-- **Whether `BTUPG.HEX` is obtainable** — open; would need AGPTEK/community contact (requires
-  the human's approval per the hard rules).
+- **Whether `BTUPG.HEX` is obtainable** — open; web survey 2026-12-19 found no public M3PL
+  copy (see Public references above). Would need AGPTEK/community contact (requires the
+  human's approval per the hard rules).
 - **Exact ATS2851 core + host↔module physical layer (UART pinout / I2S audio path)** — board
   inspection declined; remains Hypothesis.
 
