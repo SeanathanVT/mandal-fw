@@ -44,14 +44,24 @@ fi
 #    only). The Makefile's Linux branch is x86-only, so ARCH_TYPE/OSDIR are
 #    overridden on the command line. x86_64 hosts use the bundled binary.
 DEC="$GHIDRA_DIR/Ghidra/Features/Decompiler/os/linux_arm_64/decompile"
-if [ "$(uname -m)" = "aarch64" ] && [ ! -x "$DEC" ]; then
-    dnf install -y gcc-c++ make bison flex
-    log "Building Ghidra native decompiler for linux/arm64"
-    make -C "$GHIDRA_DIR/Ghidra/Features/Decompiler/src/decompile/cpp" \
-        -j"$(nproc)" ghidra_opt ARCH_TYPE= OSDIR=linux_arm_64
-    mkdir -p "$(dirname "$DEC")"
-    install -m 755 \
-        "$GHIDRA_DIR/Ghidra/Features/Decompiler/src/decompile/cpp/ghidra_opt" "$DEC"
+if [ "$(uname -m)" = "aarch64" ]; then
+    if [ ! -x "$DEC" ]; then
+        dnf install -y gcc-c++ make bison flex
+        log "Building Ghidra native decompiler for linux/arm64"
+        make -C "$GHIDRA_DIR/Ghidra/Features/Decompiler/src/decompile/cpp" \
+            -j"$(nproc)" ghidra_opt ARCH_TYPE= OSDIR=linux_arm_64
+        mkdir -p "$(dirname "$DEC")"
+        install -m 755 \
+            "$GHIDRA_DIR/Ghidra/Features/Decompiler/src/decompile/cpp/ghidra_opt" "$DEC"
+    fi
+    # The binary needs the system libstdc++/libgcc, which live on the
+    # ephemeral root. The base image carries versions that satisfy it;
+    # refresh only if it cannot load (loader failure exits 127, or ldd
+    # reports a missing library). The binary itself exits 1 when run bare.
+    rc=0; "$DEC" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 127 ] || ldd "$DEC" 2>&1 | grep -q 'not found'; then
+        dnf install -y libstdc++ libgcc
+    fi
 fi
 
 # 4. Shell environment: ephemeral profile.d + persistent .bashrc. The rea
