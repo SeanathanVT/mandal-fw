@@ -1,0 +1,102 @@
+# Design — read-only ADFU flash dump for M3PL
+
+Status: **blocked — ADFU trigger mechanism unclear** (2026-12-19). The M3PL has ADFU capability (ADFUS.BIN exists), but the vendor tool works over normal USB (MSC mode), and the "long-press Play" is a driver-install fallback, not an ADFU trigger. The M3PL may not have a button-triggered ADFU mode like the A02 (`10d6:10d6`). The design assumes a button-triggered ADFU mode; if the M3PL doesn't have one, this approach may not be viable.
+
+**Open question:** does the M3PL have a button-triggered ADFU mode, or is the update always initiated through the vendor tool's protocol over normal USB? Would confirm: human test (try cold-boot ADFU entry on the M3PL) or RE of the vendor tool's USB protocol.
+
+## Intent and why
+
+Hard rule 2 requires a verified backup before any patch work: a full read-only flash
+dump, or a verified stock package plus a tested reflash path. We have the second but
+not the first (the user does not flash yet). A read-only ADFU session produces the
+dump **without touching NAND**, and answers the open question "is a read-only flash
+dump possible over ADFU?" outright. It also yields the unit's real NAND ID (the
+hardware scan reports it), which narrows the fitted-NAND hypothesis without board
+photos.
+
+Source of the design: a02-os `tools/flash/{adfu_prep,adfu_dryrun}.py` +
+`tools/unbrick/nand_gate.py`, proven on the sibling AGPTEK A02 (2026-09-28). The M3PL
+firmware database has the same schema, so the sequence logic ports nearly verbatim.
+
+## Goals
+
+1. A script the user runs on a Linux laptop that puts the M3PL through the vendor
+   ADFU sequence **read-only** and reads the whole firmware image (LFI) back.
+2. A fail-closed gate proving the loaded flash driver cannot erase or program NAND
+   (a02-os `nand_gate.py` semantics), re-derived for the M3PL driver.
+3. The read-back image hashed and recorded (backup per hard rule 2); results recorded
+   in [STATUS.md](STATUS.md) and [recovery.md](../recovery.md).
+4. The unit's NAND ID captured from the hardware scan.
+
+## Non-goals
+
+- Writing anything to NAND (flash, erase, finalize) — separate future work, gated.
+- Booting custom firmware; Windows tool support; REA/Ghidra as a hard dependency.
+
+## Anti-goals
+
+- Any code path that can erase or program NAND during the dump session.
+- Running vendor binaries on the analysis host; committing vendor firmware.
+
+## Constraints
+
+- Hard rule 1: the human executes the device session; the agent only prepares and
+  reviews. The script must stop at the first unexpected answer (a02-os pattern).
+- Laptop deps: Python 3, libusb, a built `actions_flash` checkout
+  (ilyakurdyukov), `arm-none-eabi-objdump` for the gate.
+- The ADFU recovery VID:PID for M3PL is unknown (A02: `10d6:10d6`; M3PL `lsusb`
+  pending). The script takes it as an argument, defaulting to nothing until known.
+- The fitted NAND ID is unknown until the hardware scan reports it; the flash driver
+  (`fwscf644..655.bin`) is then selected from the FWSC table by the vendor's own
+  `SERACH_ID` rule (128-byte record match, `rec[22]&8` gate, manufacturer table).
+- The gate's patch sites are driver-specific: a02-os hard-codes them for
+  `fwscf651.bin`. For M3PL they must be re-derived from the selected driver
+  (objdump sweep for writes of opcode 0xd060 ERASE / 0x80 PROGRAM to +0x20 of NAND
+  base 0xC0150000; no-op `bx lr` patches; dead-body reachability proof).
+
+## Approaches
+
+1. **Port a02-os gated dry-run to M3PL (chosen).** `adfu_prep` + `nand_gate` +
+   `adfu_dryrun` semantics, M3PL artifacts from our verified stock DB. The only
+   proven read-only guarantee we inherit; costs one RE sub-task (gate re-derivation,
+   ~an afternoon) per selected driver.
+2. *Ungated read-only session (host command discipline only).* Load the stock driver
+   with the vendor's own header patches and issue reads only. Cheaper, but the
+   read-only property then rests on "we sent no write commands" instead of a proof;
+   rejected — it weakens the one guarantee hard rule 2 cares about.
+3. *Ghidra/REA-derived gate.* Same as 1 but using REA instead of objdump for patch
+   sites. Optional accelerator once REA is installed; not a dependency.
+
+## The parts (how)
+
+- `tools/adfu_prep.py` (M3PL): port of a02-os prep — `search_id`, `mfp_data`,
+  `fwsc_image` (erase flag 0, pin config from `INF_PARSE_CONFIG_INDEX`=51080 into
+  `configbk.bin`, `INF_AUTOREBOOT`=1 @255, `INF_PROG_SPEEDUP`=1 @253), BREC assembly
+  by flash type (`NumberD` = 0xF644..0xF655), LFI from `tools/repack.py`'s builder.
+  M3PL values already confirmed from the DB: FWSC f644–f655 + cardfwsc, BREC
+  brecf644–655 + cardbrec, PLOG `welcome.bin`, WELD `welcome.res`, ADFUS load
+  address 0x118000 (`ADFUS.NumberB`).
+- `tools/nand_gate.py`: port of the fail-closed scanner + an **audit mode** that runs
+  the store sweep on an unpatched driver and prints the candidate ERASE/PROGRAM
+  issuing functions, so patch sites can be derived per driver instead of guessed.
+- `tools/adfu_dryrun.py` (M3PL): the read-only rehearsal — loader → HW scan (assert
+  `HW` magic, record NAND ID) → gated driver + chip record → read LFI head → read
+  whole image → sector-diff vs rebuild → sha256; stops at first unexpected answer;
+  power-cycle instructions at the end.
+- Docs: this design, then results in STATUS.md / recovery.md §3.
+
+## What's left to the builder
+
+- Exact patch sites + dead-body ends for the selected M3PL driver (audit mode +
+  objdump review; fail closed if anything is unresolved).
+- Default ADFU VID:PID once the human's `lsusb` answers.
+- Chip id for `actions_dump` (A02 uses `chip 2157`; M3PL platform string `us215a`
+  suggests the same family — treat as an argument, verify from the scan).
+
+## Session procedure (human, Linux laptop)
+
+1. Charge the player. Enter recovery: hold Play ~6-10 s at power-on (exact M3PL
+   trigger per [recovery.md](../recovery.md) §1; `lsusb` should show the ADFU PID).
+2. `python3 tools/adfu_dryrun.py <stock.fw> <workdir>` — gate must print PASS first.
+3. On completion: power switch OFF, unplug, replug, ON.
+4. Record sha256 + sector-diff in STATUS.md; the dump becomes the hard-rule-2 backup.
