@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-19 (validation algorithm resolved via A02↔M3PL diff; device version confirmed).
+Last updated: 2026-12-19 (Bluetooth stack mapped; AVRCP analysis + metadata feasibility resolved).
 
 ## Confirmed
 
@@ -19,6 +19,7 @@ Last updated: 2026-12-19 (validation algorithm resolved via A02↔M3PL diff; dev
 - **Dev-env persistence** (2026-12-19): the container is ephemeral and only `/root` persists — REA/Ghidra/JDK/registration now live under `/root/opt` + `/root/.config` + `/root/.npm`; [`tools/bootstrap-dev-env.sh`](../tools/bootstrap-dev-env.sh) rebuilds from zero (sha256-pinned, idempotent, tested).
 - **Device firmware version** (human, 2026-12-19): Settings → About Player → System Info reports `Ver: AGP-M3-V1.0`, `Date: 2025-07-04` — the unit runs the exact 20250704 build analyzed here.
 - **Validation algorithm resolved** ([module-re.md](module-re.md) cross-device diff): M3PL `fwupdate.AP` + `FWDec.al` are the same code as the A02 a02-os reversed (FWDec byte-identical; the fwupdate diff is build layout + three UI strings). Checksum-only, no signature, applies to M3PL.
+- **Bluetooth stack mapped** ([bluetooth.md](bluetooth.md)): two-chip design — main SoC (`us215a`, ARM Thumb) runs the BT UI (`bt.ap`) + a thin UART host engine (`btengine.ap`); the actual BT stack (A2DP/AVRCP/HFP) lives in a separate **Actions ATS2851** module over UART @ 115200, detected by an `"ATS2851"` name match. AVRCP is used for **absolute volume only** (`BTSTACK_AVRCP_VOLUME_SYNC=1`; engine maps 0–31 → 0–127). The module firmware `BTUPG.HEX` is referenced but **not** in the package. **Koensayr-style AVRCP-metadata patching is not viable** — the AVRCP stack is in the closed module, not the patchable host (unlike Koensayr's host-side MediaTek stack). Device names itself "us215a蓝牙发射机" (Bluetooth **transmitter**) → A2DP source role.
 
 ## Open
 
