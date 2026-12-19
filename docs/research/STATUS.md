@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-19 (Bluetooth stack mapped; AVRCP metadata feasibility resolved — RE verdict + empirical field test).
+Last updated: 2026-12-19 (module-firmware encryption attacked: host-decrypt ruled out, module-decrypt confirmed; key is hardware-only).
 
 ## Confirmed
 
@@ -22,9 +22,12 @@ Last updated: 2026-12-19 (Bluetooth stack mapped; AVRCP metadata feasibility res
 - **Bluetooth stack mapped** ([bluetooth.md](bluetooth.md)): two-chip design — main SoC (`us215a`, ARM Thumb) runs the BT UI (`bt.ap`) + a thin UART host engine (`btengine.ap`); the actual BT stack (A2DP/AVRCP/HFP) lives in a separate **Actions ATS2851** module over UART @ 115200, detected by an `"ATS2851"` name match. AVRCP is used for **absolute volume only** (`BTSTACK_AVRCP_VOLUME_SYNC=1`; engine maps 0–31 → 0–127). The module firmware `BTUPG.HEX` is referenced but **not** in the package. **Koensayr-style AVRCP-metadata patching is not viable** — the AVRCP stack is in the closed module, not the patchable host (unlike Koensayr's host-side MediaTek stack). Device names itself "us215a蓝牙发射机" (Bluetooth **transmitter**) → A2DP source role.
 - **AVRCP metadata: empirically confirmed absent** (human field test, 2026-12-19): the stock M3PL serves **no** AVRCP track metadata. M3PL ↔ Sonos A2DP link up and audio plays; the Sonos is an independently verified AVRCP 1.6 controller (shows metadata from iPhone, Android, and a Koensayr-patched Y1); test tracks verified properly tagged (title/artist/album). Despite all three, the Sonos showed no track info from the M3PL. Confirms the RE verdict in [bluetooth.md](bluetooth.md): the AVRCP stack is module-resident in the closed `BTUPG.HEX` and the host protocol carries no metadata command, so the capability is not live in stock firmware and Koensayr-style host patching cannot enable it. (PDU-level `btmon` capture not completed — the M3PL would not link to the Linux box — but behavioral result + proven-valid CT is conclusive at the behavioral level.)
 
+- **Module-firmware encryption: host-decrypt ruled out, module-decrypt confirmed** ([bt-upgrade-format.md](bt-upgrade-format.md) §Host-decrypt vs module-decrypt). The host streams `btupg.hex` as an opaque blob: no host module has any AOTA vocabulary, the host's only decryptor (`FWDec.al`) is FWU v3 ECDH-envelope+RC4 and AOTA has no envelope, all five partition CRC32s are over the **ciphertext** (re-verified), and the container is self-describing for the module bootloader. The partition **key is not recoverable in software** from what we hold — candidate sources (module ROM / `mbrec.bin` / header-derived) are all hardware-or-known-plaintext gated. Community RE (same platform) points to an on-die AES unit with the key in ROM. **Software-only decryption of `zephyr.bin` is closed absent new evidence.**
+
 ## Open
 
 - Commercial SoC part number and exact ARM core — board inspection declined (2026-12-19); remains Hypothesis, no known confirmation path.
+- **ATS2851 module partition key** — module-side, hardware-gated (ROM AES key / chip-whisperer extraction, or a known-plaintext sample / key leak). No software path. See [bt-upgrade-format.md](bt-upgrade-format.md).
 - Fitted NAND flash part: one of 53 gated records in flash_id.bin — same constraint (no board access); ADFU path dead.
 - Device VID:PID in ADFU / forced-update mode (human `lsusb`; normal mode confirmed `10d6:1101` on 2026-12-18).
 - Device-side acceptance of a built UPGRADE.HEX (Phase 4/5: recovery doc + first patch flash).

@@ -110,6 +110,52 @@ device shows "upgrading firmware" to 100% → reboot. This is exactly the M3PL h
 `s_bt_upgrade` / `s_select_file_upgrade` UI strings and `CFG_POWERON_BT_UPGRADE_SUPPORT`
 (bluetooth.md): the same upgrade mechanism, driven by a file the user copies to the device.
 
+## Host-decrypt vs module-decrypt — resolved (2026-12-19)
+
+Question: does the **host** decrypt the AOTA partitions (key/algorithm on the player side), or
+does the **module's own bootloader** decrypt them? Answer: **the module decrypts; the host
+streams `btupg.hex` as an opaque blob.** This closes the encryption question *for software* and
+leaves the key a hardware-only problem.
+
+**Confirmed** (this session: REA/Ghidra on `fwupdate.AP`, host-module string scans, container
+re-verification; `search_strings` evidence `ev_a464aa8f…`):
+
+1. **The host has no AOTA vocabulary.** None of the four host modules that touch the upgrade
+   (`FWDec.al`, `fwupdate.AP`, `bt.ap`, `btengine.ap`) contain the strings `AOTA`, `board_name`,
+   `version_code`, `zephyr`, `sdfs`, `mbrec` or `param`. The host never parses the container.
+2. **The host's only decryptor cannot address AOTA.** `FWDec.al` implements the FWU v3 scheme —
+   an ECIES-style ECDH envelope (233-bit binary curve) + RC4 body, session key derived from an
+   **in-file envelope** ([INVESTIGATION.md](../INVESTIGATION.md), our verified reversal;
+   [`tools/fwu.py`](../../tools/fwu.py)). The AOTA container has **no ECDH envelope**, so there is
+   no key for `FWDec.al` to derive, and the host has no other decrypt path.
+3. **Integrity is checked over the ciphertext.** All five partition CRC32s (file table and
+   `ota.xml`) are `zlib.crc32` over the **encrypted** bytes — recomputed and matched this session.
+   The consumer that validates integrity *before* decrypting is the one holding the ciphertext:
+   the module. Had the host decrypted and forwarded, the module's CRC-over-ciphertext check could
+   never pass.
+4. **The container is built for the module's bootloader to consume.** It is self-describing
+   (magic, file table, plaintext `ota.xml` manifest, and its own `BOOT` partition `mbrec.bin`):
+   the module bootloader reads the structure, checks the CRC32, decrypts the partitions, flashes
+   them. The host only delivers the file (PDF flow: copy `btupg.hex` → "BT upgrade" → stream).
+
+**Consequence (logical, from 3 + 4):** the host cannot decrypt-and-forward without breaking the
+container the module needs. The only self-consistent design is **host streams verbatim, module
+decrypts internally.**
+
+**Hypothesis (mechanism, community RE — not independently verified):** the ATS2851 carries an
+on-die AES hardware unit and a ~64 KB ROM bootloader that decrypts the image for RAM execution,
+with the AES key in ROM; key extraction would need a chip whisperer (hardware). Source: r/embedded
+thread *"Is it possible to extract the firmware on this chip?"* — the same ATJ-host + ATS2851
+module platform. What would confirm it: decap / side-channel key extraction, or a vendor SDK leak.
+
+**Wall:** direction is settled (module-side), but the **key** is not recoverable in software from
+anything we hold. Module-side candidate key sources: (a) ROM (hardware extraction), (b) inside
+`mbrec.bin` itself — encrypted, so circular, (c) derived from AOTA header fields
+(`board_name`/`version_code`) — testable only against a known plaintext we don't have. The shared
+8-byte prefix between `zephyr.bin`/`mbrec.bin` hints at a common plaintext header under a fixed
+keystream, but that is not a key recovery. **No software path to decrypt `zephyr.bin` is available
+absent new evidence** (a known-plaintext sample, a key leak, or hardware key extraction).
+
 ## What this means for the M3PL
 
 - **Confirmed:** the module-firmware **container format is now known and parseable** (AOTA),
@@ -125,10 +171,10 @@ device shows "upgrading firmware" to 100% → reboot. This is exactly the M3PL h
   chip, but the board variant (`ats2851_dvb`) and host configuration may differ, and a wrong
   module image could break Bluetooth. **Not tested; never flash without the human** (hard
   rules 1–2). What would confirm it: a controlled, backed-up flash test on a volunteer unit.
-- **Open:** whether the encrypted partitions use the **same RC4 scheme as the M3PL main
-  firmware** (INVESTIGATION.md / `tools/fwu.py`) or a different key/algorithm. This is the next
-  gate for reading `zephyr.bin`. What would confirm it: a known-plaintext or key-recovery
-  analysis of the module image.
+- **Resolved:** the partitions are **not** decrypted by the host — the module's bootloader does
+  (see [Host-decrypt vs module-decrypt](#host-decrypt-vs-module-decrypt--resolved-2026-12-19)).
+  They are also **not** the FWU v3 RC4 scheme (no ECDH envelope for `FWDec.al` to key off). The
+  exact module-side cipher/key remains open; it is a hardware-key problem, not a software one.
 
 ## Distinction from the M3PL flashing tool
 
