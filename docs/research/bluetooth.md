@@ -306,6 +306,14 @@ host surface has no AVRCP code. A Koensayr-style "most complete AVRCP metadata" 
 this device's architecture (BT stack on a closed companion SoC) is fundamentally the wrong
 target for that approach.
 
+**Empirically confirmed (human field test, 2026-12-19).** The stock M3PL was paired to a
+Sonos — an independently verified AVRCP 1.6 controller that displays metadata from iPhone,
+Android, and a Koensayr-patched Y1 — and played properly tagged tracks with audio working.
+The Sonos displayed **no** track metadata. This matches the verdict: the capability is not
+live in the stock firmware. (The PDU-level `btmon` capture was not completed — the M3PL would
+not link to the Linux box — so the exact AVRCP PDU behavior is not directly observed; the
+behavioral result plus a proven-valid CT is the evidence.)
+
 **Hypothesis (the one open door):** if `BTUPG.HEX` could be obtained (from AGPTEK, a
 salvaged unit, or the community) **and** it is a stock Actions build with a known metadata
 API, a module-side patch might be conceivable. What would confirm it: acquiring `BTUPG.HEX`

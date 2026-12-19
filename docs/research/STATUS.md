@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-19 (Bluetooth stack mapped; AVRCP analysis + metadata feasibility resolved).
+Last updated: 2026-12-19 (Bluetooth stack mapped; AVRCP metadata feasibility resolved — RE verdict + empirical field test).
 
 ## Confirmed
 
@@ -20,6 +20,7 @@ Last updated: 2026-12-19 (Bluetooth stack mapped; AVRCP analysis + metadata feas
 - **Device firmware version** (human, 2026-12-19): Settings → About Player → System Info reports `Ver: AGP-M3-V1.0`, `Date: 2025-07-04` — the unit runs the exact 20250704 build analyzed here.
 - **Validation algorithm resolved** ([module-re.md](module-re.md) cross-device diff): M3PL `fwupdate.AP` + `FWDec.al` are the same code as the A02 a02-os reversed (FWDec byte-identical; the fwupdate diff is build layout + three UI strings). Checksum-only, no signature, applies to M3PL.
 - **Bluetooth stack mapped** ([bluetooth.md](bluetooth.md)): two-chip design — main SoC (`us215a`, ARM Thumb) runs the BT UI (`bt.ap`) + a thin UART host engine (`btengine.ap`); the actual BT stack (A2DP/AVRCP/HFP) lives in a separate **Actions ATS2851** module over UART @ 115200, detected by an `"ATS2851"` name match. AVRCP is used for **absolute volume only** (`BTSTACK_AVRCP_VOLUME_SYNC=1`; engine maps 0–31 → 0–127). The module firmware `BTUPG.HEX` is referenced but **not** in the package. **Koensayr-style AVRCP-metadata patching is not viable** — the AVRCP stack is in the closed module, not the patchable host (unlike Koensayr's host-side MediaTek stack). Device names itself "us215a蓝牙发射机" (Bluetooth **transmitter**) → A2DP source role.
+- **AVRCP metadata: empirically confirmed absent** (human field test, 2026-12-19): the stock M3PL serves **no** AVRCP track metadata. M3PL ↔ Sonos A2DP link up and audio plays; the Sonos is an independently verified AVRCP 1.6 controller (shows metadata from iPhone, Android, and a Koensayr-patched Y1); test tracks verified properly tagged (title/artist/album). Despite all three, the Sonos showed no track info from the M3PL. Confirms the RE verdict in [bluetooth.md](bluetooth.md): the AVRCP stack is module-resident in the closed `BTUPG.HEX` and the host protocol carries no metadata command, so the capability is not live in stock firmware and Koensayr-style host patching cannot enable it. (PDU-level `btmon` capture not completed — the M3PL would not link to the Linux box — but behavioral result + proven-valid CT is conclusive at the behavioral level.)
 
 ## Open
 
