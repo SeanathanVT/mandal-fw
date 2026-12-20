@@ -38,7 +38,7 @@ All 4 M3PL firmware versions are structurally identical:
 - Apple (0xef): 2 records
 - ESMT (0x9b): 1 record
 
-**Hypothesis:** the M3PL's fitted NAND is one of the 53 gated records. Board inspection declined (2026-12-19) and the ADFU read-back path is blocked on the entry switch (software-triggered, not yet reproducible on Linux), so no confirmation route is known.
+**Hypothesis:** the M3PL's fitted NAND is one of the 53 gated records. Board inspection declined (2026-12-19); the ADFU entry switch is now confirmed (2026-12-20), so the dry-run backup will report the fitted NAND ID.
 
 ## BREC (Boot Record) structure
 
@@ -56,9 +56,9 @@ These are the flash drivers loaded during an ADFU session. Each driver correspon
 
 ## Open questions
 
-1. **Which flash type (f644–f655) is the M3PL's fitted NAND?** Open — board inspection declined, ADFU entry switch not yet reproducible; no known confirmation route.
+1. **Which flash type (f644–f655) is the M3PL's fitted NAND?** Open — board inspection declined; the ADFU entry switch is confirmed (2026-12-20), so the dry-run backup will report it.
 2. **Exact mapping from flash_id.bin records to BREC/FWSC flash types.** Would require RE of the FWSC driver or the vendor tool.
-3. **ADFU mode trigger mechanism.** Resolved (2026-12-20): ADFU is software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` — not buttons. The a02-os assumption of a button-triggered ADFU mode does not hold for the M3PL. The entry switch is a state machine whose exact command is runtime-resolved; see [adfu-dump-design.md](adfu-dump-design.md).
+3. **ADFU mode trigger mechanism.** Resolved (2026-12-20): ADFU is software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` — not buttons. The a02-os assumption of a button-triggered ADFU mode does not hold for the M3PL. The community `0xcc`-then-`0xcb` switch works on the M3PL (`10d6:1101` → `10d6:10d6`); see [adfu-dump-design.md](adfu-dump-design.md).
 
 ## References
 

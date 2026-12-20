@@ -1,8 +1,8 @@
 # Design — read-only ADFU flash dump for M3PL
 
-Status: **software-triggered ADFU — the 2026-12-19 "dead" verdict is overturned (corrected 2026-12-20).** The button test stands (power off → hold Play → plug in USB enumerates as `10d6:1101` normal MSC: there is no button-triggered ADFU like the A02 `10d6:10d6`), but ADFU entry is **not dead** — it is a software operation. RE of the vendor tool's `HARDWAREEX.DLL` shows the upgrade dispatcher calls `CCommUSB::SwitchToAdfu`. Switch map + feasibility: below.
+Status: **software-triggered ADFU — the 2026-12-19 "dead" verdict is overturned, and the community switch is confirmed working on the M3PL (2026-12-20).** The button test stands (power off → hold Play → plug in USB enumerates as `10d6:1101` normal MSC: there is no button-triggered ADFU like the A02 `10d6:10d6`), but ADFU entry is **not dead** — it is a software operation. RE of the vendor tool's `HARDWAREEX.DLL` shows the upgrade dispatcher calls `CCommUSB::SwitchToAdfu`. Switch map + feasibility: below.
 
-**Conclusion (corrected 2026-12-20, updated same day):** the "read-only ADFU dump" is **not dead; the switch protocol is known from community tools, pending one human test.** There is no button path. The vendor tool's own switch is a state machine behind a runtime factory pointer, but the underlying MSC-to-ADFU switch is a documented community protocol (USBC CDB `0xcc` then `0xcb`), implemented identically in `atj2127decrypt` and `actions_flash`, both targeting `10d6:1101`. Whether the M3PL accepts it is **Hypothesis**-grade; would confirm: human runs `adfu_reboot` on a healthy unit ([recovery.md](../recovery.md) §5).
+**Conclusion (corrected + hardware-confirmed 2026-12-20):** the "read-only ADFU dump" is **not dead — the switch works on the M3PL.** There is no button path. The vendor tool's own switch is a state machine behind a runtime factory pointer, but the underlying MSC-to-ADFU switch is a simpler community protocol (USBC CDB `0xcc` then `0xcb`), implemented identically in `atj2127decrypt` and `actions_flash`. **Confirmed (human `adfu_reboot` test, 2026-12-20):** `10d6:1101` → `10d6:10d6` (ADFU) → back to `10d6:1101`. The Linux dump path is unblocked without Windows ([recovery.md](../recovery.md) §6).
 
 ## The ADFU switch map (RE of the vendor tool)
 
@@ -17,9 +17,9 @@ RE of `HARDWAREEX.DLL` (sha256 `ac7e8998…`, extracted from `MSI.CAB`) with Ghi
 - **`CEnumUSB::SCSIAdfuSwitch` (`0x10009650`)** is a volume IOCTL (`DeviceIoControl 0x4d004`, "USBC" magic) — not the upgrade ADFU switch.
 - **`bhound7.sys` is a Perisoft Bus Hound capture driver** (`CaptureBytes`; no ADFU/Actions logic) — a dead end for the switch op.
 - **The exact switch command is behind a runtime factory pointer** (`this+0x438`); it is not statically resolvable. `FUN_10010310` only resolves the WinUSB API table.
-- **The community Linux tools already know the MSC-to-ADFU switch (found 2026-12-20).** `atj2127decrypt` (`dfu/adfu.py`, `switch_to_dfu`) and `actions_flash` (`actions_dump.c`, `adfu_reboot`) independently implement the same protocol: USBC-wrapped CDB `0xcc` (11 bytes; the device answers `ACTIONSUSBD`), then CDB `0xcb` with byte 1 = `0x21` (device answers `ff 00`), after which the device reboots into ADFU. Both target `10d6:1101`, the M3PL's normal-mode PID, and the M3PL's ADFUS load address `0x118000` (see *The parts*) is the ATJ2157-family address these tools use (the A02 runs `chip 2157`).
+- **The community Linux tools already know the MSC-to-ADFU switch (found 2026-12-20).** `atj2127decrypt` (`dfu/adfu.py`, `switch_to_dfu`) and `actions_flash` (`actions_dump.c`, `adfu_reboot`) independently implement the same protocol: USBC-wrapped CDB `0xcc` (11 bytes; the device answers `ACTIONSUSBD`), then CDB `0xcb` with byte 1 = `0x21` (device answers `ff 00`), after which the device reboots into ADFU. Both target `10d6:1101`, the M3PL's normal-mode PID, and the M3PL's ADFUS load address `0x118000` (see *The parts*) is the ATJ2157-family address these tools use (the A02 runs `chip 2157`). **Confirmed on the M3PL (2026-12-20):** `adfu_reboot` took the unit `10d6:1101` → `10d6:10d6` → back to `10d6:1101` ([recovery.md](../recovery.md) §6).
 
-**Feasibility (updated 2026-12-20):** a Linux path exists in principle, and the community tools make it concrete: the switch may be a "send this CDB" protocol (`0xcc` then `0xcb`) after all; the vendor tool's runtime factory pointer was a Windows implementation detail, not a protocol unknown. **Remaining unknown:** whether the M3PL (`us215a`) accepts these CDBs. One human test settles it ([recovery.md](../recovery.md) §5): if `adfu_reboot` works, the Linux dump path is unblocked without Windows; if not, fall back to dynamic capture (Windows VM) or the UPGRADE.HEX self-update path.
+**Feasibility (confirmed 2026-12-20):** the switch **is** a "send this CDB" protocol (`0xcc` then `0xcb`); the vendor tool's runtime factory pointer was a Windows implementation detail, not a protocol unknown. The M3PL accepts it: `adfu_reboot` took the unit `10d6:1101` → `10d6:10d6` → back to `10d6:1101` ([recovery.md](../recovery.md) §6). The Linux dump path is unblocked without Windows. (Had it failed, the fallback would have been dynamic capture via a Windows VM or the UPGRADE.HEX self-update path.)
 
 ## Intent and why
 
@@ -61,8 +61,8 @@ firmware database has the same schema, so the sequence logic ports nearly verbat
   reviews. The script must stop at the first unexpected answer (a02-os pattern).
 - Laptop deps: Python 3, libusb, a built `actions_flash` checkout
   (ilyakurdyukov), `arm-none-eabi-objdump` for the gate.
-- The ADFU recovery VID:PID for M3PL is unknown (A02: `10d6:10d6`; M3PL `lsusb`
-  pending). The script takes it as an argument, defaulting to nothing until known.
+- The ADFU recovery VID:PID for M3PL is **known: `10d6:10d6`** (human `adfu_reboot`
+  test, 2026-12-20; [recovery.md](../recovery.md) §6). The script takes it as an argument.
 - The fitted NAND ID is unknown until the hardware scan reports it; the flash driver
   (`fwscf644..655.bin`) is then selected from the FWSC table by the vendor's own
   `SERACH_ID` rule (128-byte record match, `rec[22]&8` gate, manufacturer table).
@@ -106,7 +106,7 @@ firmware database has the same schema, so the sequence logic ports nearly verbat
 
 - Exact patch sites + dead-body ends for the selected M3PL driver (audit mode +
   objdump review; fail closed if anything is unresolved).
-- Default ADFU VID:PID once the human's `lsusb` answers.
+- ~~Default ADFU VID:PID once the human's `lsusb` answers.~~ Known: `10d6:10d6` (2026-12-20).
 - Chip id for `actions_dump` (A02 uses `chip 2157`; M3PL platform string `us215a`
   suggests the same family — treat as an argument, verify from the scan).
 
@@ -114,8 +114,8 @@ firmware database has the same schema, so the sequence logic ports nearly verbat
 
 1. Charge the player. Enter recovery with the software switch; there is no button
    entry on the M3PL (corrected 2026-12-20): `actions_dump --id 10d6:1101 adfu_reboot`,
-   then `lsusb` for the ADFU PID. Blocked until that test passes
-   ([recovery.md](../recovery.md) §5).
+   then `lsusb` for the ADFU PID. **Confirmed working 2026-12-20** (`10d6:1101` →
+   `10d6:10d6` → `10d6:1101`; [recovery.md](../recovery.md) §6).
 2. `python3 tools/adfu_dryrun.py <stock.fw> <workdir>` — gate must print PASS first.
 3. On completion: power switch OFF, unplug, replug, ON.
 4. Record sha256 + sector-diff in STATUS.md; the dump becomes the hard-rule-2 backup.

@@ -81,8 +81,8 @@ For M3PL the protocol knowledge transfers but the artifacts don't: flash driver 
 software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` (corrected 2026-12-20, see
 [adfu-dump-design.md](research/adfu-dump-design.md)). **The switch protocol is now known from
 community tools:** `atj2127decrypt` and `actions_flash` both send a USBC-wrapped CDB `0xcc` then
-`0xcb` pair to `10d6:1101` to reboot into ADFU. Whether the M3PL accepts it is one human test
-away (§5 item 1). A M3PL port is **Hypothesis**-grade until run; would confirm: human executes a
+`0xcb` pair to `10d6:1101` to reboot into ADFU. **Confirmed 2026-12-20: the M3PL accepts it** (`10d6:1101` → `10d6:10d6` → `10d6:1101`, §6).
+A M3PL port is **Hypothesis**-grade until run; would confirm: human executes a
 ported dry-run (read-only) then a write on a healthy unit. Note the a02-os warning: skipping the
 flash-ID record makes the flash driver hang — the same trap applies here.
 
@@ -105,11 +105,11 @@ hence the PDF's warning).
 
 ## 5. What the human should test (in order)
 
-1. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). Remaining: get the device into ADFU
-   and `lsusb` it. Two candidate entries: (a) the community software switch,
-   `actions_dump --id 10d6:1101 adfu_reboot` (preferred: Linux-native, no Windows);
-   (b) the PDF's hold-Play-~10-s-while-connected. Either settles the ADFU VID:PID
-   (fe02/ff76) question.
+1. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). ~~Get the device into ADFU~~
+   **done 2026-12-20:** the community software switch worked (entry (a),
+   `actions_dump --id 10d6:1101 adfu_reboot`, no sudo): `10d6:1101` → `10d6:10d6` (ADFU)
+   → back to `10d6:1101` after power cycle. ADFU VID:PID = `10d6:10d6` (§6). The PDF
+   hold-Play entry (b) is no longer needed.
 2. ~~Board photos (SoC + NAND markings)~~ Declined 2026-12-19 — the device will not be taken
    apart; SoC/NAND part numbers stay open.
 3. Phase 5: copy the built `UPGRADE.HEX` to a healthy unit and run Tools → Firmware upgrade;
@@ -118,4 +118,15 @@ hence the PDF's warning).
 
 ## 6. Result of the human test
 
-_(to be filled in: date, unit state, method used, outcome, hashes read back)_
+**ADFU entry switch — Confirmed (2026-12-20, human).** The unit was healthy and in normal
+mode. Method: built `actions_flash` (ilyakurdyukov) on Fedora, then ran
+`./actions_dump --id 10d6:1101 adfu_reboot` (no sudo). Observed `lsusb`:
+
+- Before: `10d6:1101` (normal MSC).
+- During: `10d6:10d6` (ADFU) — the switch rebooted the unit into ADFU mode.
+- After power cycle: `10d6:1101` (normal MSC) — the unit returned cleanly; no bricking.
+
+This confirms the community MSC→ADFU switch (USBC CDB `0xcc` then `0xcb`) works on the M3PL
+and answers the open ADFU VID:PID question (`10d6:10d6`, same as the A02). The Linux ADFU
+path is unblocked without Windows. Still open: the read-only backup (hard rule 2, §5 item 4)
+and the stock reflash (Phase 4 exit, §5 item 3).
