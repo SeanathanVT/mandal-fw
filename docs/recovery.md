@@ -79,10 +79,12 @@ For M3PL the protocol knowledge transfers but the artifacts don't: flash driver 
 `fwscf644.bin` (A02: `fwscf651.bin`), NAND part unknown, and a02-os's scripts pin A02 hashes.
 **The ADFU entry itself does not transfer:** the M3PL has no button recovery mode — ADFU is
 software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` (corrected 2026-12-20, see
-[adfu-dump-design.md](research/adfu-dump-design.md)), and that switch is not yet reproducible
-on Linux. A M3PL port is **Hypothesis**-grade until run; would confirm: human executes a ported dry-run
-(read-only) then a write on a healthy unit. Note the a02-os warning: skipping the flash-ID
-record makes the flash driver hang — the same trap applies here.
+[adfu-dump-design.md](research/adfu-dump-design.md)). **The switch protocol is now known from
+community tools:** `atj2127decrypt` and `actions_flash` both send a USBC-wrapped CDB `0xcc` then
+`0xcb` pair to `10d6:1101` to reboot into ADFU. Whether the M3PL accepts it is one human test
+away (§5 item 1). A M3PL port is **Hypothesis**-grade until run; would confirm: human executes a
+ported dry-run (read-only) then a write on a healthy unit. Note the a02-os warning: skipping the
+flash-ID record makes the flash driver hang — the same trap applies here.
 
 Read-only backup option (hard rule 2): a02-os's `adfu_dryrun.py` runs the whole vendor sequence
 with erase/program disabled (proven read-only by their `nand_gate.py`) and reads the firmware
@@ -103,9 +105,13 @@ hence the PDF's warning).
 
 ## 5. What the human should test (in order)
 
-1. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). Remaining: `lsusb` in forced-update
-   mode (hold Play ~10 s while connected) — settles the fe02/ff76 question.
-2. Board photos (SoC + NAND markings) — names the flash part for the section 3 port.
+1. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). Remaining: get the device into ADFU
+   and `lsusb` it. Two candidate entries: (a) the community software switch,
+   `actions_dump --id 10d6:1101 adfu_reboot` (preferred: Linux-native, no Windows);
+   (b) the PDF's hold-Play-~10-s-while-connected. Either settles the ADFU VID:PID
+   (fe02/ff76) question.
+2. ~~Board photos (SoC + NAND markings)~~ Declined 2026-12-19 — the device will not be taken
+   apart; SoC/NAND part numbers stay open.
 3. Phase 5: copy the built `UPGRADE.HEX` to a healthy unit and run Tools → Firmware upgrade;
    report success/failure, then revert.
 4. Optional: a read-only ADFU dry-run dump (backup per hard rule 2) once section 3 is ported.
