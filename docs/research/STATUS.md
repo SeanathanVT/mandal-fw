@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-19 (module-firmware encryption attacked: host-decrypt ruled out, module-decrypt confirmed; key is hardware-only).
+Last updated: 2026-12-20 (ADFU record corrected: entry is software-triggered via the vendor tool's `SwitchToAdfu`, not dead and not button-driven; switch map + feasibility added).
 
 ## Confirmed
 
@@ -14,7 +14,7 @@ Last updated: 2026-12-19 (module-firmware encryption attacked: host-decrypt rule
 - **Phase 4 recovery doc drafted** ([recovery.md](recovery.md)): vendor forced-flash procedure from the upgrade PDF (Play ~10 s while connected; FLASH擦除 must stay unchecked; the tool's replace dialog shows VID `10D6` PID `1101`, matching `config.bin`), plus the UPGRADE.HEX self-update and a02-os-proven ADFU rewrite paths.
 - **Phase 5 first patch vetted** ([first-patch.md](first-patch.md)): `FWIM/alarm1.mp3` (alarm sound, loaded by name from `alarm.ap`) is the recommended data-only change; `tools/repack.py --replace NAME=PATH` builds patched UPGRADE.HEX, verified identity- and delta-clean against the stock build.
 - **NAND/boot analysis** ([nand-boot-analysis.md](nand-boot-analysis.md)): flash_id.bin (287 records, 53 gated) is byte-identical across 4 firmware versions (2024-04 → 2025-07); BREC/FWSC structure stable; key derivation consistent.
-- **ADFU trigger investigation** ([adfu-dump-design.md](adfu-dump-design.md)): **dead** — human test (power off → hold Play → plug in USB) shows the device enumerates as `10d6:1101` (normal MSC mode), not an ADFU PID. The M3PL does not have a button-triggered ADFU mode like the A02. The update is always initiated through the vendor tool's protocol over normal USB. The "read-only ADFU dump" approach is not viable.
+- **ADFU trigger investigation** ([adfu-dump-design.md](adfu-dump-design.md)): **software-triggered — the 2026-12-19 "dead" verdict is overturned (2026-12-20).** The button test stands (no button-triggered ADFU like the A02), but RE of the vendor tool's `HARDWAREEX.DLL` shows ADFU entry is a software operation: the upgrade dispatcher calls `CCommUSB::SwitchToAdfu`, a state machine with multiple transports whose exact command is behind a runtime factory pointer — not cleanly reproducible on Linux yet. Switch map + feasibility in [adfu-dump-design.md](adfu-dump-design.md).
 - **REA/Ghidra installed and proven** ([rea.md](rea.md)): Ghidra 12.2 + JDK 25 + locally built linux/arm64 native decompiler (official archive ships none); `rea doctor` healthy. First RE pass ([module-re.md](module-re.md)): `.ap` container format decoded (code at file 0x2800 → 0x110000, data → 0x200000); `fwupdate.AP` names the package components (`UPGRADE HEX`, `BTUPG.HEX`, `FWIMAGE FW`, `FLASH_IDBIN`, `CARDBREC`) and its module deps; `alarm.ap`'s `alarm1.mp3` string confirmed at offset 0x42ac = 17068; Thumb-2 confirmed end-to-end (136 functions decompiled, 0 failures).
 - **Dev-env persistence** (2026-12-19): the container is ephemeral and only `/root` persists — REA/Ghidra/JDK/registration now live under `/root/opt` + `/root/.config` + `/root/.npm`; [`tools/bootstrap-dev-env.sh`](../tools/bootstrap-dev-env.sh) rebuilds from zero (sha256-pinned, idempotent, tested).
 - **Device firmware version** (human, 2026-12-19): Settings → About Player → System Info reports `Ver: AGP-M3-V1.0`, `Date: 2025-07-04` — the unit runs the exact 20250704 build analyzed here.
@@ -28,7 +28,7 @@ Last updated: 2026-12-19 (module-firmware encryption attacked: host-decrypt rule
 
 - Commercial SoC part number and exact ARM core — board inspection declined (2026-12-19); remains Hypothesis, no known confirmation path.
 - **ATS2851 module partition key** — module-side, hardware-gated (ROM AES key / chip-whisperer extraction, or a known-plaintext sample / key leak). No software path. See [bt-upgrade-format.md](bt-upgrade-format.md).
-- Fitted NAND flash part: one of 53 gated records in flash_id.bin — same constraint (no board access); ADFU path dead.
+- Fitted NAND flash part: one of 53 gated records in flash_id.bin — same constraint (no board access); the ADFU read-back path is blocked on the entry switch (software-triggered, not yet reproducible — see [adfu-dump-design.md](adfu-dump-design.md)).
 - Device VID:PID in ADFU / forced-update mode (human `lsusb`; normal mode confirmed `10d6:1101` on 2026-12-18).
 - Device-side acceptance of a built UPGRADE.HEX (Phase 4/5: recovery doc + first patch flash).
 - **Phase 4 exit:** human confirms a stock reflash worked ([recovery.md](recovery.md) §6).
@@ -37,7 +37,7 @@ Last updated: 2026-12-19 (module-firmware encryption attacked: host-decrypt rule
 ## Next (needs the human)
 
 1. ~~Review and approve strategy.md~~ **Approved 2026-12-18** ([strategy.md](strategy.md)).
-2. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). **ADFU trigger uncertain:** the PDF's "long-press Play ~10 s" is a driver-install fallback for unrecognized devices, not an ADFU entry; the M3PL vendor tool works over normal USB (MSC mode). The M3PL may not have a button-triggered ADFU mode like the A02 (`10d6:10d6`). Pending investigation.
+2. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). ~~ADFU trigger uncertain~~ **Resolved 2026-12-20:** ADFU is software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` — not buttons, not dead. The entry switch is a state machine whose exact command is runtime-resolved; extracting it needs Windows/dynamic capture. See [adfu-dump-design.md](adfu-dump-design.md).
 3. ~~Board photos showing the SoC and flash chip markings~~ Declined — the device will not be taken apart (2026-12-19); SoC/NAND part numbers remain open.
 4. ~~Device's current firmware version~~ Done 2026-12-19: `Ver: AGP-M3-V1.0`, `Date: 2025-07-04` — matches the analyzed 20250704 build.
 5. ~~Decide on REA install~~ **Done 2026-12-19** ([rea.md](rea.md)); MCP tools need an OpenCode restart to appear in a session started before the install.

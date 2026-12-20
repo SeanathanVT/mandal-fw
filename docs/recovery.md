@@ -77,7 +77,10 @@ with all 115,196 sectors read back identical." **Confirmed for A02.**
 
 For M3PL the protocol knowledge transfers but the artifacts don't: flash driver family is
 `fwscf644.bin` (A02: `fwscf651.bin`), NAND part unknown, and a02-os's scripts pin A02 hashes.
-A M3PL port is **Hypothesis**-grade until run; would confirm: human executes a ported dry-run
+**The ADFU entry itself does not transfer:** the M3PL has no button recovery mode — ADFU is
+software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` (corrected 2026-12-20, see
+[adfu-dump-design.md](research/adfu-dump-design.md)), and that switch is not yet reproducible
+on Linux. A M3PL port is **Hypothesis**-grade until run; would confirm: human executes a ported dry-run
 (read-only) then a write on a healthy unit. Note the a02-os warning: skipping the flash-ID
 record makes the flash driver hang — the same trap applies here.
 

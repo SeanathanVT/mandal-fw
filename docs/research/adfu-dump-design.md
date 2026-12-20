@@ -1,8 +1,24 @@
 # Design — read-only ADFU flash dump for M3PL
 
-Status: **dead — no button-triggered ADFU mode** (2026-12-19). Human test: power off → hold Play → plug in USB. Result: device boots normally, enumerates as `10d6:1101` (normal MSC mode), not an ADFU PID. The M3PL does not have a button-triggered ADFU mode like the A02 (`10d6:10d6`). The update is always initiated through the vendor tool's protocol over normal USB (MSC mode).
+Status: **software-triggered ADFU — the 2026-12-19 "dead" verdict is overturned (corrected 2026-12-20).** The button test stands (power off → hold Play → plug in USB enumerates as `10d6:1101` normal MSC: there is no button-triggered ADFU like the A02 `10d6:10d6`), but ADFU entry is **not dead** — it is a software operation. RE of the vendor tool's `HARDWAREEX.DLL` shows the upgrade dispatcher calls `CCommUSB::SwitchToAdfu`. Switch map + feasibility: below.
 
-**Conclusion:** the "read-only ADFU dump" approach is not viable for the M3PL. The device has ADFU capability (ADFUS.BIN exists), but it is not user-accessible via buttons. The vendor tool's flow (tool detects device over MSC → initiates update) is the only update path.
+**Conclusion (corrected):** the "read-only ADFU dump" is **not dead but blocked on the switch.** ADFU exists and is software-reachable, but there is no button path, and the software switch is a state machine whose exact command sits behind a runtime factory pointer — not cleanly reproducible on Linux yet. The vendor tool's flow (detect over MSC → `SwitchToAdfu` → ADFU) remains the only known update path.
+
+## The ADFU switch map (RE of the vendor tool)
+
+RE of `HARDWAREEX.DLL` (sha256 `ac7e8998…`, extracted from `MSI.CAB`) with Ghidra/REA. Addresses are in that DLL; `FUN_…` names are Ghidra's.
+
+- **Entry is software, not buttons.** The upgrade dispatcher calls `CCommUSB::SwitchToAdfu` when the device is not already in ADFU (export `0x1000d9e0` → vtable slot `+0xc` → impl `0x10002970`).
+- **`SwitchToAdfu` (`0x10002970`) is a state machine**, branching on a device-mode code at offset `0x418`:
+  - `0x3f` → `FUN_10005ab0`: the BusHound kernel-driver path (opens `\\.\bushound`, enumerates `VID_10D6`). Capture/enumeration only.
+  - `0x40` → a WinUSB path: builds an object via a **runtime factory pointer** (`this+0x438`), driven with magic `0xcb` / request `0x97ff`.
+  - `>=0x43` → vtable slot `+0x5c`.
+- **Four transports** (`CClassical`/`CDrm`/`CMips`/`CMipsDrm`) share vtable slots `0x00–0x18`; `SwitchToAdfu` (+0xc) is shared. `CEnumApp` inherits the `CCommUSB` vtable at `+0x20`.
+- **`CEnumUSB::SCSIAdfuSwitch` (`0x10009650`)** is a volume IOCTL (`DeviceIoControl 0x4d004`, "USBC" magic) — not the upgrade ADFU switch.
+- **`bhound7.sys` is a Perisoft Bus Hound capture driver** (`CaptureBytes`; no ADFU/Actions logic) — a dead end for the switch op.
+- **The exact switch command is behind a runtime factory pointer** (`this+0x438`); it is not statically resolvable. `FUN_10010310` only resolves the WinUSB API table.
+
+**Feasibility:** a Linux path exists in principle — the trigger is software, and ADFU-mode I/O is WinUSB bulk (libusb-portable; the A02 `actions_flash` code reuses). But the **switch is the bottleneck**: a state machine whose command is runtime-resolved, not a "send this CDB" port. Extracting the exact op needs dynamic capture (Windows) or deeper runtime RE.
 
 ## Intent and why
 
