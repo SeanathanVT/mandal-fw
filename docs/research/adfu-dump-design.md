@@ -75,8 +75,8 @@ firmware database has the same schema, so the sequence logic ports nearly verbat
 
 1. **Port a02-os gated dry-run to M3PL (chosen).** `adfu_prep` + `nand_gate` +
    `adfu_dryrun` semantics, M3PL artifacts from our verified stock DB. The only
-   proven read-only guarantee we inherit; costs one RE sub-task (gate re-derivation,
-   ~an afternoon) per selected driver.
+   proven read-only guarantee we inherit; the gate re-derivation is done
+   (2026-12-21, §Gate re-derivation result).
 2. *Ungated read-only session (host command discipline only).* Load the stock driver
    with the vendor's own header patches and issue reads only. Cheaper, but the
    read-only property then rests on "we sent no write commands" instead of a proof;
@@ -102,10 +102,44 @@ firmware database has the same schema, so the sequence logic ports nearly verbat
   power-cycle instructions at the end.
 - Docs: this design, then results in STATUS.md / recovery.md §3.
 
+## Gate re-derivation result (2026-12-21, REA + objdump)
+
+**Confirmed** the two NAND-content-changing issuers are at the *same addresses as
+A02* in every M3PL FWSC driver, and the a02-os `nand_gate.py` passes on a patched
+M3PL driver:
+
+- Erase issuer `FUN_00121fa0` — file `0x3fa0`, prologue `f0b587b0`
+  (`push {r4-r7,lr}; sub sp,#28`), dead-body end `0x122044`. Writes opcode
+  `0xd060` to NAND `+0x20`, arg `0x6068` to `+0x24`, trigger `+0x38 |= 1`.
+  No-op stub `01207047` (`movs r0,#1; bx lr`).
+- Program issuer `FUN_00122b44` — file `0x4b44`, prologue `70b53f4d`
+  (`push {r4-r6,lr}; ldr r5,[pc]@0x122c44`), dead-body end `0x122c44`. Writes
+  opcode `0x80` to `+0x20`, args `0x6c/0x8585/0x7565/0x10/0x60` to `+0x24..+0x34`,
+  trigger `+0x38 |= 3`. No-op stub `00207047` (`movs r0,#0; bx lr`).
+
+Evidence: Ghidra decompiles (REA `ev_7c7837f3…`, `ev_387f46df…`) cross-checked
+against the objdump store sweep; `nand_gate.py` on a patched `fwscf644` returns
+**VERDICT: PASS** (19 stores exempted in the two dead bodies, both unreachable).
+The patch-site bytes are **byte-identical across all 12** `fwscf644`–`fwscf655`.
+
+**Confirmed — the A02 two-stub patch is NOT sufficient for all 12.** A per-driver
+sweep of every store to NAND `+0x20` shows 9 of 12 drivers (`fwscf645-648`,
+`fwscf650`, `fwscf652-655`) carry **extra NAND-command writers** in the
+`0x1236xx`–`0x123axx` region that the A02 stub set does not cover; the gate fails
+closed on them (UNRECOGNIZED/UNRESOLVED opcodes `0x36 0x55 0x16 0x37 0x4b 0xc55c
+0x53 0xb6 …`). Only `fwscf644`, `fwscf649`, `fwscf651` pass as-is (649/651 add a
+safe `0xef` vendor-read). **Hypothesis:** the extra opcodes are NAND-controller
+config/sequence commands, not content changes — would confirm: REA decompile of the
+`0x1236xx` issuers per fitted driver, or the Actions NAND-controller command table.
+This is the open RE sub-task; it is driver-specific and only matters for the one
+driver the fitted NAND selects (unknown until the dry-run reads the ID).
+
 ## What's left to the builder
 
-- Exact patch sites + dead-body ends for the selected M3PL driver (audit mode +
-  objdump review; fail closed if anything is unresolved).
+- ~~Exact patch sites + dead-body ends for the selected M3PL driver~~ Derived
+  (above). Remaining: classify the extra `0x1236xx` writers for the *selected*
+  driver (fail closed if anything is unresolved), or restrict the dry-run to the
+  three drivers that pass as-is.
 - ~~Default ADFU VID:PID once the human's `lsusb` answers.~~ Known: `10d6:10d6` (2026-12-20).
 - Chip id for `actions_dump` (A02 uses `chip 2157`; M3PL platform string `us215a`
   suggests the same family — treat as an argument, verify from the scan).

@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-20 (ADFU switch **confirmed on hardware**: the community `0xcc`-then-`0xcb` MSC switch put the M3PL into ADFU (`10d6:10d6`) and it returned to normal (`10d6:1101`); the Linux dump path is unblocked. Next: the read-only dry-run backup).
+Last updated: 2026-12-21 (NAND gate re-derived on the M3PL flash drivers: the two content-changing issuers match A02 byte-for-byte and the a02-os gate PASSES on a patched `fwscf644`, **but** 9 of 12 drivers carry extra NAND-command writers the A02 stub set does not cover — the gate fails closed on them. Next: classify the extra writers for the selected driver, or restrict the dry-run to the 3 that pass).
 
 ## Confirmed
 
@@ -24,9 +24,12 @@ Last updated: 2026-12-20 (ADFU switch **confirmed on hardware**: the community `
 
 - **Module-firmware encryption: host-decrypt ruled out, module-decrypt confirmed** ([bt-upgrade-format.md](bt-upgrade-format.md) §Host-decrypt vs module-decrypt). The host streams `btupg.hex` as an opaque blob: no host module has any AOTA vocabulary, the host's only decryptor (`FWDec.al`) is FWU v3 ECDH-envelope+RC4 and AOTA has no envelope, all five partition CRC32s are over the **ciphertext** (re-verified), and the container is self-describing for the module bootloader. The partition **key is not recoverable in software** from what we hold — candidate sources (module ROM / `mbrec.bin` / header-derived) are all hardware-or-known-plaintext gated. Community RE (same platform) points to an on-die AES unit with the key in ROM. **Software-only decryption of `zephyr.bin` is closed absent new evidence.**
 
+- **NAND gate re-derived on the M3PL flash drivers** ([adfu-dump-design.md](adfu-dump-design.md) §Gate re-derivation result, 2026-12-21). The two NAND-content-changing issuers are at the *same addresses as A02* in every M3PL FWSC driver: erase `FUN_00121fa0` @ file `0x3fa0` (opcode `0xd060`), program `FUN_00122b44` @ file `0x4b44` (opcode `0x80`); patch-site bytes are byte-identical across all 12 `fwscf644`–`fwscf655`. Ghidra decompiles (REA `ev_7c7837f3…`, `ev_387f46df…`) cross-checked against the objdump store sweep; a02-os `nand_gate.py` on a patched `fwscf644` returns **VERDICT: PASS** (19 stores exempted, dead bodies unreachable). **Caveat (Confirmed):** the A02 two-stub patch is *not* sufficient for all 12 — 9 drivers (`fwscf645-648`, `fwscf650`, `fwscf652-655`) carry extra NAND-command writers in `0x1236xx`–`0x123axx` that fail the gate closed; only `fwscf644`/`fwscf649`/`fwscf651` pass as-is.
+
 ## Open
 
 - Commercial SoC part number and exact ARM core — board inspection declined (2026-12-19); remains Hypothesis, no known confirmation path.
+- **Extra NAND-command writers in 9 of 12 M3PL flash drivers** (`0x1236xx`–`0x123axx`, opcodes `0x36 0x55 0x16 0x37 0x4b …`): dangerous-vs-safe classification is open. Would confirm: REA decompile of the `0x1236xx` issuers for the fitted driver, or the Actions NAND-controller command table. Only matters for the one driver the fitted NAND selects (unknown until the dry-run reads the ID). See [adfu-dump-design.md](adfu-dump-design.md).
 - **ATS2851 module partition key** — module-side, hardware-gated (ROM AES key / chip-whisperer extraction, or a known-plaintext sample / key leak). No software path. See [bt-upgrade-format.md](bt-upgrade-format.md).
 - Fitted NAND flash part: one of 53 gated records in flash_id.bin — same constraint (no board access); the ADFU read-back path is now unblocked (the switch is confirmed, and the dry-run backup will report the fitted NAND ID; see [adfu-dump-design.md](adfu-dump-design.md)).
 - ~~Device VID:PID in ADFU mode~~ **Resolved 2026-12-20:** `10d6:10d6` (human `adfu_reboot` test; [recovery.md](../recovery.md) §6). The PDF forced-update (hold-Play) variant is untested, but the software switch already reaches ADFU.
