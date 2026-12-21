@@ -91,11 +91,11 @@ FWIM file types: `.tbl` ×22 (language tables), `.ap` ×22 (applications), `.sty
 ## 5. Platform identification
 
 - **SoC vendor: Actions Semiconductor.** **Confirmed** — `INF_DEVICE_PRODUCER_32`, block-A "Actions Semiconductor C…" string, legal.txt, USB VID `0x10D6`.
-- **Platform string: `us215a`** (`FW_TYPE` = `US215A`; `config.bin` contains `us215a`). **Confirmed** as a string. The commercial part number behind it is **Hypothesis** (an Actions ATS215x/ATJ215x-class part — the community toolkit `zanzipanzi/atj2157-player-toolkit` suggests the family); would confirm: board photo of the SoC marking.
+- **Platform string: `us215a`** (`FW_TYPE` = `US215A`; `config.bin` contains `us215a`). **Confirmed** as a string. The commercial part number behind it is **Hypothesis** (an Actions ATS215x/ATJ215x-class part — the community toolkit `zanzipanzi/atj2157-player-toolkit` suggests the family); board inspection declined (2026-12-19), so no known confirmation path remains.
 - **CPU: ARM Thumb-2 (Cortex-M class).** **Confirmed** by instruction patterns in three firmware blobs: `ADFUS/ADFUS.BIN` (`24 48` = `LDR r4,[pc,#imm]`, `05 68` = `LDR r5,[r0]`, `00 f0 9f f8` = `BL`), `PLOG/welcome.bin` (`2d e9` = `PUSH.W`), `HWSC/nandhwsc.bin` (`30 b5` = `PUSH {r4,lr}`, `00 f0 a5 f9` = `BL`). Exact core (M3 vs M4) is **Hypothesis**; would confirm: Ghidra/REA disassembly of ADFUS.BIN or board photo.
 - **OS: proprietary Actions USDK130 blob environment — not Android, not Linux.** **Confirmed** (no kernel banner, no init, no filesystem anywhere in 174 files; `.ap`/`.sty`/`.drv` module architecture + ADFUS download loader + SDK strings). The earlier "RTOS blob" hypothesis is now the confirmed branch of Phase 2.
-- **Storage: NAND flash + microSD.** NAND ID support table present (`NAND_ID/flash_id.bin`, 37,248 B); `INF_SECTOR_SIZE` row exists. The fitted NAND part is **Hypothesis** pending board photo / table analysis.
-- **USB: VID `10D6`, PID `1101`** in normal mode (from `config.bin`, not from the device). **Hypothesis** that this is what the device presents; would confirm: human `lsusb`. ADFU-mode PID still open (the tool's driver installer references `vid_10d6&pid_fe02` / `pid_ff76` — see [platform.md](research/platform.md)).
+- **Storage: NAND flash + microSD.** NAND ID support table present (`NAND_ID/flash_id.bin`, 37,248 B); `INF_SECTOR_SIZE` row exists. The fitted NAND part is **Hypothesis**; board inspection declined (2026-12-19), so the read-only ADFU dry-run will report it from the hardware scan ([research/adfu-dump-design.md](research/adfu-dump-design.md)).
+- **USB: VID `10D6`, PID `1101`** in normal mode (from `config.bin`, not from the device). **Confirmed by human `lsusb`** (2026-12-18). ADFU-mode PID **resolved 2026-12-20:** `10d6:10d6` via the community software switch; the tool installer's `pid_fe02`/`pid_ff76` are not what the device presents (see [platform.md](research/platform.md), [recovery.md](recovery.md) §6).
 
 ## 6. Flashing-tool recon (for the record)
 
@@ -139,9 +139,19 @@ device-side acceptance of the M3PL UPGRADE.HEX (Phase 4/5, human flash).
 
 ## 9. Open questions and next steps
 
-1. ~~Phase 3 — repack round trip~~ **Done 2026-12-18, §8.** Next: Phase 4 (recovery doc,
-   human-tested reflash) and Phase 5 (first harmless patch from the ranked candidates in
-   [strategy.md](research/strategy.md)).
-2. **Phase 5 patch candidate:** the 22 `.ap` modules / 21 `.sty` styles are the patch surface; pick a visible, low-risk change.
-3. Human items (unchanged): `lsusb` VID:PID in normal + forced-update mode; board photos (SoC + NAND markings); device firmware version (expect `1.56`); REA install decision.
-4. Optional: a second M3PL firmware version would allow cross-validating key derivation across builds.
+1. ~~Phase 3 — repack round trip~~ **Done 2026-12-18, §8.** ~~Phase 4 recovery doc~~ **Drafted**
+   ([recovery.md](recovery.md)); the ADFU entry switch is **confirmed on hardware** (2026-12-20:
+   `10d6:1101` → `10d6:10d6` → back). Next: the read-only ADFU dry-run backup — the Phase 4
+   prerequisite that satisfies hard rule 2 — then the human-tested stock reflash.
+2. **Read-only ADFU dry-run** ([research/adfu-dump-design.md](research/adfu-dump-design.md)): the
+   NAND gate is re-derived — the two content-changing issuers match A02 in all 12 flash drivers —
+   **but** 9 of 12 carry extra NAND-command writers the A02 stub set does not cover, and the gate
+   fails closed on them. Open: classify those writers for the selected driver, or restrict the
+   dry-run to the 3 drivers that pass as-is. The fitted NAND ID is unknown until the dry-run's
+   hardware scan reports it.
+3. **Phase 5 first patch** ([research/first-patch.md](research/first-patch.md)): `alarm1.mp3`
+   vetted and build-verified; awaiting the human flash (after the dry-run backup).
+4. ~~Human items~~ all resolved or declined: `lsusb` `10d6:1101` (2026-12-18); ADFU PID `10d6:10d6`
+   (2026-12-20); board photos declined (2026-12-19); firmware version `20250704` confirmed; REA
+   installed (2026-12-19). ~~A second M3PL firmware version for key-derivation cross-validation~~
+   done: 4 versions cross-validated ([research/nand-boot-analysis.md](research/nand-boot-analysis.md)).

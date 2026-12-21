@@ -88,7 +88,10 @@ flash-ID record makes the flash driver hang — the same trap applies here.
 
 Read-only backup option (hard rule 2): a02-os's `adfu_dryrun.py` runs the whole vendor sequence
 with erase/program disabled (proven read-only by their `nand_gate.py`) and reads the firmware
-back. Porting that dry-run to M3PL would give the read-only dump STATUS.md wants. **Open.**
+back. Porting that dry-run to M3PL is designed in
+[adfu-dump-design.md](research/adfu-dump-design.md); the NAND gate is re-derived (the two
+content-changing issuers match A02 in all 12 drivers), **but** 9 of 12 carry extra NAND-command
+writers the A02 stub set does not cover — the gate fails closed on them. **Open.**
 
 ## 4. Boot chain and bricking analysis (A02, transferable)
 

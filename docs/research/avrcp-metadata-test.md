@@ -1,5 +1,12 @@
 # AVRCP metadata field test
 
+> **Result (2026-12-19, human field test):** Test 1 ran against a Sonos — an independently
+> verified AVRCP 1.6 controller — and the M3PL served **no** track metadata despite properly
+> tagged tracks. Test 2 (`btmon`) was not completed (the M3PL would not link to the Linux box).
+> The capability is not live in stock firmware; recorded in [STATUS.md](STATUS.md) and
+> confirmed in [bluetooth.md](bluetooth.md). The software decryption path for the module
+> firmware is closed in [bt-upgrade-format.md](bt-upgrade-format.md).
+
 Empirical test plan to answer the one question public reverse-engineering could not:
 **does the M3PL's closed ATS2851 module actually serve AVRCP track metadata to a
 connected receiver, and if not, is it capable of doing so?**

@@ -53,7 +53,9 @@ The update container is fully understood without touching the device:
 
 ## Patch surface (Phase 5 candidates, ranked)
 
-All data-only unless noted; code patches need Ghidra (REA install decision pending).
+All data-only unless noted; code patches need Ghidra (REA is installed — see [rea.md](rea.md)).
+Vetted 2026-12-18 ([first-patch.md](first-patch.md)): `alarm1.mp3` is the recommended data-only
+change; the boot animation and device name are **not patchable** via the updater path.
 
 1. **Boot/welcome animation** — `PLOG/welcome.bin` + `WELD/welcome.res`: visible at every
    power-on, low risk. **Hypothesis** on exact role; would confirm: flash it and observe.
@@ -111,13 +113,13 @@ test in CI. Release only after human approval (hard rule 6).
 
 ## Open questions blocking nothing yet
 
-| Question | Blocks | Would confirm |
+| Question | Blocks | Would confirm / resolution |
 |---|---|---|
-| Exact ARM core (M3 vs M4) | Phase 5 code patches | Ghidra/REA disassembly of `fwupdate.AP` |
-| Does M3PL `fwupdate.AP` verify anything beyond checksums? | Phase 5 | Same disassembly |
-| Fitted NAND part (`f644` family) | Flash-id edge cases | Board photo / `flash_id.bin` table decode |
-| Device VID:PID normal + ADFU modes | ADFU tooling | Human `lsusb` |
-| Second M3PL firmware version | Key-derivation cross-check | AGPTEK firmware page history |
+| Exact ARM core (M3 vs M4) | Phase 5 code patches | Ghidra/REA decode done — confirms Thumb-2 but not the exact core; board photo declined, no known path |
+| ~~Does M3PL `fwupdate.AP` verify anything beyond checksums?~~ | ~~Phase 5~~ | Resolved: checksum-only, no signature ([module-re.md](module-re.md)) |
+| Fitted NAND part (`f644` family) | Flash-id edge cases | Board photo declined; the dry-run hardware scan will report it |
+| ~~Device VID:PID normal + ADFU modes~~ | ~~ADFU tooling~~ | Resolved: `10d6:1101` normal / `10d6:10d6` ADFU |
+| ~~Second M3PL firmware version~~ | ~~Key-derivation cross-check~~ | Done: 4 versions cross-validated ([nand-boot-analysis.md](nand-boot-analysis.md)) |
 
 ## Risks
 

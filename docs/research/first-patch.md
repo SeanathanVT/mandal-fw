@@ -61,5 +61,7 @@ would confirm: the flash test.
 
 ## Open before the flash
 
-- Nothing agent-side. The human runs steps 1–4; outcome recorded in
+- The read-only ADFU dry-run backup (hard rule 2) is the current prerequisite and precedes any
+  flash ([adfu-dump-design.md](adfu-dump-design.md)).
+- Otherwise nothing agent-side. The human runs steps 1–4; outcome recorded in
   [recovery.md](../recovery.md) §6 and STATUS.md.
