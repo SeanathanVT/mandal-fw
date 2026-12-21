@@ -145,9 +145,9 @@ device-side acceptance of the M3PL UPGRADE.HEX (Phase 4/5, human flash).
    prerequisite that satisfies hard rule 2 — then the human-tested stock reflash.
 2. **Read-only ADFU dry-run** ([research/adfu-dump-design.md](research/adfu-dump-design.md)): the
    NAND gate is re-derived — the two content-changing issuers match A02 in all 12 flash drivers —
-   **but** 9 of 12 carry extra NAND-command writers the A02 stub set does not cover, and the gate
-   fails closed on them. Open: classify those writers for the selected driver, or restrict the
-   dry-run to the 3 drivers that pass as-is. The fitted NAND ID is unknown until the dry-run's
+   and the 9 drivers' extra NAND-command writers are **classified safe** (controller-
+   reconfiguration, not content-changing). Open: pick the gate route (extend vs restrict the
+   dry-run to the 3 drivers that pass as-is). The fitted NAND ID is unknown until the dry-run's
    hardware scan reports it.
 3. **Phase 5 first patch** ([research/first-patch.md](research/first-patch.md)): `alarm1.mp3`
    vetted and build-verified; awaiting the human flash (after the dry-run backup).

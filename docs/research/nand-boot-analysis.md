@@ -54,7 +54,7 @@ All 4 M3PL firmware versions are structurally identical:
 
 These are the flash drivers loaded during an ADFU session. Each driver corresponds to a flash type (f644–f655). The driver is selected by the vendor's `SERACH_ID` rule (128-byte record match, `rec[22]&8` gate, manufacturer table).
 
-**Gate re-derivation (2026-12-21):** the NAND erase/program issuers sit at the same addresses as A02 in all 12 drivers, and the a02-os gate passes on a patched `fwscf644`; but 9 of 12 carry extra NAND-command writers the A02 stub set does not cover. Details + evidence: [adfu-dump-design.md](adfu-dump-design.md) §Gate re-derivation result.
+**Gate re-derivation (2026-12-21):** the NAND erase/program issuers sit at the same addresses as A02 in all 12 drivers, and the a02-os gate passes on a patched `fwscf644`; the 9 drivers' extra NAND-command writers are classified safe (controller-reconfiguration, not content-changing). Details + evidence: [adfu-dump-design.md](adfu-dump-design.md) §Gate re-derivation result.
 
 ## Open questions
 
