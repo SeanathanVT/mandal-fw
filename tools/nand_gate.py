@@ -421,12 +421,43 @@ def _report(load_addr, stores, exempt, problems, ok):
     print()
 
 
+def audit(driver_path: str, load_addr: int = LOAD_ADDR_DEFAULT) -> list:
+    """List candidate ERASE/PROGRAM issuing functions on an (unpatched) driver.
+
+    For deriving patch sites on a new driver, NOT a safety proof: prove read-only
+    safety with the gate (scan_nand_gate) on the patched result.
+    """
+    reader = _Bin(driver_path, load_addr)
+    lines = run_objdump(driver_path, load_addr).splitlines()
+    stores, _ = sweep(lines, reader)
+    _, dangerous, _ = classify(stores)
+    pros = prologues(lines)
+    by_fn = {}
+    for s in dangerous:
+        by_fn.setdefault(enclosing(pros, s["addr"]), []).append(s)
+    candidates = []
+    for fn in sorted(by_fn, key=lambda x: (x is None, x)):
+        candidates.append({
+            "file_offset": fn - load_addr if fn is not None else None,
+            "load_addr": fn,
+            "opcodes": sorted({s["value"] for s in by_fn[fn]}),
+        })
+    return candidates
+
+
 def main():
     ap = argparse.ArgumentParser(description="NAND read-only gate for the patched driver")
     ap.add_argument("driver", help="path to the (patched) driver binary")
     ap.add_argument("--load-addr", type=lambda x: int(x, 16), default=LOAD_ADDR_DEFAULT)
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--audit", action="store_true",
+                    help="list candidate ERASE/PROGRAM issuers (derive patch sites; not a safety proof)")
     args = ap.parse_args()
+    if args.audit:
+        for c in audit(args.driver, args.load_addr):
+            fo = "file ???" if c["file_offset"] is None else f"file 0x{c['file_offset']:x}"
+            print(f"  {fo} (0x{c['load_addr']:x}): " + " ".join(hex(v) for v in c["opcodes"]))
+        return
     try:
         scan_nand_gate(args.driver, args.load_addr, quiet=args.quiet)
     except GateFailedError as e:

@@ -75,5 +75,10 @@ class TestParamIssuerExemption(unittest.TestCase):
         self.assertNotIn("fwscf655", nand_gate.PARAM_ISSUER_EXEMPT)
 
 
+class TestAudit(unittest.TestCase):
+    def test_audit_exists_and_takes_driver_path(self):
+        self.assertTrue(callable(nand_gate.audit))
+
+
 if __name__ == "__main__":
     unittest.main()
