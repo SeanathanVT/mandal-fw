@@ -165,13 +165,15 @@ a02-os ground-truth table (`nand_gate.py`). Two independent lines of evidence:
 | B | 650/652/653 | `0x3b 0xb9 0x53 0xb6` | safe — reconfig |
 | 654 | 654 (parameterized) | `0x25 0x26 0x2d 0x55 0x5c 0x5d 0xc5` | safe — reconfig (caller-trace) |
 
-**Gate implication (recommendation, pending the user's confirmation — safety-critical).**
+**Gate implication (resolved 2026-12-21: extend — safety-critical).**
 The extra opcodes are proven safe, so the fail-closed gate can be extended by
 recognizing them — a vocabulary fix, not a safety weakening:
-- **Extend (recommended):** add the proven-safe reconfig opcodes to the gate's
+- **Extend (chosen):** add the proven-safe reconfig opcodes to the gate's
   recognized set. Covers 11 of 12 drivers. `fwscf654` is the exception — its
-  parameterized stores can't be resolved statically, so it needs a function-level
-  exemption (or the recorded caller-trace) if it is the fitted driver.
+  parameterized stores can't be resolved statically, so it needs an exemption if
+  it is the fitted driver; scoped to its two parameterized issuers' unresolved
+  `+0x20` opcode stores (what the caller-trace proves), not the whole function
+  (2026-12-21 review).
 - **Restrict:** dry-run only the 3 drivers that pass as-is (`fwscf644/649/651`).
   Simpler, but the fitted driver is unknown and 9 of 12 would be excluded.
 
@@ -182,9 +184,10 @@ dry-run fail-closed until the gate on the selected driver passes.
 
 - ~~Exact patch sites + dead-body ends for the selected M3PL driver~~ Derived
   (above). ~~Remaining: classify the extra `0x1236xx` writers~~ Done (above): all
-  extra opcodes are safe controller-reconfiguration. Remaining: pick the gate route
-  (extend vs restrict) and, if extend, add the safe opcodes — `fwscf654` needs a
-  function-level exemption.
+  extra opcodes are safe controller-reconfiguration. ~~Remaining: pick the gate
+  route (extend vs restrict)~~ Done: **extend** (2026-12-21); implementation plan
+  committed ([2026-12-21-nand-gate.md](../superpowers/plans/2026-12-21-nand-gate.md))
+  — the safe opcodes + the scoped `fwscf654` exemption are specified there.
 - ~~Default ADFU VID:PID once the human's `lsusb` answers.~~ Known: `10d6:10d6` (2026-12-20).
 - Chip id for `actions_dump` (A02 uses `chip 2157`; M3PL platform string `us215a`
   suggests the same family — treat as an argument, verify from the scan).

@@ -92,7 +92,8 @@ back. Porting that dry-run to M3PL is designed in
 [adfu-dump-design.md](research/adfu-dump-design.md); the NAND gate is re-derived (the two
 content-changing issuers match A02 in all 12 drivers). The 9 drivers' extra NAND-command
 writers are **classified safe** (controller-reconfiguration, not content-changing); the
-remaining decision is the gate route (extend vs restrict to the 3 that pass as-is). **Open.**
+gate route is decided (**extend**, 2026-12-21) and the implementation plan is
+committed ([superpowers/plans/2026-12-21-nand-gate.md](superpowers/plans/2026-12-21-nand-gate.md)).
 
 ## 4. Boot chain and bricking analysis (A02, transferable)
 
