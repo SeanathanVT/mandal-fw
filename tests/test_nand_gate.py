@@ -63,5 +63,17 @@ class TestPatchDriver(unittest.TestCase):
                 nand_gate.patch_driver(src, dst)
 
 
+class TestParamIssuerExemption(unittest.TestCase):
+    def test_fwscf654_param_issuers_are_exempt(self):
+        # The two parameterized issuers live at file 0x056e0 / 0x056fe; their
+        # UNRESOLVED +0x20 stores must be exempted, not counted as live.
+        self.assertIn("fwscf654", nand_gate.PARAM_ISSUER_EXEMPT)
+        self.assertEqual(nand_gate.PARAM_ISSUER_EXEMPT["fwscf654"], (0x056E0, 0x056FE))
+
+    def test_exemption_does_not_leak_to_other_drivers(self):
+        self.assertNotIn("fwscf644", nand_gate.PARAM_ISSUER_EXEMPT)
+        self.assertNotIn("fwscf655", nand_gate.PARAM_ISSUER_EXEMPT)
+
+
 if __name__ == "__main__":
     unittest.main()

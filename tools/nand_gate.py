@@ -66,6 +66,12 @@ PATCHES = [
     (0x4B44, "70b53f4d", "00207047", 0x122C44, "program issuer FUN_00122b44"),
 ]
 
+# fwscf654's two parameterized issuers (mov r4,r0; str r4,[base,#0x20]) are
+# UNRESOLVED statically; caller-trace proves the opcode argument is only ever
+# 0x25 0x26 0x2d 0x55 0x5c 0x5d 0xc5 (plus safe 0xef 0xff), never 0xd060/0x80.
+# Keyed by driver stem so the exemption cannot leak to another driver.
+PARAM_ISSUER_EXEMPT = {"fwscf654": (0x056E0, 0x056FE)}
+
 # Mnemonics whose first operand is a destination register (used for liveness).
 KILL_MNEM = set(
     "ldr ldrb ldrh ldrsb ldrsh ldrsw ldr.n ldr.w ldrb.w ldrh.w ldrsb.w ldrsh.w "
@@ -222,6 +228,25 @@ def sweep(lines, reader: _Bin):
     return stores, pc_loads
 
 
+def prologues(lines):
+    """Load addresses of every function prologue (push {...,lr}) in the disassembly."""
+    out = []
+    for line in lines:
+        m = RE_INSTR.match(line)
+        if not m:
+            continue
+        addr, mnem, payload = int(m.group(1), 16), m.group(2), m.group(3).split("@")[0].strip()
+        if _is_prologue(mnem, payload):
+            out.append(addr)
+    return out
+
+
+def enclosing(pros, addr):
+    """Load address of the function containing addr (latest prologue <= addr), else None."""
+    cand = [p for p in pros if p <= addr]
+    return max(cand) if cand else None
+
+
 def classify(stores):
     safe, dangerous, unknown = [], [], []
     for s in stores:
@@ -327,11 +352,20 @@ def scan_nand_gate(driver_path: str, load_addr: int = LOAD_ADDR_DEFAULT,
     problems, verified_regions = check_patches(reader, load_addr, lines)
 
     # Stores inside a *verified* patched function's dead body are unreachable;
-    # report them but do not let them count as live capability.
+    # report them but do not let them count as live capability. Also exempt the
+    # caller-traced parameterized issuers' UNRESOLVED +0x20 opcode stores; their
+    # resolved stores (args, trigger, control regs) still go through classify.
+    stem = Path(driver_path).stem
+    param_fns = {load_addr + fo for fo in PARAM_ISSUER_EXEMPT.get(stem, ())}
+    pros = prologues(lines)
     exempt, live = [], []
     for s in stores:
         if any(a < s["addr"] < b for a, b in verified_regions):
             s["status"] = "exempt (patched function body)"
+            exempt.append(s)
+        elif (s["offset"] == CMD_OFF and s["value"] is None
+              and enclosing(pros, s["addr"]) in param_fns):
+            s["status"] = "exempt (parameterized issuer, caller-traced)"
             exempt.append(s)
         else:
             live.append(s)
