@@ -15,9 +15,9 @@ import adfu_prep
 import nand_gate
 import repack
 
-# The fitted NAND of the fixture: 5 ID bytes as the HW scan reports them
-# (a02 reads hw[16:21]); search_id gets the field 0xFF-padded to 8 bytes.
-_NAND_ID5 = b"\x89\x84\x64\x3c\xa5"
+# The fitted NAND of the fixture: the 8-byte ID field the HW scan reports
+# (ADFU_HWScanInfo_t.flash_id is DWORD[2] at hw[16:24]).
+_NAND_ID8 = b"\x89\x84\x64\x3c\xa5\x0c\x00\x00"
 
 
 def _hexdump(data):
@@ -31,20 +31,18 @@ def _hexdump(data):
     return "\n".join(lines) + "\n"
 
 
-def _hw_scan_out(magic=b"HW", param=adfu_prep.NAF_PARAM_ADDR, id5=_NAND_ID5):
+def _hw_scan_out(magic=b"HW", param=adfu_prep.NAF_PARAM_ADDR, id8=_NAND_ID8):
     hw = bytearray(0x20)
     hw[0:2] = magic
-    hw[16:21] = id5
+    hw[16:24] = id8
     struct.pack_into("<I", hw, 0x18, param)
     return _hexdump(bytes(hw))
 
 
 def _flash_id_bin():
-    """512-byte header + one ungated record: ID bytes 5-7 are 0xFF so the
-    0xFF-padded scan ID matches them (search_id: 0xFF = any)."""
+    """512-byte header + one ungated record whose 8-byte ID matches the scan."""
     rec = bytearray(128)
-    rec[0:5] = _NAND_ID5
-    rec[5:8] = b"\xff" * 3
+    rec[0:8] = _NAND_ID8
     return b"\x00" * 512 + bytes(rec)
 
 

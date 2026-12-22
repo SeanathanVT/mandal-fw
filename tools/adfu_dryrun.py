@@ -92,9 +92,9 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     param = int.from_bytes(hw[0x18:0x1C], "little")
     if param != adfu_prep.NAF_PARAM_ADDR:
         _stop("param address 0x%x, expected 0x%x" % (param, adfu_prep.NAF_PARAM_ADDR))
-    # a02 reads a 5-byte ID field; 0xFF-pad to 8 for search_id (pending HW-scan confirmation)
-    id8 = hw[16:21] + b"\xff" * 3
-    print("   HW scan ok: NAND %s, chip-record slot 0x%x" % (hw[16:22].hex(), param))
+    # ADFU_HWScanInfo_t.flash_id is DWORD[2] = 8 bytes at hw[16:24]
+    id8 = hw[16:24]
+    print("   HW scan ok: NAND %s, chip-record slot 0x%x" % (hw[16:24].hex(), param))
 
     # chip record: the vendor's search rule selects the record and flash type
     rec, ftype = adfu_prep.search_id(files["flash_id.bin"], id8)
