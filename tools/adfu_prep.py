@@ -7,6 +7,8 @@ selects the flash driver (fwscfXXX); an unknown NAND ID fails closed.
 Static logic only; talks to no device. Stdlib only.
 """
 
+import struct
+
 FLASH_TYPE_DEFAULT = 0xF644
 FWSC_ADDR = 0x11E000
 HWSC_ADDR = 0x11E000
@@ -43,3 +45,51 @@ def file_by_key(db, table: str, name: str) -> bytes:
 
 def align(b: bytes, n: int) -> bytes:
     return b + b"\0" * (-len(b) % n)
+
+
+def mfp_data(db) -> bytes:
+    """Read_MFP_config_info(): 64 bytes of pin-config values picked out of the config file."""
+    out = bytearray(b"\xff" * 64)
+    idx = db.value("INF_PARSE_CONFIG_INDEX")
+    cfgname = db.value("CFGF")
+    if idx is None or cfgname is None:
+        return bytes(out)
+    idx = str(idx).zfill(5)
+    cnt, start = int(idx[0:2]), int(idx[2:5])
+    cfg = dict(db.files("CFGF"))[cfgname]
+    for loop in range(cnt):
+        off = struct.unpack_from("<I", cfg, 16 + (start + loop) * 8)[0]
+        out[loop] = cfg[off]
+    return bytes(out)
+
+
+def brec_image(db, lfi_sectors: int, flash_type: int) -> tuple[bytes, bytes]:
+    """BREC(subtype) as the script builds it (header fields only matter for validation here)."""
+    name = [r for r in db.db.execute("select FileName, NumberD from BREC") if r[1] == flash_type][0][0]
+    brec = bytearray(align(file_by_key(db, "BREC", name), 1024))
+    welcome = align(file_by_key(db, "PLOG", db.value("PLOG")), 512)
+    brec[0x1000:0x1000 + len(welcome)] = welcome
+    res = align(file_by_key(db, "WELD", db.value("WELD")), 512)
+    struct.pack_into("<HH", brec, 12, len(brec) // 512, len(res) // 512)
+    struct.pack_into("<H", brec, 4, len(brec) // 512)
+    struct.pack_into("<H", brec, 6, (len(brec) + len(res)) // 512)
+    brec[24] = db.value("INF_REC_RDN_SUPPORT") or 0
+    brec[64:128] = mfp_data(db)
+    struct.pack_into("<I", brec, 8, lfi_sectors)
+    return bytes(brec), res
+
+
+def fwsc_image(db, driver: bytes, brec_cap: int, lfi_sectors: int) -> bytes:
+    """FWSC(subtype) + AdfuUpgrade's patches. `driver` = fwscfXXX bytes (read-only copy)."""
+    f = bytearray(driver)
+    f[128:192] = mfp_data(db)
+    if db.value("INF_AUTOREBOOT") is not None:
+        f[255] = db.value("INF_AUTOREBOOT")
+    if db.value("INF_FWSC_IC_CHECK") is not None:
+        f[254] = db.value("INF_FWSC_IC_CHECK")
+    if db.value("INF_PROG_SPEEDUP") is not None:
+        f[253] = db.value("INF_PROG_SPEEDUP")
+    struct.pack_into("<H", f, 6, brec_cap)
+    struct.pack_into("<I", f, 8, lfi_sectors)
+    f[2] = 0                          # FLASH_ERASE flag: never erase
+    return bytes(f)
