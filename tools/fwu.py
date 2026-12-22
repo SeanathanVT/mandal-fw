@@ -16,6 +16,7 @@ Prints every checkpoint (header, block A/B checksums, ECIES public-key
 check, sector-0 tail); raises on a bad signature or failed key derivation.
 Writes <outdir>/decrypted_rc4.bin or decrypted_atj2127.bin.
 """
+
 import struct
 import sys
 from pathlib import Path
@@ -50,8 +51,16 @@ DECODE_A_TABLE = bytes.fromhex(
 )
 DECODE_B_TABLE = bytes.fromhex("20f9d756302455a97ad725e5edf8b43641c551af")
 
-ATJ2127_KEY = (0x42146EA2, 0x892C8E85, 0x9F9F6D27, 0x545FEDC3,
-               0x09E5C0CA, 0x2DFA7E61, 0x4E5322E6, 0xB19185B9)
+ATJ2127_KEY = (
+    0x42146EA2,
+    0x892C8E85,
+    0x9F9F6D27,
+    0x545FEDC3,
+    0x09E5C0CA,
+    0x2DFA7E61,
+    0x4E5322E6,
+    0xB19185B9,
+)
 
 
 def _dw(*words):
@@ -64,18 +73,42 @@ def _dw(*words):
 # ec_init(): field_sz byte 4 -> sect233k1 (a=0), 6 -> sect163r2 (a=1).
 # fill_ec_info(): ec_sz byte 2 -> 233 bits (nr_bytes 30), 3 -> 163 (nr_bytes 21).
 CURVES = {
-    4: dict(nr_bytes=30, bits=233, poly=(1 << 233) | (1 << 74) | 1, a=0,
-            gx=_dw(0xefad6126, 0x0a4c9d6e, 0x19c26bf5, 0x149563a4,
-                   0x29f22ff4, 0x7e731af1, 0x32ba853a, 0x00000172),
-            gy=_dw(0x56fae6a3, 0x56e0c110, 0xf18aeb9b, 0x27a8cd9b,
-                   0x555a67c4, 0x19b7f70f, 0x537dece8, 0x000001db)),
-    6: dict(nr_bytes=21, bits=163, poly=(1 << 163) | (1 << 7) | (1 << 6) | (1 << 3) | 1, a=1,
-            gx=_dw(0xe8343e36, 0xd4994637, 0xa0991168, 0x86a2d57e,
-                   0xf0eba162, 0x00000003),
-            gy=_dw(0x797324f1, 0xb11c5c0c, 0xa2cdd545, 0x71a0094f,
-                   0xd51fbc6c, 0x00000000)),
+    4: dict(
+        nr_bytes=30,
+        bits=233,
+        poly=(1 << 233) | (1 << 74) | 1,
+        a=0,
+        gx=_dw(
+            0xEFAD6126,
+            0x0A4C9D6E,
+            0x19C26BF5,
+            0x149563A4,
+            0x29F22FF4,
+            0x7E731AF1,
+            0x32BA853A,
+            0x00000172,
+        ),
+        gy=_dw(
+            0x56FAE6A3,
+            0x56E0C110,
+            0xF18AEB9B,
+            0x27A8CD9B,
+            0x555A67C4,
+            0x19B7F70F,
+            0x537DECE8,
+            0x000001DB,
+        ),
+    ),
+    6: dict(
+        nr_bytes=21,
+        bits=163,
+        poly=(1 << 163) | (1 << 7) | (1 << 6) | (1 << 3) | 1,
+        a=1,
+        gx=_dw(0xE8343E36, 0xD4994637, 0xA0991168, 0x86A2D57E, 0xF0EBA162, 0x00000003),
+        gy=_dw(0x797324F1, 0xB11C5C0C, 0xA2CDD545, 0x71A0094F, 0xD51FBC6C, 0x00000000),
+    ),
 }
-EC_SZ_TO_FIELD = {2: 4, 3: 6}   # fill_ec_info: sz 2 -> 233 bits, sz 3 -> 163 bits
+EC_SZ_TO_FIELD = {2: 4, 3: 6}  # fill_ec_info: sz 2 -> 233 bits, sz 3 -> 163 bits
 
 
 class Field:
@@ -118,7 +151,7 @@ class Field:
 def ec_double(f, px, py, a):
     v4 = f.inv(px)
     v5 = f.mod(f.mul(v4, py))
-    v2 = px ^ v5                       # lambda
+    v2 = px ^ v5  # lambda
     v4 = v2 ^ a
     v3 = f.mod(f.mul(v2, v2))
     rx = v4 ^ v3
@@ -132,7 +165,7 @@ def ec_add(f, x1, y1, x2, y2, a):
     v5 = y1 ^ y2
     v6 = x1 ^ x2
     v7 = f.inv(v6)
-    v3 = f.mod(f.mul(v7, v5))          # lambda
+    v3 = f.mod(f.mul(v7, v5))  # lambda
     v5 = v3 ^ a
     v4 = f.mod(f.mul(v3, v3))
     v7 = v5 ^ v4
@@ -150,7 +183,7 @@ def ec_mult(f, n_bytes, gx, gy, a):
     rx = ry = 0
     ox, oy = gx, gy
     pos = n.bit_length() - 1
-    top = 32 * (pos // 32)          # C: n[pos / 32] & (1 << bit) — top dword
+    top = 32 * (pos // 32)  # C: n[pos / 32] & (1 << bit) — top dword
     for bit in range((pos % 32) - 1, -1, -1):
         rx, ry = ec_double(f, ox, oy, a)
         ox, oy = rx, ry
@@ -213,16 +246,26 @@ def atj2127_decrypt_sector(sec, session, rounds):
     for r in range(rounds):
         b = struct.unpack_from("<8I", w, 32 * r)
         rollover = b[7] ^ s[7]
-        w[32 * r:32 * r + 32] = struct.pack(
-            "<8I", b[0] ^ key[1], b[1] ^ key[2], b[2] ^ key[3], b[3] ^ key[4],
-            b[4] ^ key[5], b[5] ^ key[6], b[6] ^ key[7], b[7] ^ key[1] ^ key[4])
+        w[32 * r : 32 * r + 32] = struct.pack(
+            "<8I",
+            b[0] ^ key[1],
+            b[1] ^ key[2],
+            b[2] ^ key[3],
+            b[3] ^ key[4],
+            b[4] ^ key[5],
+            b[5] ^ key[6],
+            b[6] ^ key[7],
+            b[7] ^ key[1] ^ key[4],
+        )
         key = [key[0]] + key[2:8] + [rollover]
     return bytes(w)
 
 
 def atj2127_decrypt(data, keybuf, rounds):
-    return b"".join(atj2127_decrypt_sector(data[i:i + 512], keybuf, rounds)
-                    for i in range(0, len(data), 512))
+    return b"".join(
+        atj2127_decrypt_sector(data[i : i + 512], keybuf, rounds)
+        for i in range(0, len(data), 512)
+    )
 
 
 def atj2127_encrypt_sector(sec, session, rounds):
@@ -232,16 +275,18 @@ def atj2127_encrypt_sector(sec, session, rounds):
     s = struct.unpack("<8I", session)
     key = [ATJ2127_KEY[i] ^ s[i] for i in range(8)]
     for r in range(rounds):
-        b = w[r * 8:(r + 1) * 8]
+        b = w[r * 8 : (r + 1) * 8]
         c = [b[i] ^ key[i + 1] for i in range(7)] + [b[7] ^ key[1] ^ key[4]]
         key = [key[0]] + key[2:8] + [c[7] ^ s[7]]
-        w[r * 8:(r + 1) * 8] = c
+        w[r * 8 : (r + 1) * 8] = c
     return struct.pack("<128I", *w)
 
 
 def atj2127_encrypt(data, keybuf, rounds):
-    return b"".join(atj2127_encrypt_sector(data[i:i + 512], keybuf, rounds)
-                    for i in range(0, len(data), 512))
+    return b"".join(
+        atj2127_encrypt_sector(data[i : i + 512], keybuf, rounds)
+        for i in range(0, len(data), 512)
+    )
 
 
 def get_key(buf):
@@ -254,11 +299,11 @@ def get_key(buf):
     checks["blockA_off"] = 512 + offA
     checks["blockB_off"] = 512 + offA + 1024 + offB
 
-    bb = bytearray(buf[512 + offA:512 + offA + 1024])
-    sb = bytearray(buf[512 + offA + 1024 + offB:512 + offA + 1024 + offB + 512])
+    bb = bytearray(buf[512 + offA : 512 + offA + 1024])
+    sb = bytearray(buf[512 + offA + 1024 + offB : 512 + offA + 1024 + offB + 512])
 
     # --- process_block_A ---
-    p = DECODE_A_TABLE[32 * (bb[1002] & 31):][:20]
+    p = DECODE_A_TABLE[32 * (bb[1002] & 31) :][:20]
     key32 = bytearray(32)
     for i in range(20):
         bb[1004 + i] ^= p[i]
@@ -281,10 +326,11 @@ def get_key(buf):
     offset = 1004 - tmp + 5
     checks["field_sz_byte"] = bb[offset - 1]
     if checks["field_sz_byte"] != field_sz:
-        raise ValueError("field_sz byte %d != ec_sz-derived %d"
-                         % (checks["field_sz_byte"], field_sz))
-    pub_x = bytes(bb[offset:offset + nr_bytes])
-    pub_y = bytes(bb[offset + nr_bytes:offset + 2 * nr_bytes])
+        raise ValueError(
+            "field_sz byte %d != ec_sz-derived %d" % (checks["field_sz_byte"], field_sz)
+        )
+    pub_x = bytes(bb[offset : offset + nr_bytes])
+    pub_y = bytes(bb[offset + nr_bytes : offset + 2 * nr_bytes])
     checks["blockA_unk_1_b"] = struct.unpack_from("<H", bb, 286)[0]
 
     # --- process_block_B ---
@@ -298,21 +344,23 @@ def get_key(buf):
     checks["blockB_checksum"] = check_block(bytes(sb[:492]), bytes(sb[492:512]), 492)
     gfs = struct.unpack_from("<H", sb, 13)[0]
     priv_off = 15 + gfs + 1
-    priv = bytes(sb[priv_off:priv_off + nr_bytes])
+    priv = bytes(sb[priv_off : priv_off + nr_bytes])
     checks["priv_off"] = priv_off
 
     # --- ECIES ---
     checks["crypto_unk"] = buf[0x3A]
     if checks["crypto_unk"] != 3:
         raise ValueError("crypto_hdr.unk != 3")
-    key = bytearray(buf[0x3B:0x3B + 32])
-    pt_rG_x = int.from_bytes(buf[0x5B:0x5B + nr_bytes], "little")
-    pt_rG_y = int.from_bytes(buf[0x5B + nr_bytes:0x5B + 2 * nr_bytes], "little")
+    key = bytearray(buf[0x3B : 0x3B + 32])
+    pt_rG_x = int.from_bytes(buf[0x5B : 0x5B + nr_bytes], "little")
+    pt_rG_y = int.from_bytes(buf[0x5B + nr_bytes : 0x5B + 2 * nr_bytes], "little")
     curve = CURVES[field_sz]
     f = Field(curve["bits"], curve["poly"])
     kx, ky = ec_mult(f, priv, curve["gx"], curve["gy"], curve["a"])
-    checks["pubkey_check"] = (kx.to_bytes(nr_bytes, "little") == pub_x
-                              and ky.to_bytes(nr_bytes, "little") == pub_y)
+    checks["pubkey_check"] = (
+        kx.to_bytes(nr_bytes, "little") == pub_x
+        and ky.to_bytes(nr_bytes, "little") == pub_y
+    )
     sx, sy = ec_mult(f, priv, pt_rG_x, pt_rG_y, curve["a"])
     sz = min(nr_bytes - 1, 32)
     xb = sx.to_bytes(nr_bytes, "little")
@@ -329,10 +377,14 @@ def get_key(buf):
     buf2[off2:512] = dec
     pos = struct.unpack_from("<H", buf2, off2)[0]
     checks["tail_filler_ok"] = pos == 510 - (off2 + 108)
-    tail = bytes(buf2[off2 + 2 + pos:off2 + 2 + pos + 108])
+    tail = bytes(buf2[off2 + 2 + pos : off2 + 2 + pos + 108])
     checks["tail_unk_2"] = tail[0] if tail else None
-    checks["tail_unk_x808"] = struct.unpack_from("<I", tail, 1)[0] if len(tail) >= 5 else None
-    checks["tail_unk_8"] = struct.unpack_from("<I", tail, 5)[0] if len(tail) >= 9 else None
+    checks["tail_unk_x808"] = (
+        struct.unpack_from("<I", tail, 1)[0] if len(tail) >= 5 else None
+    )
+    checks["tail_unk_8"] = (
+        struct.unpack_from("<I", tail, 5)[0] if len(tail) >= 9 else None
+    )
     checks["tail_unk_190"] = tail[41] if len(tail) >= 42 else None
     # C: check_block(buf + sizeof(struct fwu_hdr_t), tail.check, 492 - 42);
     # sizeof(fwu_hdr_t) = 16+4+4+1+1+16 = 42, so the range is buf[42:492).
@@ -353,10 +405,16 @@ def decrypt_body(buf, keybuf):
     offB = 512 * (1 + B)
     size = fw_size - 512 - 1024 - 512
     tmp = bytearray()
-    tmp += buf[512:512 + offA]
-    tmp += buf[512 + offA + 1024:512 + offA + 1024 + offB]
-    tmp += buf[512 + offA + 1024 + offB + 512:
-              512 + offA + 1024 + offB + 512 + (size - offA - offB)]
+    tmp += buf[512 : 512 + offA]
+    tmp += buf[512 + offA + 1024 : 512 + offA + 1024 + offB]
+    tmp += buf[
+        512 + offA + 1024 + offB + 512 : 512
+        + offA
+        + 1024
+        + offB
+        + 512
+        + (size - offA - offB)
+    ]
     if len(tmp) != size:
         raise ValueError("reassembly %d != %d" % (len(tmp), size))
     rounds = 16 - (file_size >> 25)
@@ -383,7 +441,9 @@ def main():
     fw_size = struct.unpack_from("<I", buf, 0x10)[0]
     print("  fw_size  : %d (file %d)" % (fw_size, len(buf)))
     print("  block_sz :", struct.unpack_from("<I", buf, 0x14)[0])
-    print("  version  : 0x%02x unk 0x%02x (v3 expects 0x7e 0xe1)" % (buf[0x18], buf[0x19]))
+    print(
+        "  version  : 0x%02x unk 0x%02x (v3 expects 0x7e 0xe1)" % (buf[0x18], buf[0x19])
+    )
     print("  sig2     :", "Ok" if bytes(buf[0x1A:0x2A]) == SIG2_V3 else "MISMATCH")
     if bytes(buf[:16]) != FWU_SIG or bytes(buf[0x1A:0x2A]) != SIG2_V3:
         print("not an FWU v3 file")
@@ -402,6 +462,7 @@ def main():
     dest = outdir / ("decrypted_%s.bin" % ("atj2127" if is_atj else "rc4"))
     dest.write_bytes(out)
     import hashlib
+
     print("  plaintext      : %s (%d bytes)" % (dest, len(out)))
     print("  sha256         :", hashlib.sha256(out).hexdigest())
     print("  first 64 bytes :", out[:64].hex(" "))

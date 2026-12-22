@@ -17,6 +17,7 @@ Usage: repack.py <stock.fw> <outdir> [--replace NAME=PATH]
 Writes repacked.fw, FWIMAGE.FW, UPGRADE.HEX; prints sha256 + sizes.
 Exits nonzero on any failed check.
 """
+
 import argparse
 import hashlib
 import sqlite3
@@ -28,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fwu  # noqa: E402
 
 LFI_MAGIC = 0x0FF0AA55
-LFI_DIR_MAX = (0x2000 - 0x200) // 0x20          # 240 entries
+LFI_DIR_MAX = (0x2000 - 0x200) // 0x20  # 240 entries
 
 
 def sha256(b):
@@ -58,6 +59,7 @@ def pad512(b, fill=b"\0"):
 
 # ---------------------------------------------------------------- firmware database
 
+
 class FirmwareDB:
     """The decrypted .fw body is an SQLite database; FileTable holds every file.
     Lives in memory (3.11+ deserialize); nothing is written back to disk."""
@@ -70,16 +72,21 @@ class FirmwareDB:
         try:
             row = self.db.execute("select * from %s" % table).fetchone()
         except sqlite3.OperationalError:
-            return None            # table absent on this device (cross-device port)
+            return None  # table absent on this device (cross-device port)
         return None if row is None else row[0]
 
     def files(self, keyword):
-        return [(name, bytes(blob)) for name, blob in self.db.execute(
-            "select FileName, File from FileTable where Keyword=? order by rowid",
-            (keyword,))]
+        return [
+            (name, bytes(blob))
+            for name, blob in self.db.execute(
+                "select FileName, File from FileTable where Keyword=? order by rowid",
+                (keyword,),
+            )
+        ]
 
 
 # ---------------------------------------------------------------- LFI (FWIMAGE.FW)
+
 
 def build_lfi(db, replace=None):
     """Build the LFI exactly like the vendor Maker: FWIM files in table order,
@@ -105,21 +112,21 @@ def build_lfi(db, replace=None):
         seen.add(n)
         data = pad512(blob)
         e = 0x200 + i * 0x20
-        hdr[e:e + 11] = n
+        hdr[e : e + 11] = n
         struct.pack_into("<II", hdr, e + 0x10, sector, len(data))
         struct.pack_into("<I", hdr, e + 0x1C, sum32(data))
         body += data
         sector += len(data) // 512
 
     struct.pack_into("<I", hdr, 0, LFI_MAGIC)
-    version = (db.value("SDK_VER") + db.value("VER")).encode("ascii")   # "1.10"+"1.56"
-    hdr[4:4 + len(version)] = version
+    version = (db.value("SDK_VER") + db.value("VER")).encode("ascii")  # "1.10"+"1.56"
+    hdr[4 : 4 + len(version)] = version
     struct.pack_into("<I", hdr, 0x10, sum32(bytes(hdr[0x200:0x2000])))
     hdr[0x4F] = db.value("INF_UDISK_SN_SP") or 0
     uid = (db.value("INF_USERDEFINED_ID_48") or "").encode("ascii")
-    hdr[0x50:0x50 + len(uid)] = uid
+    hdr[0x50 : 0x50 + len(uid)] = uid
     desc = (db.value("SDK_DESCRIPTION") or "").encode("ascii")
-    hdr[0x80:0x80 + len(desc)] = desc
+    hdr[0x80 : 0x80 + len(desc)] = desc
     struct.pack_into("<H", hdr, 0x1FE, sum16(bytes(hdr[:0x1FE])))
     return bytes(hdr) + bytes(body)
 
@@ -138,16 +145,19 @@ def parse_lfi(lfi):
             break
         sec, length = struct.unpack_from("<II", lfi, e + 0x10)
         chk = struct.unpack_from("<I", lfi, e + 0x1C)[0]
-        data = lfi[sec * 512: sec * 512 + (length >> 9) * 512]   # updater sums whole sectors
+        data = lfi[
+            sec * 512 : sec * 512 + (length >> 9) * 512
+        ]  # updater sums whole sectors
         if sec * 512 + length > len(lfi):
-            raise ValueError("LFI: %s outside the image" % lfi[e:e + 11])
+            raise ValueError("LFI: %s outside the image" % lfi[e : e + 11])
         if sum32(data) != chk:
-            raise ValueError("LFI: bad checksum for %s" % lfi[e:e + 11])
-        out.append((lfi[e:e + 11].decode("ascii"), sec, length, chk))
+            raise ValueError("LFI: bad checksum for %s" % lfi[e : e + 11])
+        out.append((lfi[e : e + 11].decode("ascii"), sec, length, chk))
     return out
 
 
 # ---------------------------------------------------------------- AFI container
+
 
 def build_afi(files):
     """AFI archive (Actions/Rockbox layout): 0x20 header, 126 x 0x20 entries,
@@ -158,7 +168,7 @@ def build_afi(files):
     off = len(head)
     for i, (name, blob) in enumerate(files):
         e = 0x20 + i * 0x20
-        head[e:e + 11] = name83(name)
+        head[e : e + 11] = name83(name)
         head[e + 11] = ord("I")
         struct.pack_into("<III", head, e + 0x0C, 0, off, len(blob))
         struct.pack_into("<I", head, e + 0x1C, afi_checksum(blob))
@@ -167,7 +177,7 @@ def build_afi(files):
         off += len(chunk)
     head[0:4] = b"AFI\0"
     struct.pack_into("<I", head, 0x10, len(head) + len(data))
-    struct.pack_into("<I", head, 0x1000 - 4, afi_checksum(bytes(head[:0x1000 - 4])))
+    struct.pack_into("<I", head, 0x1000 - 4, afi_checksum(bytes(head[: 0x1000 - 4])))
     return bytes(head) + bytes(data)
 
 
@@ -186,6 +196,7 @@ def afi_checksum(b):
 
 # ---------------------------------------------------------------- FWU v3 envelope + cipher
 
+
 def rounds_for(file_size):
     return max(1, 16 - (file_size >> 25))
 
@@ -195,8 +206,8 @@ def envelope(official):
     a, b = official[0x1EE] & 15, official[0x1FE] & 15
     offa, offb = 512 * (1 + a), 512 * (1 + b)
     sec0 = official[:512]
-    blk_a = official[512 + offa: 512 + offa + 1024]
-    blk_b = official[512 + offa + 1024 + offb: 512 + offa + 1024 + offb + 512]
+    blk_a = official[512 + offa : 512 + offa + 1024]
+    blk_b = official[512 + offa + 1024 + offb : 512 + offa + 1024 + offb + 512]
     return sec0, blk_a, blk_b, offa, offb
 
 
@@ -208,8 +219,15 @@ def wrap(plain, official, key):
     sec0, blk_a, blk_b, offa, offb = envelope(official)
     size = len(plain) + 0x800
     ct = fwu.atj2127_encrypt(plain, key, rounds_for(size))
-    out = bytearray(sec0) + ct[:offa] + blk_a + ct[offa:offa + offb] + blk_b + ct[offa + offb:]
-    struct.pack_into("<I", out, 0x10, len(out))        # fw_size (not covered by any check)
+    out = (
+        bytearray(sec0)
+        + ct[:offa]
+        + blk_a
+        + ct[offa : offa + offb]
+        + blk_b
+        + ct[offa + offb :]
+    )
+    struct.pack_into("<I", out, 0x10, len(out))  # fw_size (not covered by any check)
     assert len(out) == size
     return bytes(out)
 
@@ -218,8 +236,11 @@ def unwrap(hexfile, key):
     """Inverse of wrap(), for verification: returns the decrypted AFI."""
     a, b = hexfile[0x1EE] & 15, hexfile[0x1FE] & 15
     offa, offb = 512 * (1 + a), 512 * (1 + b)
-    ct = (hexfile[512:512 + offa] + hexfile[512 + offa + 1024: 512 + offa + 1024 + offb]
-          + hexfile[512 + offa + 1024 + offb + 512:])
+    ct = (
+        hexfile[512 : 512 + offa]
+        + hexfile[512 + offa + 1024 : 512 + offa + 1024 + offb]
+        + hexfile[512 + offa + 1024 + offb + 512 :]
+    )
     return fwu.atj2127_decrypt(ct, key, rounds_for(len(hexfile)))
 
 
@@ -231,11 +252,19 @@ def repack_fw(stock, keybuf):
     else:
         ct = fwu.rc4_stream(plain, fwu.rc4_key_schedule(keybuf))
     sec0, blk_a, blk_b, offa, offb = envelope(stock)
-    out = bytearray(sec0) + ct[:offa] + blk_a + ct[offa:offa + offb] + blk_b + ct[offa + offb:]
+    out = (
+        bytearray(sec0)
+        + ct[:offa]
+        + blk_a
+        + ct[offa : offa + offb]
+        + blk_b
+        + ct[offa + offb :]
+    )
     return bytes(out), plain, is_atj
 
 
 # ---------------------------------------------------------------- updater check replay
+
 
 def device_check(h, nand_id=None, log=print):
     """Replay what fwupdate.AP + FWDec.al do with the file, fail on anything
@@ -243,14 +272,20 @@ def device_check(h, nand_id=None, log=print):
     if len(h) < 0x4800:
         raise ValueError("file shorter than the 0x4800-byte first read")
     if len(h) % 512:
-        raise ValueError("file size is not a whole number of 512-byte sectors (truncated copy?)")
+        raise ValueError(
+            "file size is not a whole number of 512-byte sectors (truncated copy?)"
+        )
     if h[:16] != fwu.FWU_SIG:
         raise ValueError("FWU magic")
-    if struct.unpack_from("<I", h, 0x14)[0] != 0x200 or h[0x18] != 0x7E or h[0x19] != 0xE1:
+    if (
+        struct.unpack_from("<I", h, 0x14)[0] != 0x200
+        or h[0x18] != 0x7E
+        or h[0x19] != 0xE1
+    ):
         raise ValueError("FWU header (block size / version / type)")
     if h[0x1A:0x2A] != fwu.SIG2_V3:
         raise ValueError("FWU second signature")
-    key, _, _, checks = fwu.get_key(h)                # ECIES check on OUR file's envelope
+    key, _, _, checks = fwu.get_key(h)  # ECIES check on OUR file's envelope
     failed = [k for k, v in checks.items() if v is False]
     if failed:
         raise ValueError("envelope self-checks failed: %s" % ", ".join(failed))
@@ -260,11 +295,13 @@ def device_check(h, nand_id=None, log=print):
     first = plain[:0x4000]
     ents = {}
     for off in range(0, 0x4000, 0x20):
-        n = first[off:off + 11]
+        n = first[off : off + 11]
         if n in (b"FWIMAGE FW ", b"FLASH_IDBIN") and n not in ents:
             ents[n] = struct.unpack_from("<II", first, off + 0x10)
     if len(ents) != 2:
-        raise ValueError("FWIMAGE.FW / FLASH_ID.BIN not found in the first 0x4000 bytes")
+        raise ValueError(
+            "FWIMAGE.FW / FLASH_ID.BIN not found in the first 0x4000 bytes"
+        )
     (fo, fl), (io, il) = ents[b"FWIMAGE FW "], ents[b"FLASH_IDBIN"]
     for o, ln in ((fo, fl), (io, il)):
         if o % 512 or o + 0x800 + ln > len(h):
@@ -273,12 +310,12 @@ def device_check(h, nand_id=None, log=print):
 
     if nand_id is None:
         log("  NAND ID check skipped (this project has no unit-specific NAND ID yet)")
-    elif nand_id not in plain[io:io + il]:
+    elif nand_id not in plain[io : io + il]:
         raise ValueError("this unit's NAND ID is not in FLASH_ID.BIN")
     else:
         log("  NAND ID %s listed in FLASH_ID.BIN: ok" % nand_id.hex())
 
-    lfi = plain[fo:fo + fl]
+    lfi = plain[fo : fo + fl]
     d = parse_lfi(lfi)
     log("  LFI: header/dir checksums ok, %d files, every file checksum ok" % len(d))
     end = max(sec * 512 + ln for _, sec, ln, _ in d)
@@ -289,12 +326,20 @@ def device_check(h, nand_id=None, log=print):
 
 # ---------------------------------------------------------------- main
 
+
 def main():
-    ap = argparse.ArgumentParser(description="Repack an Actions FWU v3 firmware (see module docstring).")
+    ap = argparse.ArgumentParser(
+        description="Repack an Actions FWU v3 firmware (see module docstring)."
+    )
     ap.add_argument("fw")
     ap.add_argument("outdir")
-    ap.add_argument("--replace", action="append", default=[], metavar="NAME=PATH",
-                    help="swap one FWIM file's bytes (Phase 5 patch hook)")
+    ap.add_argument(
+        "--replace",
+        action="append",
+        default=[],
+        metavar="NAME=PATH",
+        help="swap one FWIM file's bytes (Phase 5 patch hook)",
+    )
     a = ap.parse_args()
     stock = Path(a.fw).read_bytes()
     outdir = Path(a.outdir)
@@ -304,7 +349,12 @@ def main():
     # prove encrypt ∘ decrypt == identity on a probe sector first
     probe = bytes(range(256)) * 2
     pkey = bytes(range(32))
-    if fwu.atj2127_decrypt_sector(fwu.atj2127_encrypt_sector(probe, pkey, 15), pkey, 15) != probe:
+    if (
+        fwu.atj2127_decrypt_sector(
+            fwu.atj2127_encrypt_sector(probe, pkey, 15), pkey, 15
+        )
+        != probe
+    ):
         print("ATJ2127 encrypt/decrypt are not inverses — aborting")
         return 1
 
@@ -316,7 +366,10 @@ def main():
     print("  fw_size  : %d (file %d)" % (fw_size, len(stock)))
     keybuf, _, _, checks = fwu.get_key(stock)
     failed = [k for k, v in checks.items() if v is False]
-    print("  envelope : %s" % ("all self-checks ok" if not failed else "FAILED: " + ", ".join(failed)))
+    print(
+        "  envelope : %s"
+        % ("all self-checks ok" if not failed else "FAILED: " + ", ".join(failed))
+    )
     if failed:
         return 1
 

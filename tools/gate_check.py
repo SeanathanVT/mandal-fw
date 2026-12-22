@@ -5,6 +5,7 @@ grounds the gate's constants in the real binaries rather than the design doc. Th
 stock->patched step here is exactly what the follow-on read-only ADFU dry-run will
 reuse.
 """
+
 import sys
 from pathlib import Path
 

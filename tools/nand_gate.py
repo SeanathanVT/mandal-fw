@@ -27,6 +27,7 @@ Usage:
   python3 nand_gate.py DRIVER.bin [--load-addr 0x11e000] [--quiet]
   exit 0 = proven read-only; exit 1 = FAIL, do not load onto the player.
 """
+
 import argparse
 import re
 import struct
@@ -47,18 +48,38 @@ ARG_OFFS = (0x24, 0x28, 0x2C, 0x30, 0x34)
 
 # Opcodes at +0x20 that cannot change NAND content.
 SAFE_OPCODES = {
-    0x3000: "read", 0xFF: "reset", 0x90: "mode", 0x70: "status", 0xEF: "vendor-read",
+    0x3000: "read",
+    0xFF: "reset",
+    0x90: "mode",
+    0x70: "status",
+    0xEF: "vendor-read",
     # M3PL extra NAND-command writers: save-config-issue-restore reconfiguration
     # (adfu-dump-design.md, clusters A/B). None is erase/program.
-    0x36: "reconfig", 0x55: "reconfig", 0x16: "reconfig", 0x37: "reconfig",
-    0xC55C: "reconfig", 0xB3: "reconfig", 0x5D26: "reconfig", 0x17: "reconfig",
-    0x04: "reconfig", 0x19: "reconfig", 0x38: "reconfig", 0xA1: "reconfig",
-    0x3B: "reconfig", 0xB9: "reconfig", 0x53: "reconfig", 0xB6: "reconfig",
+    0x36: "reconfig",
+    0x55: "reconfig",
+    0x16: "reconfig",
+    0x37: "reconfig",
+    0xC55C: "reconfig",
+    0xB3: "reconfig",
+    0x5D26: "reconfig",
+    0x17: "reconfig",
+    0x04: "reconfig",
+    0x19: "reconfig",
+    0x38: "reconfig",
+    0xA1: "reconfig",
+    0x3B: "reconfig",
+    0xB9: "reconfig",
+    0x53: "reconfig",
+    0xB6: "reconfig",
 }
 # Opcodes at +0x20 that DO change NAND content.
 DANGEROUS_OPCODES = {0xD060: "ERASE", 0x80: "PROGRAM"}
 # Distinctive argument words belonging to the erase/program sequences.
-DANGEROUS_ARG_WORDS = {0x6068: "erase arg", 0x8585: "program arg", 0x7565: "program arg"}
+DANGEROUS_ARG_WORDS = {
+    0x6068: "erase arg",
+    0x8585: "program arg",
+    0x7565: "program arg",
+}
 
 # (file offset, expected original bytes, replacement bytes, dead-body end (load addr), name)
 PATCHES = [
@@ -140,9 +161,21 @@ class _Bin:
 
 def run_objdump(path: str, load_addr: int) -> str:
     r = subprocess.run(
-        ["arm-none-eabi-objdump", "-D", "-b", "binary", "-m", "arm", "-M", "force-thumb",
-         f"--adjust-vma=0x{load_addr:x}", str(path)],
-        capture_output=True, text=True, timeout=60,
+        [
+            "arm-none-eabi-objdump",
+            "-D",
+            "-b",
+            "binary",
+            "-m",
+            "arm",
+            "-M",
+            "force-thumb",
+            f"--adjust-vma=0x{load_addr:x}",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
     if r.returncode != 0:
         raise RuntimeError(f"objdump failed: {r.stderr.strip() or r.stdout.strip()}")
@@ -156,7 +189,9 @@ def _is_prologue(mnem: str, ops: str) -> bool:
 def _is_return(mnem: str, ops: str) -> bool:
     if mnem in ("bx", "bx.w", "bx.n") and "lr" in ops:
         return True
-    if ("pop" in mnem or "ldmia" in mnem or "ldmfd" in mnem or "ldm" in mnem) and "pc" in ops:
+    if (
+        "pop" in mnem or "ldmia" in mnem or "ldmfd" in mnem or "ldm" in mnem
+    ) and "pc" in ops:
         return True
     return False
 
@@ -167,7 +202,7 @@ def sweep(lines, reader: _Bin):
     command_stores: list of dicts for stores into a NAND-base command register.
     all_pc_loads: set of addresses loaded via `ldr rX,[pc,#N]` (both const and base).
     """
-    regs = {}          # reg -> int value, or absent = unknown
+    regs = {}  # reg -> int value, or absent = unknown
     stores = []
     pc_loads = set()
 
@@ -175,7 +210,11 @@ def sweep(lines, reader: _Bin):
         m = RE_INSTR.match(line)
         if not m:
             continue
-        addr, mnem, payload = int(m.group(1), 16), m.group(2), m.group(3).split("@")[0].strip()
+        addr, mnem, payload = (
+            int(m.group(1), 16),
+            m.group(2),
+            m.group(3).split("@")[0].strip(),
+        )
         if _is_prologue(mnem, payload):
             regs.clear()
             continue
@@ -197,7 +236,9 @@ def sweep(lines, reader: _Bin):
                 elif mnem.startswith("movt") and len(parts) >= 2:
                     im = RE_IMM.match(parts[1])
                     if im and isinstance(regs.get(dest), int):
-                        newval = (regs[dest] & 0xFFFF) | ((_int(im.group(1)) & 0xFFFF) << 16)
+                        newval = (regs[dest] & 0xFFFF) | (
+                            (_int(im.group(1)) & 0xFFFF) << 16
+                        )
                 elif mnem.startswith("ldr") and len(parts) >= 2 and "pc" in parts[1]:
                     im = RE_PC_REL.search(parts[1])
                     if im:
@@ -205,7 +246,11 @@ def sweep(lines, reader: _Bin):
                         pool = base + _int(im.group(1))
                         pc_loads.add(pool)
                         newval = reader.word(pool)
-                elif mnem.startswith(("mov",)) and len(parts) >= 2 and _reg(parts[1]) is not None:
+                elif (
+                    mnem.startswith(("mov",))
+                    and len(parts) >= 2
+                    and _reg(parts[1]) is not None
+                ):
                     newval = regs.get(_reg(parts[1]))
                 regs[dest] = newval
 
@@ -217,10 +262,16 @@ def sweep(lines, reader: _Bin):
                 base_reg = _reg(bm.group(1))
                 off = _int(bm.group(2)) if bm.group(2) else 0
                 if base_reg is not None and regs.get(base_reg) == NAND_BASE:
-                    stores.append({
-                        "addr": addr, "mnem": mnem, "base": bm.group(1), "offset": off,
-                        "src": parts[0], "value": regs.get(src) if src is not None else None,
-                    })
+                    stores.append(
+                        {
+                            "addr": addr,
+                            "mnem": mnem,
+                            "base": bm.group(1),
+                            "offset": off,
+                            "src": parts[0],
+                            "value": regs.get(src) if src is not None else None,
+                        }
+                    )
 
         if _is_return(mnem, payload):
             regs.clear()
@@ -235,7 +286,11 @@ def prologues(lines):
         m = RE_INSTR.match(line)
         if not m:
             continue
-        addr, mnem, payload = int(m.group(1), 16), m.group(2), m.group(3).split("@")[0].strip()
+        addr, mnem, payload = (
+            int(m.group(1), 16),
+            m.group(2),
+            m.group(3).split("@")[0].strip(),
+        )
         if _is_prologue(mnem, payload):
             out.append(addr)
     return out
@@ -259,7 +314,9 @@ def classify(stores):
                 s["status"] = f"DANGEROUS ({DANGEROUS_OPCODES[val]})"
                 dangerous.append(s)
             else:
-                s["status"] = "UNRECOGNIZED opcode" if val is not None else "UNRESOLVED opcode"
+                s["status"] = (
+                    "UNRECOGNIZED opcode" if val is not None else "UNRESOLVED opcode"
+                )
                 unknown.append(s)
         elif off in ARG_OFFS:
             if val is None:
@@ -287,10 +344,16 @@ def check_patches(reader: _Bin, load_addr: int, lines):
     verified_regions = []
     for file_off, expect, replace, dead_end, name in PATCHES:
         entry = load_addr + file_off
-        actual = reader.data[file_off:file_off + 4] if file_off + 4 <= len(reader.data) else None
+        actual = (
+            reader.data[file_off : file_off + 4]
+            if file_off + 4 <= len(reader.data)
+            else None
+        )
         if actual is None or actual.hex() != replace:
-            problems.append(f"{name}: file 0x{file_off:x} is {actual.hex() if actual else 'oob'}, "
-                            f"expected no-op {replace}")
+            problems.append(
+                f"{name}: file 0x{file_off:x} is {actual.hex() if actual else 'oob'}, "
+                f"expected no-op {replace}"
+            )
             continue
         verified_regions.append((entry, dead_end))
         if not reader.has_bytes(entry, 2):
@@ -306,12 +369,16 @@ def check_patches(reader: _Bin, load_addr: int, lines):
                 continue
             src, tgt = int(bm.group(1), 16), int(bm.group(2), 16)
             if entry < tgt < dead_end and not (entry < src < dead_end):
-                problems.append(f"{name}: external branch 0x{src:x} -> 0x{tgt:x} enters dead body")
+                problems.append(
+                    f"{name}: external branch 0x{src:x} -> 0x{tgt:x} enters dead body"
+                )
         for off in range(0, len(reader.data) - 3):
             v = struct.unpack_from("<I", reader.data, off)[0]
             if entry < v < dead_end:
-                problems.append(f"{name}: data word at 0x{load_addr+off:x} = 0x{v:x} "
-                                f"points into dead body")
+                problems.append(
+                    f"{name}: data word at 0x{load_addr + off:x} = 0x{v:x} "
+                    f"points into dead body"
+                )
     return problems, verified_regions
 
 
@@ -326,18 +393,20 @@ def patch_driver(src: str, dst: str) -> None:
     for file_off, expect, replace, _dead_end, name in PATCHES:
         if file_off + 4 > len(data):
             raise GateFailedError(f"{name}: file 0x{file_off:x} out of range")
-        actual = bytes(data[file_off:file_off + 4]).hex()
+        actual = bytes(data[file_off : file_off + 4]).hex()
         if actual == expect:
-            data[file_off:file_off + 4] = bytes.fromhex(replace)
+            data[file_off : file_off + 4] = bytes.fromhex(replace)
         elif actual != replace:
             raise GateFailedError(
                 f"{name}: file 0x{file_off:x} is {actual}, expected stock {expect} "
-                f"or no-op {replace}")
+                f"or no-op {replace}"
+            )
     Path(dst).write_bytes(bytes(data))
 
 
-def scan_nand_gate(driver_path: str, load_addr: int = LOAD_ADDR_DEFAULT,
-                   quiet: bool = False) -> dict:
+def scan_nand_gate(
+    driver_path: str, load_addr: int = LOAD_ADDR_DEFAULT, quiet: bool = False
+) -> dict:
     """Prove the driver cannot issue NAND erase/program. Raises GateFailedError on failure."""
     reader = _Bin(driver_path, load_addr)
     lines = run_objdump(driver_path, load_addr).splitlines()
@@ -363,8 +432,11 @@ def scan_nand_gate(driver_path: str, load_addr: int = LOAD_ADDR_DEFAULT,
         if any(a < s["addr"] < b for a, b in verified_regions):
             s["status"] = "exempt (patched function body)"
             exempt.append(s)
-        elif (s["offset"] == CMD_OFF and s["value"] is None
-              and enclosing(pros, s["addr"]) in param_fns):
+        elif (
+            s["offset"] == CMD_OFF
+            and s["value"] is None
+            and enclosing(pros, s["addr"]) in param_fns
+        ):
             s["status"] = "exempt (parameterized issuer, caller-traced)"
             exempt.append(s)
         else:
@@ -384,11 +456,21 @@ def scan_nand_gate(driver_path: str, load_addr: int = LOAD_ADDR_DEFAULT,
             bits.append(f"{len(unknown)} unproven store(s)")
         if problems:
             bits.append(f"{len(problems)} patch/reachability problem(s)")
-        raise GateFailedError("NAND gate FAILED: " + ", ".join(bits) +
-                              ". The driver must not be loaded onto the player.")
+        raise GateFailedError(
+            "NAND gate FAILED: "
+            + ", ".join(bits)
+            + ". The driver must not be loaded onto the player."
+        )
 
-    return {"pass": True, "stores": stores, "exempt": exempt, "safe": safe,
-            "dangerous": dangerous, "unknown": unknown, "problems": problems}
+    return {
+        "pass": True,
+        "stores": stores,
+        "exempt": exempt,
+        "safe": safe,
+        "dangerous": dangerous,
+        "unknown": unknown,
+        "problems": problems,
+    }
 
 
 def _report(load_addr, stores, exempt, problems, ok):
@@ -398,14 +480,18 @@ def _report(load_addr, stores, exempt, problems, ok):
     print("=" * 88)
     print(f"  load address 0x{load_addr:x}")
     print(f"  {'addr':<9} {'instr':<8} {'off':<6} {'value':<10} status")
-    print(f"  {'-'*9} {'-'*8} {'-'*6} {'-'*10} {'-'*34}")
+    print(f"  {'-' * 9} {'-' * 8} {'-' * 6} {'-' * 10} {'-' * 34}")
     for s in sorted(stores, key=lambda s: s["addr"]):
         val = "?" if s["value"] is None else hex(s["value"])
-        print(f"  0x{s['addr']:06x} {s['mnem']:<8} 0x{s['offset']:02x}  {val:<10} {s['status']}")
+        print(
+            f"  0x{s['addr']:06x} {s['mnem']:<8} 0x{s['offset']:02x}  {val:<10} {s['status']}"
+        )
     print()
     if exempt:
-        print(f"  {len(exempt)} store(s) exempted inside patched function bodies "
-              f"(proved unreachable):")
+        print(
+            f"  {len(exempt)} store(s) exempted inside patched function bodies "
+            f"(proved unreachable):"
+        )
         for s in exempt:
             val = "?" if s["value"] is None else hex(s["value"])
             print(f"    0x{s['addr']:06x} +0x{s['offset']:02x} = {val}")
@@ -414,7 +500,9 @@ def _report(load_addr, stores, exempt, problems, ok):
         print(f"  PROBLEM: {p}")
     if not problems:
         for file_off, _, replace, _, name in PATCHES:
-            print(f"  patch OK: {name} @ file 0x{file_off:x} = {replace}; dead body unreachable")
+            print(
+                f"  patch OK: {name} @ file 0x{file_off:x} = {replace}; dead body unreachable"
+            )
     print()
     print(f"  VERDICT: {'PASS — no NAND write capability remains' if ok else 'FAIL'}")
     print("=" * 88)
@@ -437,26 +525,40 @@ def audit(driver_path: str, load_addr: int = LOAD_ADDR_DEFAULT) -> list:
         by_fn.setdefault(enclosing(pros, s["addr"]), []).append(s)
     candidates = []
     for fn in sorted(by_fn, key=lambda x: (x is None, x)):
-        candidates.append({
-            "file_offset": fn - load_addr if fn is not None else None,
-            "load_addr": fn,
-            "opcodes": sorted({s["value"] for s in by_fn[fn]}),
-        })
+        candidates.append(
+            {
+                "file_offset": fn - load_addr if fn is not None else None,
+                "load_addr": fn,
+                "opcodes": sorted({s["value"] for s in by_fn[fn]}),
+            }
+        )
     return candidates
 
 
 def main():
-    ap = argparse.ArgumentParser(description="NAND read-only gate for the patched driver")
+    ap = argparse.ArgumentParser(
+        description="NAND read-only gate for the patched driver"
+    )
     ap.add_argument("driver", help="path to the (patched) driver binary")
     ap.add_argument("--load-addr", type=lambda x: int(x, 16), default=LOAD_ADDR_DEFAULT)
     ap.add_argument("--quiet", action="store_true")
-    ap.add_argument("--audit", action="store_true",
-                    help="list candidate ERASE/PROGRAM issuers (derive patch sites; not a safety proof)")
+    ap.add_argument(
+        "--audit",
+        action="store_true",
+        help="list candidate ERASE/PROGRAM issuers (derive patch sites; not a safety proof)",
+    )
     args = ap.parse_args()
     if args.audit:
         for c in audit(args.driver, args.load_addr):
-            fo = "file ???" if c["file_offset"] is None else f"file 0x{c['file_offset']:x}"
-            print(f"  {fo} (0x{c['load_addr']:x}): " + " ".join(hex(v) for v in c["opcodes"]))
+            fo = (
+                "file ???"
+                if c["file_offset"] is None
+                else f"file 0x{c['file_offset']:x}"
+            )
+            print(
+                f"  {fo} (0x{c['load_addr']:x}): "
+                + " ".join(hex(v) for v in c["opcodes"])
+            )
         return
     try:
         scan_nand_gate(args.driver, args.load_addr, quiet=args.quiet)
