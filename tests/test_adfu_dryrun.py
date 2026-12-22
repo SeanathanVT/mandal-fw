@@ -147,6 +147,11 @@ class TestDryrun(unittest.TestCase):
         self.workdir = Path(self.tmp.name) / "work"
         self.db = _dryrun_db()
         self.files = _files()
+        loader = mock.patch.object(
+            adfu_dryrun, "ADFUS_SHA256", repack.sha256(self.files["ADFUS.BIN"])
+        )
+        loader.start()
+        self.addCleanup(loader.stop)
         self.exp = repack.build_lfi(self.db)
 
     def _runner(self, full=None):
@@ -239,6 +244,16 @@ class TestDryrun(unittest.TestCase):
         self.assertEqual(len(gate.scanned), 1)
         self.assertEqual(len(runner.calls), 2)  # loader + HW scan only
         self.assertFalse(any("fwsc-ro" in " ".join(a) for a, _ in runner.calls))
+
+    def test_unproven_loader_stops_before_load(self):
+        runner = self._runner()
+        bad = dict(self.files)
+        bad["ADFUS.BIN"] = b"not the proven loader"
+        with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
+            with self.assertRaises(SystemExit):
+                adfu_dryrun.dryrun(runner, self.db, bad, self.workdir, "2157")
+        self.assertEqual(runner.calls, [])  # stopped before any device command
+        self.assertFalse(self.workdir.exists())  # no session dir for a bad loader
 
     def test_failed_output_stops(self):
         runner = self._runner()

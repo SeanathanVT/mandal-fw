@@ -37,6 +37,8 @@ import repack  # noqa: E402
 
 ADFU_LOAD_ADDR = 0x118000
 ADFUS_DB_KEYWORD = "ADFUS"
+# sha256 of the proven ADFUS.BIN loader (stable across the M3PL versions checked)
+ADFUS_SHA256 = "3ae0cabb7f3bffc98a36a2cbc57e9afdc532feeeb1a9a97e534254c3e3828aca"
 
 
 def _stop(msg):
@@ -71,6 +73,9 @@ def run(args: list[str], what: str, chip_id: str) -> str:
 
 def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> dict:
     """The scan-first session; returns {"backup", "sectors_differ", "lfi_sha256"}."""
+    # the loader is executed on the device; refuse anything but the proven bytes
+    if repack.sha256(files["ADFUS.BIN"]) != ADFUS_SHA256:
+        _stop("ADFUS.BIN is not the proven loader (sha256 %s)" % ADFUS_SHA256)
     print(
         "ADFU dry-run: chip %s, %d session file(s), read-only" % (chip_id, len(files))
     )
@@ -157,6 +162,7 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
             "0",
             str(session / "nandinfo.bin"),
             "exec_ret",
+            # 0x11e200 = FWSC_ADDR + 0x200: the FWSC driver's entry point
             "0x11e200",
             "-1",
         ],
