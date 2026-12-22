@@ -24,7 +24,7 @@ def _hexdump(data):
     """Render `data` the way actions_dump's print_mem does (actions_dump.c:34)."""
     lines = []
     for i in range(0, len(data), 16):
-        chunk = data[i:i + 16]
+        chunk = data[i : i + 16]
         hexpart = "".join("%02x " % b for b in chunk) + "   " * (16 - len(chunk))
         asciipart = "".join(chr(b) if 0x20 < b < 0x7F else "." for b in chunk)
         lines.append("%s |%s|" % (hexpart, asciipart))
@@ -53,15 +53,22 @@ def _dryrun_db():
     con.execute("create table FileTable(Keyword, FileName, File)")
     con.execute("create table BREC(FileName, NumberD)")
     con.execute("create table FWSC(FileName, NumberD)")
-    con.executemany("insert into FileTable values (?,?,?)", [
-        ("BREC", "brec.bin", b"\x51" * 0x1200),
-        ("PLOG", "plog.bin", b"\x50" * 300),
-        ("WELD", "weld.bin", b"\x57" * 700),
-    ])
+    con.executemany(
+        "insert into FileTable values (?,?,?)",
+        [
+            ("BREC", "brec.bin", b"\x51" * 0x1200),
+            ("PLOG", "plog.bin", b"\x50" * 300),
+            ("WELD", "weld.bin", b"\x57" * 700),
+        ],
+    )
     con.execute("insert into BREC values (?,?)", ("brec.bin", 0xF644))
     con.execute("insert into FWSC values (?,?)", ("fwscf644.bin", 0xF644))
-    for table, val in (("PLOG", "plog.bin"), ("WELD", "weld.bin"),
-                       ("SDK_VER", "1.10"), ("VER", "1.56")):
+    for table, val in (
+        ("PLOG", "plog.bin"),
+        ("WELD", "weld.bin"),
+        ("SDK_VER", "1.10"),
+        ("VER", "1.56"),
+    ):
         con.execute("create table %s(val)" % table)
         con.execute("insert into %s values (?)" % table, (val,))
     return repack.FirmwareDB(con.serialize())
@@ -82,8 +89,9 @@ class FakeRunner:
     bytes are written to the output path in args, like actions_dump does."""
 
     def __init__(self, replies):
-        self._replies = {k: ([v] if not isinstance(v, list) else list(v))
-                         for k, v in replies.items()}
+        self._replies = {
+            k: ([v] if not isinstance(v, list) else list(v)) for k, v in replies.items()
+        }
         self.calls = []
 
     def __call__(self, args, what):
@@ -111,8 +119,9 @@ class FakeGate:
         self.patched.append((src, dst))
         Path(dst).write_bytes(Path(src).read_bytes())
 
-    def scan_nand_gate(self, driver_path, load_addr=nand_gate.LOAD_ADDR_DEFAULT,
-                       quiet=False):
+    def scan_nand_gate(
+        self, driver_path, load_addr=nand_gate.LOAD_ADDR_DEFAULT, quiet=False
+    ):
         self.scanned.append((driver_path, load_addr, quiet))
         if self.fail:
             raise nand_gate.GateFailedError("fake gate failure")
@@ -142,35 +151,45 @@ class TestDryrun(unittest.TestCase):
 
     def _runner(self, full=None):
         full = self.exp if full is None else full
-        return FakeRunner({
-            "simple_switch": ("switch ok\n", None),
-            "write_mem": [(_hw_scan_out(), None),
-                          (_hexdump(b"\x01\x00\x00\x00"), None)],
-            "read_lfi": ("ok\n", full[:0x2000]),
-            "blk_size": ("ok\n", full),
-        })
+        return FakeRunner(
+            {
+                "simple_switch": ("switch ok\n", None),
+                "write_mem": [
+                    (_hw_scan_out(), None),
+                    (_hexdump(b"\x01\x00\x00\x00"), None),
+                ],
+                "read_lfi": ("ok\n", full[:0x2000]),
+                "blk_size": ("ok\n", full),
+            }
+        )
 
     def test_happy_path(self):
         runner = self._runner()
         with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
-            res = adfu_dryrun.dryrun(runner, self.db, self.files,
-                                     self.workdir, "2157")
+            res = adfu_dryrun.dryrun(runner, self.db, self.files, self.workdir, "2157")
         backup = res["backup"]
         self.assertTrue(backup.exists())
         self.assertEqual(backup.parent.parent, self.workdir)  # workdir-rooted
-        self.assertRegex(backup.parent.name,
-                         r"^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}$")  # ISO 8601
+        self.assertRegex(
+            backup.parent.name, r"^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}$"
+        )  # ISO 8601
         self.assertEqual(res["sectors_differ"], 0)
         self.assertEqual(res["lfi_sha256"], repack.sha256(self.exp))
         # the runner saw the commands in order
-        self.assertEqual([a[0] for a, _ in runner.calls],
-                         ["simple_switch", "write_mem", "write_mem",
-                          "read_lfi", "blk_size"])
-        self.assertEqual([w for _, w in runner.calls],
-                         ["1/5 loader (adfus)", "2/5 hardware scan (nandhwsc)",
-                          "3/5 read-only flash driver + chip record",
-                          "4/5 read firmware header",
-                          "5/5 read the whole firmware image"])
+        self.assertEqual(
+            [a[0] for a, _ in runner.calls],
+            ["simple_switch", "write_mem", "write_mem", "read_lfi", "blk_size"],
+        )
+        self.assertEqual(
+            [w for _, w in runner.calls],
+            [
+                "1/5 loader (adfus)",
+                "2/5 hardware scan (nandhwsc)",
+                "3/5 read-only flash driver + chip record",
+                "4/5 read firmware header",
+                "5/5 read the whole firmware image",
+            ],
+        )
         # HW scan used nandhwsc.bin; the load used fwsc-ro.bin + the scanned param
         self.assertTrue(runner.calls[1][0][4].endswith("nandhwsc.bin"))
         load_args = runner.calls[2][0]
@@ -179,9 +198,17 @@ class TestDryrun(unittest.TestCase):
         self.assertTrue(load_args[9].endswith("nandinfo.bin"))
         # session files landed in the timestamped directory
         session = backup.parent
-        for name in ("ADFUS.BIN", "nandhwsc.bin", "flash_id.bin",
-                     "fwscf644.bin", "nandinfo.bin", "fwsc-ro.bin",
-                     "fwsc_status.bin", "lfi_head.bin", "lfi_full.bin"):
+        for name in (
+            "ADFUS.BIN",
+            "nandhwsc.bin",
+            "flash_id.bin",
+            "fwscf644.bin",
+            "nandinfo.bin",
+            "fwsc-ro.bin",
+            "fwsc_status.bin",
+            "lfi_head.bin",
+            "lfi_full.bin",
+        ):
             self.assertTrue((session / name).exists(), name)
         self.assertEqual(len((session / "nandinfo.bin").read_bytes()), 128)
 
@@ -190,19 +217,16 @@ class TestDryrun(unittest.TestCase):
         runner._replies["write_mem"] = [(_hw_scan_out(magic=b"XX"), None)]
         with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
             with self.assertRaises(SystemExit):
-                adfu_dryrun.dryrun(runner, self.db, self.files,
-                                   self.workdir, "2157")
+                adfu_dryrun.dryrun(runner, self.db, self.files, self.workdir, "2157")
         self.assertEqual(len(runner.calls), 2)
         self.assertFalse(any("fwsc-ro" in " ".join(a) for a, _ in runner.calls))
 
     def test_hw_scan_wrong_param_stops_before_load(self):
         runner = self._runner()
-        runner._replies["write_mem"] = [
-            (_hw_scan_out(param=0x999999), None)]
+        runner._replies["write_mem"] = [(_hw_scan_out(param=0x999999), None)]
         with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
             with self.assertRaises(SystemExit):
-                adfu_dryrun.dryrun(runner, self.db, self.files,
-                                   self.workdir, "2157")
+                adfu_dryrun.dryrun(runner, self.db, self.files, self.workdir, "2157")
         self.assertEqual(len(runner.calls), 2)
         self.assertFalse(any("fwsc-ro" in " ".join(a) for a, _ in runner.calls))
 
@@ -211,8 +235,7 @@ class TestDryrun(unittest.TestCase):
         gate = FakeGate(fail=True)
         with mock.patch.object(adfu_dryrun, "nand_gate", gate), _quiet():
             with self.assertRaises(SystemExit):
-                adfu_dryrun.dryrun(runner, self.db, self.files,
-                                   self.workdir, "2157")
+                adfu_dryrun.dryrun(runner, self.db, self.files, self.workdir, "2157")
         self.assertEqual(len(gate.scanned), 1)
         self.assertEqual(len(runner.calls), 2)  # loader + HW scan only
         self.assertFalse(any("fwsc-ro" in " ".join(a) for a, _ in runner.calls))
@@ -222,8 +245,7 @@ class TestDryrun(unittest.TestCase):
         runner._replies["write_mem"][1] = ("dump failed\n", None)
         with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
             with self.assertRaises(SystemExit):
-                adfu_dryrun.dryrun(runner, self.db, self.files,
-                                   self.workdir, "2157")
+                adfu_dryrun.dryrun(runner, self.db, self.files, self.workdir, "2157")
         self.assertEqual(len(runner.calls), 3)  # stopped at the load step
 
     def test_head_diff_is_reported_not_fatal(self):
@@ -232,21 +254,21 @@ class TestDryrun(unittest.TestCase):
         full[0x4F:0x80] = b"\xaa" * (0x80 - 0x4F)
         runner = self._runner(full=bytes(full))
         with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
-            res = adfu_dryrun.dryrun(runner, self.db, self.files,
-                                     self.workdir, "2157")
+            res = adfu_dryrun.dryrun(runner, self.db, self.files, self.workdir, "2157")
         self.assertTrue(res["backup"].exists())  # backup still written
         self.assertEqual(res["sectors_differ"], 1)  # diff reported, no stop
 
     def test_backup_collision_same_instant_errors(self):
-        with mock.patch.object(adfu_dryrun, "datetime", _FrozenClock), \
-                mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
+        with (
+            mock.patch.object(adfu_dryrun, "datetime", _FrozenClock),
+            mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()),
+            _quiet(),
+        ):
             runner1 = self._runner()
-            adfu_dryrun.dryrun(runner1, self.db, self.files,
-                               self.workdir, "2157")
+            adfu_dryrun.dryrun(runner1, self.db, self.files, self.workdir, "2157")
             runner2 = self._runner()
             with self.assertRaises(FileExistsError):
-                adfu_dryrun.dryrun(runner2, self.db, self.files,
-                                   self.workdir, "2157")
+                adfu_dryrun.dryrun(runner2, self.db, self.files, self.workdir, "2157")
         self.assertEqual(runner2.calls, [])  # collision caught before any command
         self.assertEqual(len(list((self.workdir).iterdir())), 1)  # one session dir
 

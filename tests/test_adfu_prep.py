@@ -45,7 +45,9 @@ class TestSearchId(unittest.TestCase):
 
     def test_unknown_id_raises(self):
         # no record has a matching id8 -> fail closed
-        fid = b"\x00" * 512 + _record(0x89, 0x00, id8=b"\x01\x02\x03\x04\x05\x06\x07\x08")
+        fid = b"\x00" * 512 + _record(
+            0x89, 0x00, id8=b"\x01\x02\x03\x04\x05\x06\x07\x08"
+        )
         with self.assertRaises(ValueError):
             adfu_prep.search_id(fid, b"\x00" * 8)
 
@@ -76,8 +78,10 @@ _MFP_SCALARS = [
 ]
 _MFP_CFG = (
     b"\0" * 16
-    + struct.pack("<I", 32) + b"\0" * 4
-    + struct.pack("<I", 33) + b"\0" * 4
+    + struct.pack("<I", 32)
+    + b"\0" * 4
+    + struct.pack("<I", 33)
+    + b"\0" * 4
     + b"\xa5\x5a"
 )
 
@@ -102,8 +106,11 @@ class TestImageBuilders(unittest.TestCase):
         driver = bytes(range(256))
         db = _db(
             _MFP_SCALARS
-            + [("INF_PROG_SPEEDUP", 0x11), ("INF_FWSC_IC_CHECK", 0x22),
-               ("INF_AUTOREBOOT", 0x33)],
+            + [
+                ("INF_PROG_SPEEDUP", 0x11),
+                ("INF_FWSC_IC_CHECK", 0x22),
+                ("INF_AUTOREBOOT", 0x33),
+            ],
             [("CFGF", "cfg.bin", _MFP_CFG)],
         )
         f = adfu_prep.fwsc_image(db, driver, 0x1234, 0xAABBCCDD)
@@ -131,10 +138,13 @@ class TestImageBuilders(unittest.TestCase):
         weld = b"\x57" * 700
         db = _db(
             _MFP_SCALARS
-            + [("PLOG", "plog.bin"), ("WELD", "weld.bin"),
-               ("INF_REC_RDN_SUPPORT", 3)],
-            [("CFGF", "cfg.bin", _MFP_CFG), ("BREC", "brec.bin", brec_body),
-             ("PLOG", "plog.bin", plog), ("WELD", "weld.bin", weld)],
+            + [("PLOG", "plog.bin"), ("WELD", "weld.bin"), ("INF_REC_RDN_SUPPORT", 3)],
+            [
+                ("CFGF", "cfg.bin", _MFP_CFG),
+                ("BREC", "brec.bin", brec_body),
+                ("PLOG", "plog.bin", plog),
+                ("WELD", "weld.bin", weld),
+            ],
             brec=[("brec.bin", 0xF651)],
         )
         brec, res = adfu_prep.brec_image(db, 100, 0xF651)
@@ -143,7 +153,9 @@ class TestImageBuilders(unittest.TestCase):
         self.assertEqual(len(res), 1024)
         self.assertEqual(res, b"\x57" * 700 + b"\0" * 324)  # align() zero-pads
         self.assertEqual(struct.unpack_from("<H", brec, 4)[0], len(brec) // 512)
-        self.assertEqual(struct.unpack_from("<H", brec, 6)[0], (len(brec) + len(res)) // 512)
+        self.assertEqual(
+            struct.unpack_from("<H", brec, 6)[0], (len(brec) + len(res)) // 512
+        )
         self.assertEqual(struct.unpack_from("<I", brec, 8)[0], 100)
         self.assertEqual(struct.unpack_from("<H", brec, 12)[0], len(brec) // 512)
         self.assertEqual(struct.unpack_from("<H", brec, 14)[0], len(res) // 512)

@@ -62,13 +62,18 @@ def run(args: list[str], what: str, chip_id: str) -> str:
     out = r.stdout + r.stderr
     print("   " + "\n   ".join(out.strip().splitlines()[-12:]))
     if r.returncode or "failed" in out or "unexpected" in out:
-        _stop("%s did not complete. Power-cycle the player (switch OFF, unplug, replug, ON)." % what)
+        _stop(
+            "%s did not complete. Power-cycle the player (switch OFF, unplug, replug, ON)."
+            % what
+        )
     return out
 
 
 def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> dict:
     """The scan-first session; returns {"backup", "sectors_differ", "lfi_sha256"}."""
-    print("ADFU dry-run: chip %s, %d session file(s), read-only" % (chip_id, len(files)))
+    print(
+        "ADFU dry-run: chip %s, %d session file(s), read-only" % (chip_id, len(files))
+    )
     session = Path(workdir) / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
     session.mkdir(parents=True, exist_ok=False)
     for name, blob in files.items():
@@ -81,11 +86,25 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
         return out
 
     # loader: the M3PL DB's own ADFUS.BIN, not the checkout's generic adfus.bin
-    call(["simple_switch", hex(ADFU_LOAD_ADDR), str(session / "ADFUS.BIN")], "1/5 loader (adfus)")
+    call(
+        ["simple_switch", hex(ADFU_LOAD_ADDR), str(session / "ADFUS.BIN")],
+        "1/5 loader (adfus)",
+    )
 
     # hardware scan: the fitted NAND ID and chip-record slot are only known now
-    out = call(["write_mem", hex(adfu_prep.FWSC_ADDR), "0", "0", str(session / "nandhwsc.bin"),
-                "exec_ret", hex(adfu_prep.FWSC_ADDR), "-1"], "2/5 hardware scan (nandhwsc)")
+    out = call(
+        [
+            "write_mem",
+            hex(adfu_prep.FWSC_ADDR),
+            "0",
+            "0",
+            str(session / "nandhwsc.bin"),
+            "exec_ret",
+            hex(adfu_prep.FWSC_ADDR),
+            "-1",
+        ],
+        "2/5 hardware scan (nandhwsc)",
+    )
     hw = hexdump_bytes(out)
     if len(hw) < 0x20 or hw[0:2] != b"HW":
         _stop("unexpected HWScanInfo %s" % hw[:32].hex())
@@ -107,7 +126,11 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     brec_cap = (len(brec) + len(res)) // 512
 
     # driver: FWSC row for the scanned flash type, patched, then proven read-only
-    names = [r[0] for r in db.db.execute("select FileName, NumberD from FWSC") if r[1] == ftype]
+    names = [
+        r[0]
+        for r in db.db.execute("select FileName, NumberD from FWSC")
+        if r[1] == ftype
+    ]
     if not names:
         _stop("no FWSC driver for flash type 0x%04x" % ftype)
     drv = adfu_prep.fwsc_image(db, files[names[0]], brec_cap, lfi_sectors)
@@ -121,39 +144,78 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     print("   read-only gate: PASS (driver cannot erase or program)")
 
     # load driver + chip record
-    out = call(["write_mem", hex(adfu_prep.FWSC_ADDR), "0", "0", str(ro),
-                "write_mem", hex(param), "0", "0", str(session / "nandinfo.bin"),
-                "exec_ret", "0x11e200", "-1"], "3/5 read-only flash driver + chip record")
+    out = call(
+        [
+            "write_mem",
+            hex(adfu_prep.FWSC_ADDR),
+            "0",
+            "0",
+            str(ro),
+            "write_mem",
+            hex(param),
+            "0",
+            "0",
+            str(session / "nandinfo.bin"),
+            "exec_ret",
+            "0x11e200",
+            "-1",
+        ],
+        "3/5 read-only flash driver + chip record",
+    )
     st = hexdump_bytes(out)
     print("   driver status (%d bytes): %s" % (len(st), st[:32].hex()))
     (session / "fwsc_status.bin").write_bytes(st)
 
     # read the LFI head; differences are informational, never a stop
-    call(["read_lfi", "0", "0x2000", str(session / "lfi_head.bin")], "4/5 read firmware header")
+    call(
+        ["read_lfi", "0", "0x2000", str(session / "lfi_head.bin")],
+        "4/5 read firmware header",
+    )
     head = (session / "lfi_head.bin").read_bytes()
     if head == exp[:0x2000]:
         print("   header + directory: identical to our rebuild")
     else:
         # per-unit serial (0x4F), UID (0x50) and capacity fields legitimately differ
-        print("   header differs from our rebuild (per-unit fields are expected); saved lfi_head.bin")
+        print(
+            "   header differs from our rebuild (per-unit fields are expected); saved lfi_head.bin"
+        )
 
     # read the whole image; unconditional backup
-    call(["blk_size", "0x4000", "read_lfi", "0", hex(len(exp)), str(session / "lfi_full.bin")],
-         "5/5 read the whole firmware image")
+    call(
+        [
+            "blk_size",
+            "0x4000",
+            "read_lfi",
+            "0",
+            hex(len(exp)),
+            str(session / "lfi_full.bin"),
+        ],
+        "5/5 read the whole firmware image",
+    )
     full = (session / "lfi_full.bin").read_bytes()
-    diff = sum(1 for i in range(0, len(exp), 512) if full[i:i + 512] != exp[i:i + 512])
+    diff = sum(
+        1 for i in range(0, len(exp), 512) if full[i : i + 512] != exp[i : i + 512]
+    )
     backup = session / "lfi_full.bin"
-    print("\nRESULT: %d of %d sectors differ from our rebuild" % (diff, len(exp) // 512))
+    print(
+        "\nRESULT: %d of %d sectors differ from our rebuild" % (diff, len(exp) // 512)
+    )
     print("full logical backup: %s  sha256 %s" % (backup, repack.sha256(full)))
-    print("Now: power switch OFF, unplug, replug, ON (the read session leaves recovery half-working).")
+    print(
+        "Now: power switch OFF, unplug, replug, ON (the read session leaves recovery half-working)."
+    )
     return {"backup": backup, "sectors_differ": diff, "lfi_sha256": repack.sha256(full)}
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Read-only ADFU dry-run (see module docstring).")
+    ap = argparse.ArgumentParser(
+        description="Read-only ADFU dry-run (see module docstring)."
+    )
     ap.add_argument("fw", help="stock .fw firmware file")
     ap.add_argument("workdir", help="directory for the timestamped session/backup")
-    ap.add_argument("--chip-id", default="2157", help="actions_dump chip id (default: 2157)")
+    ap.add_argument(
+        "--chip-id", default="2157", help="actions_dump chip id (default: 2157)"
+    )
     ap.add_argument("--adfus", help="override the loader (default: the DB's ADFUS.BIN)")
     a = ap.parse_args()
 

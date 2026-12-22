@@ -34,7 +34,7 @@ def check_table(db):
             return False, "no flash_id.bin under NAND_ID"
         gated = 0
         for off in range(512, len(flash_id_bin) - 127, 128):
-            rec = flash_id_bin[off:off + 128]
+            rec = flash_id_bin[off : off + 128]
             if not rec[22] & 8:
                 continue  # ungated records return the default by design
             gated += 1
@@ -57,29 +57,50 @@ def check_prep(db):
     try:
         exp = repack.build_lfi(db)
         if not exp or len(exp) % 512:
-            return False, f"build_lfi is {len(exp)} bytes, not a nonzero multiple of 512"
+            return (
+                False,
+                f"build_lfi is {len(exp)} bytes, not a nonzero multiple of 512",
+            )
         lfi_sectors = len(exp) // 512
-        if not [r for r in db.db.execute("select FileName, NumberD from BREC") if r[1] == ftype]:
+        if not [
+            r
+            for r in db.db.execute("select FileName, NumberD from BREC")
+            if r[1] == ftype
+        ]:
             return False, f"no BREC row for flash type 0x{ftype:04x}"
         brec, res = adfu_prep.brec_image(db, lfi_sectors, ftype)
         brec_cap = (len(brec) + len(res)) // 512
-        names = [r[0] for r in db.db.execute("select FileName, NumberD from FWSC") if r[1] == ftype]
+        names = [
+            r[0]
+            for r in db.db.execute("select FileName, NumberD from FWSC")
+            if r[1] == ftype
+        ]
         if not names:
             return False, f"no FWSC row for flash type 0x{ftype:04x}"
         driver = dict(db.files("FWSC"))[names[0]]
         drv = adfu_prep.fwsc_image(db, driver, brec_cap, lfi_sectors)
         if len(drv) != len(driver):
-            return False, f"fwsc_image returned {len(drv)} bytes, stock driver is {len(driver)}"
+            return (
+                False,
+                f"fwsc_image returned {len(drv)} bytes, stock driver is {len(driver)}",
+            )
     except Exception as e:
         return False, str(e)
-    return True, f"lfi {lfi_sectors} sectors, brec_cap {brec_cap}, fwsc {names[0]} patched in place"
+    return (
+        True,
+        f"lfi {lfi_sectors} sectors, brec_cap {brec_cap}, fwsc {names[0]} patched in place",
+    )
 
 
 def check_gate(db, workdir):
     """The selected stock FWSC driver must pass the NAND gate after patch_driver."""
     ftype = adfu_prep.FLASH_TYPE_DEFAULT
     try:
-        names = [r[0] for r in db.db.execute("select FileName, NumberD from FWSC") if r[1] == ftype]
+        names = [
+            r[0]
+            for r in db.db.execute("select FileName, NumberD from FWSC")
+            if r[1] == ftype
+        ]
         if not names:
             return False, f"no FWSC row for flash type 0x{ftype:04x}"
         name = names[0]
@@ -97,7 +118,9 @@ def check_gate(db, workdir):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="No-device ADFU prep check (see module docstring).")
+    ap = argparse.ArgumentParser(
+        description="No-device ADFU prep check (see module docstring)."
+    )
     ap.add_argument("fw", help="stock .fw firmware file")
     ap.add_argument(
         "--workdir",
