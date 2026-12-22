@@ -125,8 +125,8 @@ class TestImageBuilders(unittest.TestCase):
         self.assertEqual(f[253:256], driver[253:256])
 
     def test_brec_image(self):
-        # real BREC files are >= 0x1000 so the welcome lands at +0x1000
-        brec_body = b"\x51" * 0x1000
+        # real BREC files are >= 0x1000+512 so the welcome lands at +0x1000
+        brec_body = b"\x51" * 0x1200
         plog = b"\x50" * 300
         weld = b"\x57" * 700
         db = _db(
@@ -138,8 +138,8 @@ class TestImageBuilders(unittest.TestCase):
             brec=[("brec.bin", 0xF651)],
         )
         brec, res = adfu_prep.brec_image(db, 100, 0xF651)
-        # 0x1000-byte body + 512-byte welcome at +0x1000
-        self.assertEqual(len(brec), 0x1200)
+        # 0x1200-byte body aligns to 0x1400; the 512-byte welcome lands at +0x1000
+        self.assertEqual(len(brec), 0x1400)
         self.assertEqual(len(res), 1024)
         self.assertEqual(res, b"\x57" * 700 + b"\0" * 324)  # align() zero-pads
         self.assertEqual(struct.unpack_from("<H", brec, 4)[0], len(brec) // 512)

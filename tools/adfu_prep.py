@@ -67,6 +67,8 @@ def brec_image(db, lfi_sectors: int, flash_type: int) -> tuple[bytes, bytes]:
     """BREC(subtype) as the script builds it (header fields only matter for validation here)."""
     name = [r for r in db.db.execute("select FileName, NumberD from BREC") if r[1] == flash_type][0][0]
     brec = bytearray(align(file_by_key(db, "BREC", name), 1024))
+    # guard the welcome slice below, which silently extends a shorter bytearray
+    assert len(brec) >= 0x1000 + 512, "stock BREC must be >= 0x1000+512 bytes"
     welcome = align(file_by_key(db, "PLOG", db.value("PLOG")), 512)
     brec[0x1000:0x1000 + len(welcome)] = welcome
     res = align(file_by_key(db, "WELD", db.value("WELD")), 512)

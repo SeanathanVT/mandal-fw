@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""READ-ONLY rehearsal of the vendor USB (ADFU) flash procedure, scan-first.
+
+Replays AdfuUpgrade up to the point where it would write, using the gate-proven
+read-only driver (erase/program are `return` stubs, see tools/nand_gate.py),
+then reads the whole firmware image (LFI) back through the driver's own read
+path and compares it with our rebuild. Nothing in this session can change the
+NAND.
+
+Unlike the a02 original, the fitted NAND is unknown ahead of time: the hardware
+scan reports it, the chip-record search selects the driver, and the gate must
+pass before that driver is loaded. Each run writes its session files and an
+unconditional backup to a timestamped directory under the workdir.
+
+Needs: player in USB recovery (ADFU, 10d6:10d6) from a COLD boot (power switch
+cycle first), and ACTIONS_DUMP_DIR set to a built actions_dump checkout.
+Stops at the first unexpected answer. Afterwards: power switch OFF, unplug,
+replug, ON.
+
+Usage: adfu_dryrun.py <stock.fw> <workdir> [--chip-id 2157] [--adfus PATH]
+"""
+
+import argparse
+import functools
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import adfu_prep  # noqa: E402
+import fwu  # noqa: E402
+import nand_gate  # noqa: E402
+import repack  # noqa: E402
+
+ADFU_LOAD_ADDR = 0x118000
+ADFUS_DB_KEYWORD = "ADFUS"
+
+
+def _stop(msg):
+    raise SystemExit("STOP: %s" % msg)
+
+
+def hexdump_bytes(out: str) -> bytes:
+    data = bytearray()
+    for line in out.splitlines():
+        m = re.match(r"^((?:[0-9a-f]{2} ){1,16})\s*\|", line)
+        if m:
+            data += bytes.fromhex(m.group(1).replace(" ", ""))
+    return bytes(data)
+
+
+def run(args: list[str], what: str, chip_id: str) -> str:
+    ad = os.environ.get("ACTIONS_DUMP_DIR")
+    if not ad or not (Path(ad) / "actions_dump").exists():
+        _stop("set ACTIONS_DUMP_DIR to a built actions_dump checkout (got %r)" % ad)
+    cmd = ["./actions_dump", "--wait", "20", "chip", chip_id, "timeout", "60000"] + args
+    print("\n== %s\n   %s" % (what, " ".join(cmd)))
+    r = subprocess.run(cmd, cwd=ad, capture_output=True, text=True, timeout=900)
+    out = r.stdout + r.stderr
+    print("   " + "\n   ".join(out.strip().splitlines()[-12:]))
+    if r.returncode or "failed" in out or "unexpected" in out:
+        _stop("%s did not complete. Power-cycle the player (switch OFF, unplug, replug, ON)." % what)
+    return out
+
+
+def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> dict:
+    """The scan-first session; returns {"backup", "sectors_differ", "lfi_sha256"}."""
+    print("ADFU dry-run: chip %s, %d session file(s), read-only" % (chip_id, len(files)))
+    session = Path(workdir) / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
+    session.mkdir(parents=True, exist_ok=False)
+    for name, blob in files.items():
+        (session / name).write_bytes(blob)
+
+    def call(args, what):
+        out = runner(args, what)
+        if "failed" in out or "unexpected" in out:
+            _stop("%s reported failure" % what)
+        return out
+
+    # loader: the M3PL DB's own ADFUS.BIN, not the checkout's generic adfus.bin
+    call(["simple_switch", hex(ADFU_LOAD_ADDR), str(session / "ADFUS.BIN")], "1/5 loader (adfus)")
+
+    # hardware scan: the fitted NAND ID and chip-record slot are only known now
+    out = call(["write_mem", hex(adfu_prep.FWSC_ADDR), "0", "0", str(session / "nandhwsc.bin"),
+                "exec_ret", hex(adfu_prep.FWSC_ADDR), "-1"], "2/5 hardware scan (nandhwsc)")
+    hw = hexdump_bytes(out)
+    if len(hw) < 0x20 or hw[0:2] != b"HW":
+        _stop("unexpected HWScanInfo %s" % hw[:32].hex())
+    param = int.from_bytes(hw[0x18:0x1C], "little")
+    if param != adfu_prep.NAF_PARAM_ADDR:
+        _stop("param address 0x%x, expected 0x%x" % (param, adfu_prep.NAF_PARAM_ADDR))
+    # a02 reads a 5-byte ID field; 0xFF-pad to 8 for search_id (pending HW-scan confirmation)
+    id8 = hw[16:21] + b"\xff" * 3
+    print("   HW scan ok: NAND %s, chip-record slot 0x%x" % (hw[16:22].hex(), param))
+
+    # chip record: the vendor's search rule selects the record and flash type
+    rec, ftype = adfu_prep.search_id(files["flash_id.bin"], id8)
+    (session / "nandinfo.bin").write_bytes(rec)
+
+    # images: brec first, its size feeds the FWSC header's brec_cap
+    exp = repack.build_lfi(db)
+    lfi_sectors = len(exp) // 512
+    brec, res = adfu_prep.brec_image(db, lfi_sectors, ftype)
+    brec_cap = (len(brec) + len(res)) // 512
+
+    # driver: FWSC row for the scanned flash type, patched, then proven read-only
+    names = [r[0] for r in db.db.execute("select FileName, NumberD from FWSC") if r[1] == ftype]
+    if not names:
+        _stop("no FWSC driver for flash type 0x%04x" % ftype)
+    drv = adfu_prep.fwsc_image(db, files[names[0]], brec_cap, lfi_sectors)
+    (session / "fwsc-built.bin").write_bytes(drv)
+    ro = session / "fwsc-ro.bin"
+    nand_gate.patch_driver(str(session / "fwsc-built.bin"), str(ro))
+    try:
+        nand_gate.scan_nand_gate(str(ro), adfu_prep.FWSC_ADDR, quiet=True)
+    except nand_gate.GateFailedError as e:
+        _stop("driver failed the read-only gate: %s" % e)
+    print("   read-only gate: PASS (driver cannot erase or program)")
+
+    # load driver + chip record
+    out = call(["write_mem", hex(adfu_prep.FWSC_ADDR), "0", "0", str(ro),
+                "write_mem", hex(param), "0", "0", str(session / "nandinfo.bin"),
+                "exec_ret", "0x11e200", "-1"], "3/5 read-only flash driver + chip record")
+    st = hexdump_bytes(out)
+    print("   driver status (%d bytes): %s" % (len(st), st[:32].hex()))
+    (session / "fwsc_status.bin").write_bytes(st)
+
+    # read the LFI head; differences are informational, never a stop
+    call(["read_lfi", "0", "0x2000", str(session / "lfi_head.bin")], "4/5 read firmware header")
+    head = (session / "lfi_head.bin").read_bytes()
+    if head == exp[:0x2000]:
+        print("   header + directory: identical to our rebuild")
+    else:
+        # per-unit serial (0x4F), UID (0x50) and capacity fields legitimately differ
+        print("   header differs from our rebuild (per-unit fields are expected); saved lfi_head.bin")
+
+    # read the whole image; unconditional backup
+    call(["blk_size", "0x4000", "read_lfi", "0", hex(len(exp)), str(session / "lfi_full.bin")],
+         "5/5 read the whole firmware image")
+    full = (session / "lfi_full.bin").read_bytes()
+    diff = sum(1 for i in range(0, len(exp), 512) if full[i:i + 512] != exp[i:i + 512])
+    backup = session / "lfi_full.bin"
+    print("\nRESULT: %d of %d sectors differ from our rebuild" % (diff, len(exp) // 512))
+    print("full logical backup: %s  sha256 %s" % (backup, repack.sha256(full)))
+    print("Now: power switch OFF, unplug, replug, ON (the read session leaves recovery half-working).")
+    return {"backup": backup, "sectors_differ": diff, "lfi_sha256": repack.sha256(full)}
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Read-only ADFU dry-run (see module docstring).")
+    ap.add_argument("fw", help="stock .fw firmware file")
+    ap.add_argument("workdir", help="directory for the timestamped session/backup")
+    ap.add_argument("--chip-id", default="2157", help="actions_dump chip id (default: 2157)")
+    ap.add_argument("--adfus", help="override the loader (default: the DB's ADFUS.BIN)")
+    a = ap.parse_args()
+
+    stock = Path(a.fw).read_bytes()
+    if stock[:16] != fwu.FWU_SIG or stock[0x1A:0x2A] != fwu.SIG2_V3:
+        print("not an FWU v3 file")
+        return 1
+    keybuf, _, _, checks = fwu.get_key(stock)
+    failed = [k for k, v in checks.items() if v is False]
+    if failed:
+        print("envelope self-checks failed: %s" % ", ".join(failed))
+        return 1
+    plain, _, _ = fwu.decrypt_body(stock, keybuf)
+    db = repack.FirmwareDB(plain)
+
+    files = {}
+    for keyword in (ADFUS_DB_KEYWORD, "HWSC", "NAND_ID", "FWSC"):
+        files.update(dict(db.files(keyword)))
+    if a.adfus:
+        files["ADFUS.BIN"] = Path(a.adfus).read_bytes()
+
+    workdir = Path(a.workdir)
+    workdir.mkdir(parents=True, exist_ok=True)
+    dryrun(functools.partial(run, chip_id=a.chip_id), db, files, workdir, a.chip_id)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
