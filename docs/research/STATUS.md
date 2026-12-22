@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-21 (gate route decided: **extend**. The NAND safety gate implementation plan is committed + pushed (`1e890c1`): port the a02 gate to `tools/nand_gate.py` with the 16 confirmed reconfig opcodes and a `fwscf654` exemption scoped to its parameterized issuers' unresolved `+0x20` opcode stores; the approach is empirically verified against all 12 real drivers (12/12 PASS). Next: implement the plan (Tasks 1-4), then the human runs `tools/gate_check.py`.)
+Last updated: 2026-12-22 (NAND safety gate implemented (Tasks 1-4, `67d953a`..`e52f3cb`): `tools/nand_gate.py` with the 16 confirmed reconfig opcodes and the `fwscf654` exemption, plus the 12-driver integration check `tools/gate_check.py`. Unit tests 10/10; `gate_check.py` 12/12 PASS on the real `fwscf644`–`fwscf655` drivers. Next: open the PR from `chore/bootstrap` into `main`.)
 
 ## Confirmed
 

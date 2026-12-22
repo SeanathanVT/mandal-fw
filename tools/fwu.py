@@ -390,7 +390,7 @@ def main():
         return 1
 
     print("== key derivation ==")
-    keybuf, A, B, checks = get_key(buf)
+    keybuf, _, _, checks = get_key(buf)
     for k, v in checks.items():
         print("  %-18s: %s" % (k, v))
     print("  session key    :", keybuf.hex())

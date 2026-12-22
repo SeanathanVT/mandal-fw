@@ -314,7 +314,7 @@ def main():
         return 1
     fw_size = struct.unpack_from("<I", stock, 0x10)[0]
     print("  fw_size  : %d (file %d)" % (fw_size, len(stock)))
-    keybuf, A, B, checks = fwu.get_key(stock)
+    keybuf, _, _, checks = fwu.get_key(stock)
     failed = [k for k, v in checks.items() if v is False]
     print("  envelope : %s" % ("all self-checks ok" if not failed else "FAILED: " + ", ".join(failed)))
     if failed:
