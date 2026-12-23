@@ -79,7 +79,9 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     print(
         "ADFU dry-run: chip %s, %d session file(s), read-only" % (chip_id, len(files))
     )
-    session = Path(workdir) / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
+    # absolute: actions_dump runs with cwd=ACTIONS_DUMP_DIR, so a relative
+    # session path would resolve against that checkout, not the repo
+    session = (Path(workdir) / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")).resolve()
     session.mkdir(parents=True, exist_ok=False)
     for name, blob in files.items():
         (session / name).write_bytes(blob)
@@ -197,7 +199,8 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
             "0x4000",
             "read_lfi",
             "0",
-            hex(len(exp)),
+            # the device can lay files past the rebuild's end; size off its directory
+            hex(max(len(exp), repack.lfi_device_extent(head))),
             str(session / "lfi_full.bin"),
         ],
         "5/5 read the whole firmware image",
