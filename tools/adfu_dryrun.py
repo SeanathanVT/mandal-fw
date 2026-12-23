@@ -79,7 +79,9 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     print(
         "ADFU dry-run: chip %s, %d session file(s), read-only" % (chip_id, len(files))
     )
-    session = Path(workdir) / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
+    # absolute: actions_dump runs with cwd=ACTIONS_DUMP_DIR, so a relative
+    # session path would resolve against that checkout, not the repo
+    session = (Path(workdir) / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")).resolve()
     session.mkdir(parents=True, exist_ok=False)
     for name, blob in files.items():
         (session / name).write_bytes(blob)

@@ -1,6 +1,7 @@
 import contextlib
 import datetime
 import io
+import os
 import sqlite3
 import struct
 import sys
@@ -216,6 +217,20 @@ class TestDryrun(unittest.TestCase):
         ):
             self.assertTrue((session / name).exists(), name)
         self.assertEqual(len((session / "nandinfo.bin").read_bytes()), 128)
+
+    def test_relative_workdir_session_paths_are_absolute(self):
+        # regression: actions_dump runs with cwd=ACTIONS_DUMP_DIR, so the session
+        # paths handed to it must be absolute even when the workdir arg is relative
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp.name)
+        runner = self._runner()
+        with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
+            res = adfu_dryrun.dryrun(runner, self.db, self.files, Path("work"), "2157")
+        for args, _ in runner.calls:
+            for arg in args:
+                if arg.endswith((".bin", ".BIN")):
+                    self.assertTrue(Path(arg).is_absolute(), arg)
+        self.assertTrue(res["backup"].is_absolute())
 
     def test_hw_scan_without_magic_stops_before_load(self):
         runner = self._runner()
