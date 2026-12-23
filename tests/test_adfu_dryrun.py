@@ -302,6 +302,37 @@ class TestDryrun(unittest.TestCase):
         self.assertTrue(res["backup"].exists())  # backup still written
         self.assertEqual(res["sectors_differ"], 1)  # diff reported, no stop
 
+    def test_lfi_device_extent_matches_device_directory(self):
+        # the real M3PL laid CONFIG BIN at the image tail, 10 sectors past the
+        # rebuild; the directory (not the rebuild length) sizes the backup read
+        header = bytearray(0x2000)
+        header[0x200:0x20B] = b"CONFIG  BIN"
+        struct.pack_into("<II", header, 0x210, 96208, 2560)
+        self.assertEqual(repack.lfi_device_extent(bytes(header)), 96213 * 512)
+
+    def test_read_length_grows_with_device_directory(self):
+        # regression: sizing the backup read off the rebuild truncated the device
+        # image when its directory referenced sectors past the rebuild's end
+        dev_head = bytearray(0x2000)
+        dev_head[0x200:0x20B] = b"CONFIG  BIN"
+        struct.pack_into("<II", dev_head, 0x210, 5000, 512)
+        runner = FakeRunner(
+            {
+                "simple_switch": ("switch ok\n", None),
+                "write_mem": [
+                    (_hw_scan_out(), None),
+                    (_hexdump(b"\x01\x00\x00\x00"), None),
+                ],
+                "read_lfi": ("ok\n", bytes(dev_head)),
+                "blk_size": ("ok\n", self.exp),
+            }
+        )
+        with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
+            adfu_dryrun.dryrun(runner, self.db, self.files, self.workdir, "2157")
+        read_len = int(runner.calls[4][0][4], 16)
+        self.assertGreater(read_len, len(self.exp))
+        self.assertEqual(read_len, 5001 * 512)
+
     def test_backup_collision_same_instant_errors(self):
         with (
             mock.patch.object(adfu_dryrun, "datetime", _FrozenClock),

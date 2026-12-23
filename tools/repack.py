@@ -156,6 +156,21 @@ def parse_lfi(lfi):
     return out
 
 
+def lfi_device_extent(header):
+    """Bytes the device's own LFI directory claims.
+
+    The device can lay files past the rebuild's end (CONFIG BIN/TXT at the
+    image tail), so a read sized only off the rebuild truncates the backup.
+    """
+    end = 0
+    for e in range(0x200, 0x2000, 0x20):
+        if header[e] == 0:
+            break
+        sec, length = struct.unpack_from("<II", header, e + 0x10)
+        end = max(end, sec * 512 + length)
+    return (end + 511) // 512 * 512
+
+
 # ---------------------------------------------------------------- AFI container
 
 

@@ -199,7 +199,8 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
             "0x4000",
             "read_lfi",
             "0",
-            hex(len(exp)),
+            # the device can lay files past the rebuild's end; size off its directory
+            hex(max(len(exp), repack.lfi_device_extent(head))),
             str(session / "lfi_full.bin"),
         ],
         "5/5 read the whole firmware image",
