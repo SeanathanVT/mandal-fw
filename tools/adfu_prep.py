@@ -15,20 +15,10 @@ HWSC_ADDR = 0x11E000
 NAF_PARAM_ADDR = 0x125400
 
 
-def search_id(flash_id_bin: bytes, id8: bytes) -> tuple[bytes, int]:
-    """SERACH_ID(): first 128-byte record (from offset 512) whose 8 ID bytes match, 0xFF = any.
-    Returns (record, flash_type)."""
-    for off in range(512, len(flash_id_bin) - 127, 128):
-        rec = flash_id_bin[off : off + 128]
-        if all(rec[i] == 0xFF or rec[i] == id8[i] for i in range(8)):
-            break
-    else:
-        raise ValueError("NAND ID %s not in FLASH_ID.BIN" % id8.hex())
-    if not rec[22] & 8:
-        return rec, FLASH_TYPE_DEFAULT
-    m, d5 = rec[0], rec[5]
-    # Manufacturer table is the a02 table, validated offline against the M3PL flash_id.bin by tools/adfu_check.py.
-    table = [
+def _manufacturer_type(m, d5):
+    """The a02 manufacturer table (first match wins), validated offline
+    against the M3PL flash_id.bin by tools/adfu_check.py."""
+    for cond, t in (
         (m == 0xAD and d5 & 7 == 3, 0xF645),
         (m == 0x98, 0xF646),
         (m == 0xAD and d5 & 7 == 4, 0xF647),
@@ -40,11 +30,24 @@ def search_id(flash_id_bin: bytes, id8: bytes) -> tuple[bytes, int]:
         (m == 0x45 and d5 == 0x50, 0xF652),
         (m == 0x45 and d5 == 0x56, 0xF653),
         (m == 0x45 and d5 & 15 == 1, 0xF654),
-    ]
-    for cond, t in table:
+    ):
         if cond:
-            return rec, t
-    return rec, FLASH_TYPE_DEFAULT
+            return t
+    return FLASH_TYPE_DEFAULT
+
+
+def search_id(flash_id_bin: bytes, id8: bytes) -> tuple[bytes, int]:
+    """SERACH_ID(): first 128-byte record (from offset 512) whose 8 ID bytes match, 0xFF = any.
+    Returns (record, flash_type)."""
+    for off in range(512, len(flash_id_bin) - 127, 128):
+        rec = flash_id_bin[off : off + 128]
+        if all(rec[i] == 0xFF or rec[i] == id8[i] for i in range(8)):
+            break
+    else:
+        raise ValueError("NAND ID %s not in FLASH_ID.BIN" % id8.hex())
+    if not rec[22] & 8:
+        return rec, FLASH_TYPE_DEFAULT
+    return rec, _manufacturer_type(rec[0], rec[5])
 
 
 def file_by_key(db, table: str, name: str) -> bytes:
