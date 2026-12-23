@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-22 (NAND safety gate implemented (Tasks 1-4, `67d953a`..`e52f3cb`): `tools/nand_gate.py` with the 16 confirmed reconfig opcodes and the `fwscf654` exemption, plus the 12-driver integration check `tools/gate_check.py`. Unit tests 10/10; `gate_check.py` 12/12 PASS on the real `fwscf644`–`fwscf655` drivers. Next: open the PR from `chore/bootstrap` into `main`.)
+Last updated: 2026-12-23 (ADFU dry-run branch `feature/adfu-dry-run`: `tools/adfu_prep.py` + `tools/adfu_dryrun.py` + `tools/adfu_check.py` — scan-first read-only session, unit tests 29/29; the 8-byte NAND ID read fixed in `2f54b05`, pre-PR review fixes + ADFUS.BIN sha256 fail-closed pin in `97377b7`/`a1d96a1`, `search_id` manufacturer lookup extracted to `_manufacturer_type`. The NAND safety gate is merged (PR #1). Next: the human-run dry-run device session, the verified-backup prerequisite for Phases 4/5.)
 
 ## Confirmed
 
@@ -25,6 +25,7 @@ Last updated: 2026-12-22 (NAND safety gate implemented (Tasks 1-4, `67d953a`..`e
 - **NAND gate re-derived on the M3PL flash drivers** ([adfu-dump-design.md](adfu-dump-design.md) §Gate re-derivation result, 2026-12-21). The two NAND-content-changing issuers are at the *same addresses as A02* in every M3PL FWSC driver: erase `FUN_00121fa0` @ file `0x3fa0` (opcode `0xd060`), program `FUN_00122b44` @ file `0x4b44` (opcode `0x80`); patch-site bytes are byte-identical across all 12 `fwscf644`–`fwscf655`. Ghidra decompiles (REA `ev_7c7837f3…`, `ev_387f46df…`) cross-checked against the objdump store sweep; a02-os `nand_gate.py` on a patched `fwscf644` returns **VERDICT: PASS** (19 stores exempted, dead bodies unreachable). **Caveat (Confirmed):** the A02 two-stub patch is *not* sufficient for all 12 — 9 drivers (`fwscf645-648`, `fwscf650`, `fwscf652-655`) carry extra NAND-command writers in `0x1236xx`–`0x123axx` that fail the gate closed; only `fwscf644`/`fwscf649`/`fwscf651` pass as-is.
 - **The extra NAND-command writers are classified (2026-12-21):** all 16 distinct extra opcodes (45 stores across the 9 failing drivers) are safe controller-reconfiguration — save-config-issue-restore around a shared init, none erase (`0xd060`)/program (`0x80`). `fwscf654`'s two parameterized issuers resolve to reconfig opcodes by caller-trace. The gate can be extended by recognizing them; evidence + ledger in [adfu-dump-design.md](adfu-dump-design.md) §Gate re-derivation result.
 - **NAND gate approach empirically verified on all 12 drivers + plan committed (2026-12-21):** reproducing the a02 gate + the 16-opcode extension + the `fwscf654` exemption against the real `fwscf644`–`fwscf655` binaries gives **12/12 PASS** — `check_patches` clean on all 12, stock drivers fail closed, and `fwscf644/649/651` pass on the base vocabulary alone. The `fwscf654` exemption is scoped to its two parameterized issuers' unresolved `+0x20` opcode stores (what the caller-trace proves), not the whole function. Implementation plan committed + pushed: [2026-12-21-nand-gate.md](../superpowers/plans/2026-12-21-nand-gate.md).
+- **ADFU dry-run tooling implemented + tested (2026-12-22, branch `feature/adfu-dry-run`):** [`tools/adfu_prep.py`](../../tools/adfu_prep.py) ports the vendor `SERACH_ID` chip-record search (RE-decoded from the firmware `FuncSpec` table, byte-identical to the port) plus the BREC/FWSC/MFP image builders; [`tools/adfu_dryrun.py`](../../tools/adfu_dryrun.py) is the scan-first read-only session (the gate must PASS before the selected driver loads; unconditional ISO-8601 backup); [`tools/adfu_check.py`](../../tools/adfu_check.py) is the human-run integration check. The HW scan's `flash_id` is 8 bytes (`ADFU_HWScanInfo_t.flash_id` DWORD[2] at `hw[16:24]`), fixed in `2f54b05`. Pre-PR review round landed in `97377b7`/`a1d96a1`: README tools list, ADFUS.BIN sha256 fail-closed pin (`3ae0cabb…828aca`) with a negative test, and the `search_id` manufacturer lookup extracted to `_manufacturer_type` (pure move, vendor conditions verbatim). Unit tests 28/28. Plan + spec: [2026-12-22-adfu-dry-run.md](../superpowers/plans/2026-12-22-adfu-dry-run.md).
 
 ## Open
 
@@ -36,6 +37,7 @@ Last updated: 2026-12-22 (NAND safety gate implemented (Tasks 1-4, `67d953a`..`e
 - Device-side acceptance of a built UPGRADE.HEX (Phase 4/5: recovery doc + first patch flash).
 - **Phase 4 exit:** human confirms a stock reflash worked ([recovery.md](../recovery.md) §6).
 - **Phase 5 exit:** human flashes the patched UPGRADE.HEX, confirms the new alarm sound and the revert ([first-patch.md](first-patch.md)).
+- **`adfu_check.py` `table` check fails on the M3PL stock firmware** (pre-existing): gated records the a02 table does not cover (e.g. 0x1800, id `ecd798ca5442ffff`, d5&7=2) resolve to `FLASH_TYPE_DEFAULT` — the vendor's own fallback, not a port bug. The unit suite (the real gate) is green; relaxing `check_table`'s "every gated record resolves" assertion is deferred.
 
 ## Next (needs the human)
 
@@ -44,5 +46,6 @@ Last updated: 2026-12-22 (NAND safety gate implemented (Tasks 1-4, `67d953a`..`e
 3. ~~Board photos showing the SoC and flash chip markings~~ Declined — the device will not be taken apart (2026-12-19); SoC/NAND part numbers remain open.
 4. ~~Device's current firmware version~~ Done 2026-12-19: `Ver: AGP-M3-V1.0`, `Date: 2025-07-04` — matches the analyzed 20250704 build.
 5. ~~Decide on REA install~~ **Done 2026-12-19** ([rea.md](rea.md)); MCP tools need an OpenCode restart to appear in a session started before the install.
-6. Phase 4 test: run the recovery paths in [recovery.md](../recovery.md) §5 on a healthy unit and record the outcome in §6.
-7. Phase 5 test: flash the patched `UPGRADE.HEX` (new `alarm1.mp3`), confirm the alarm sound and the revert ([first-patch.md](first-patch.md)).
+6. ADFU dry-run device session: `python3 tools/adfu_dryrun.py <stock.fw> <workdir>` with the M3PL in ADFU mode (cold boot, `ACTIONS_DUMP_DIR` set to a built actions_dump) — the verified read-only backup is the hard-rule-2 prerequisite for items 7-8.
+7. Phase 4 test: run the recovery paths in [recovery.md](../recovery.md) §5 on a healthy unit and record the outcome in §6.
+8. Phase 5 test: flash the patched `UPGRADE.HEX` (new `alarm1.mp3`), confirm the alarm sound and the revert ([first-patch.md](first-patch.md)).
