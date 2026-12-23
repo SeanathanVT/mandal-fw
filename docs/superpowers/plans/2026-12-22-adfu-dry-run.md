@@ -38,10 +38,12 @@ Failure modes the spec implies that no single task's happy-path test exercises; 
 The driver-selection logic, ported from `work/ref/a02/adfu_prep.py:33-53`. Pure: takes the `flash_id.bin` bytes and an 8-byte ID, returns the matching 128-byte record and the flash type. This is the highest-risk logic (a wrong table picks the wrong driver), so it gets its own tests and its own reviewer gate.
 
 **Files:**
+
 - Create: `tools/adfu_prep.py`
 - Test: `tests/test_adfu_prep.py`
 
 **Interfaces:**
+
 - Consumes: nothing (first task).
 - Produces:
   - `search_id(flash_id_bin: bytes, id8: bytes) -> tuple[bytes, int]` — returns `(record, flash_type)`; raises `ValueError` if no record matches.
@@ -130,10 +132,12 @@ Print for the human: `feat(tools): add M3PL chip-record search and prep helpers`
 The DB-driven session-file builders, ported from `work/ref/a02/adfu_prep.py:56-109`. They read M3PL values through the merged `repack.FirmwareDB` (`.value` / `.files`), so they are tested against a synthetic in-memory fixture DB, never the git-ignored stock firmware.
 
 **Files:**
+
 - Modify: `tools/adfu_prep.py`
 - Test: `tests/test_adfu_prep.py`
 
 **Interfaces:**
+
 - Consumes: `repack.FirmwareDB` (merged; `.value(table) -> value|None`, `.files(keyword) -> list[(name, bytes)]`), `search_id`, `align`, `file_by_key` (Task 1).
 - Produces:
   - `mfp_data(db) -> bytes` — 64 bytes of pin-config values (all `\xff` when `INF_PARSE_CONFIG_INDEX`/`CFGF` absent).
@@ -144,6 +148,7 @@ The DB-driven session-file builders, ported from `work/ref/a02/adfu_prep.py:56-1
 - [ ] **Step 1: Write the failing tests**
 
 Build a fixture DB in the test by writing a tiny SQLite schema (tables `FileTable(Keyword,FileName,File)`, plus the `INF_*` scalar tables `mfp_data`/`fwsc_image`/`brec_image` read), serializing it to bytes, and wrapping with `repack.FirmwareDB(body)`. Assert:
+
 - `mfp_data` returns 64 bytes; all `\xff` when `INF_PARSE_CONFIG_INDEX`/`CFGF` are absent.
 - `fwsc_image` sets `f[2] = 0` (erase flag), `f[6:8] = brec_cap`, `f[8:12] = lfi_sectors`, `f[128:192] = mfp_data`, and `f[253/254/255]` from `INF_PROG_SPEEDUP`/`INF_FWSC_IC_CHECK`/`INF_AUTOREBOOT` when present.
 - `brec_image` returns a 1024-aligned `brec` whose `+0x40..+0x80` equals `mfp_data`, and a `res` from the `WELD` file.
@@ -179,10 +184,12 @@ Print for the human: `feat(tools): add M3PL BREC/FWSC/MFP image builders` (port 
 The scan-first session, ported from `work/ref/a02/adfu_dryrun.py`, with the three M3PL changes the spec pins: scan-first driver selection, the M3PL DB's own `ADFUS.BIN` as loader, and an unconditional ISO-8601-tagged backup. The session sequence is a function that takes a `runner` callable so the ordering and validation are testable without a device or subprocess mocking; `main()` injects the real `actions_dump` subprocess runner.
 
 **Files:**
+
 - Create: `tools/adfu_dryrun.py`
 - Test: `tests/test_adfu_dryrun.py`
 
 **Interfaces:**
+
 - Consumes: `adfu_prep` (`search_id`, `fwsc_image`, `brec_image`, `mfp_data`, constants), `repack` (`FirmwareDB`, `build_lfi`, `sha256`), `nand_gate` (`patch_driver`, `scan_nand_gate`, `GateFailedError`), `fwu` (`get_key`, `decrypt_body`, `FWU_SIG`, `SIG2_V3`).
 - Produces:
   - `hexdump_bytes(out: str) -> bytes` — parse `actions_dump` hexdump lines (`^((?:[0-9a-f]{2} ){1,16})\s*\|`).
@@ -194,6 +201,7 @@ The scan-first session, ported from `work/ref/a02/adfu_dryrun.py`, with the thre
 - [ ] **Step 1: Write the failing tests**
 
 `tests/test_adfu_dryrun.py` drives `dryrun` with a fake `runner` that returns canned hexdumps keyed by the subcommand in `args`. Pin these cases (each maps to a Review Focus line):
+
 - Happy path: loader -> HW scan (`b"HW" + ... + NAND id + param`) -> driver+chip record -> LFI head -> full LFI; assert the backup file is written, `sectors_differ` and `lfi_sha256` are returned, and the runner saw the commands in order.
 - **Review Focus 1/4:** HW-scan reply without the `HW` magic, or with a param address != `adfu_prep.NAF_PARAM_ADDR` -> `dryrun` raises/stops before loading the driver.
 - **Review Focus 2:** selected driver fails `nand_gate` (fake a `GateFailedError` from a patched-in gate, or point at a driver the gate rejects) -> stop before the load step; assert the load command was never issued.
@@ -209,6 +217,7 @@ Expected: FAIL / error (`adfu_dryrun` missing).
 - [ ] **Step 3: Implement `hexdump_bytes`, `run`, `dryrun`, `main`**
 
 Port `work/ref/a02/adfu_dryrun.py` with the spec's changes. `hexdump_bytes` copies lines 39-45. `run` copies lines 27-36 but takes `chip_id` as a parameter (not the hard-coded `"2157"`) and takes the actions_dump dir from `os.environ.get("ACTIONS_DUMP_DIR")` (no separate paths module; `main` resolves it, `dryrun` receives the runner). `dryrun` implements the scan-first sequence:
+
 1. `runner(["simple_switch", hex(ADFU_LOAD_ADDR), str(files["ADFUS.BIN"])], "1/5 loader (adfus)")` — the M3PL DB's `ADFUS.BIN`, not the checkout's `payload_arm/adfus.bin`.
 2. HW scan: `runner(["write_mem", hex(FWSC_ADDR), "0", "0", str(files["nandhwsc.bin"]), "exec_ret", hex(FWSC_ADDR), "-1"], "2/5 hardware scan")`; parse with `hexdump_bytes`; assert `hw[0:2] == b"HW"` and `param == NAF_PARAM_ADDR` (stop otherwise); read the NAND ID field (a02 uses `hw[16:21]`; pad to 8 bytes with `0xFF` for `search_id` — flag this length as scan-confirmed).
 3. `rec, ftype = search_id(files["flash_id.bin"], id8)`; write `nandinfo.bin`.
@@ -238,15 +247,18 @@ Print for the human: `feat(tools): add scan-first read-only ADFU dry-run` with b
 The no-device verification the human runs against the real stock firmware, mirroring `tools/gate_check.py` (whose 12-driver check is human-run because the drivers are git-ignored). It validates the two things unit tests cannot: the a02 manufacturer table against the real M3PL `flash_id.bin`, and `adfu_prep` against the real `.fw`.
 
 **Files:**
+
 - Create: `tools/adfu_check.py`
 
 **Interfaces:**
+
 - Consumes: `adfu_prep` (`search_id`, the image builders), `repack` (`FirmwareDB`, `build_lfi`), `nand_gate` (`patch_driver`, `scan_nand_gate`), `fwu` (`get_key`, `decrypt_body`).
 - Produces: `main()` — argparse (`fw`, optional `--workdir`); prints a per-check PASS/FAIL line and exits nonzero on any failure. No device, no `actions_dump`.
 
 - [ ] **Step 1: Write the check script**
 
 Three checks, each printing `PASS`/`FAIL` and the offending value:
+
 1. **Table validation:** for every gated 128-byte record in the real `flash_id.bin`, `search_id` on that record's own 8 ID bytes returns one of the 12 known flash types (`0xF644`..`0xF655`); a record whose ID maps to no known type is a FAIL (the table does not cover the M3PL).
 2. **Prep round trip:** open the real `.fw` (`fwu.get_key` -> `decrypt_body` -> `repack.FirmwareDB`), run the image builders, and assert `build_lfi` size/sectors are sane and `fwsc_image`/`brec_image` produce the expected sizes.
 3. **Gate:** `patch_driver` + `scan_nand_gate(quiet=True)` on a selected driver must not raise.
