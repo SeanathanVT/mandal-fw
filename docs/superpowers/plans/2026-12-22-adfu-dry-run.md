@@ -47,7 +47,7 @@ The driver-selection logic, ported from `work/ref/a02/adfu_prep.py:33-53`. Pure:
   - `search_id(flash_id_bin: bytes, id8: bytes) -> tuple[bytes, int]` — returns `(record, flash_type)`; raises `ValueError` if no record matches.
   - `align(b: bytes, n: int) -> bytes` — right-pad `b` with `\0` to a multiple of `n`.
   - `file_by_key(db, table: str, name: str) -> bytes` — `dict(db.files(table))[name]`.
-  - Module constants: `FLASH_TYPE_DEFAULT = 0xF644`, `FWSC_ADDR = 0x11E000`, `HWSC_ADDR = 0x11E000`, `NAF_PARAM_ADDR = 0x125400` (all ATJ2157-family; `NAF_PARAM_ADDR` and the ID-field length are confirmed from the hardware scan, see Review Focus and Task 3).
+  - Module constants: `FLASH_TYPE_DEFAULT = 0xF644`, `FWSC_ADDR = 0x11E000`, `NAF_PARAM_ADDR = 0x125400` (all ATJ2157-family; `NAF_PARAM_ADDR` and the ID-field length are confirmed from the hardware scan, see Review Focus and Task 3).
 
 - [ ] **Step 1: Write the failing tests**
 

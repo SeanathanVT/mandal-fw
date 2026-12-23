@@ -245,6 +245,20 @@ class TestDryrun(unittest.TestCase):
         self.assertEqual(len(runner.calls), 2)  # loader + HW scan only
         self.assertFalse(any("fwsc-ro" in " ".join(a) for a, _ in runner.calls))
 
+    def test_missing_brec_row_stops_before_load(self):
+        # a gated chip record resolves to a flash type with no BREC row here
+        runner = self._runner()
+        files = dict(self.files)
+        rec = bytearray(128)
+        rec[0:8] = _NAND_ID8
+        rec[22] = 8  # gated: manuf 0x89 -> 0xF651, absent from the fixture BREC
+        files["flash_id.bin"] = b"\x00" * 512 + bytes(rec)
+        with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
+            with self.assertRaises(SystemExit):
+                adfu_dryrun.dryrun(runner, self.db, files, self.workdir, "2157")
+        self.assertEqual(len(runner.calls), 2)  # loader + HW scan only
+        self.assertFalse(any("fwsc-ro" in " ".join(a) for a, _ in runner.calls))
+
     def test_unproven_loader_stops_before_load(self):
         runner = self._runner()
         bad = dict(self.files)

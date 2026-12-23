@@ -45,7 +45,7 @@ Port the a02-os gated dry-run (approach 1, chosen in the research doc). The M3PL
 | `a02fw.sha256` | `repack.sha256` | Reuse (merged) |
 | `a02fw.NAND_ID` (hardcoded) | hardware scan, then `db.files("NAND_ID")` | Scan-first, see flow |
 | `nand_gate.py` (+ `patch_driver`, audit) | `nand_gate.py` | Reuse (merged) |
-| `paths.py` | `tools/adfu_paths.py` (new, small) | Port: env overrides for vendor + actions_dump dirs |
+| `paths.py` | folded into `adfu_dryrun.py` | Port: `ACTIONS_DUMP_DIR` read inline; no separate module |
 | `adfu_prep.py` (`search_id`, `mfp_data`, `fwsc_image`, `brec_image`) | `tools/adfu_prep.py` (new) | Port |
 | `adfu_dryrun.py` | `tools/adfu_dryrun.py` (new) | Port with the scan-first flow |
 | `adfu_flash.py` (write path) | none | Skip (non-goal) |

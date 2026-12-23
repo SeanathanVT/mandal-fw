@@ -127,6 +127,10 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     # images: brec first, its size feeds the FWSC header's brec_cap
     exp = repack.build_lfi(db)
     lfi_sectors = len(exp) // 512
+    if not [
+        r for r in db.db.execute("select FileName, NumberD from BREC") if r[1] == ftype
+    ]:
+        _stop("no BREC row for flash type 0x%04x" % ftype)
     brec, res = adfu_prep.brec_image(db, lfi_sectors, ftype)
     brec_cap = (len(brec) + len(res)) // 512
 
