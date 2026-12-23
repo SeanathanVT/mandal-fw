@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-23 (ADFU dry-run branch `feature/adfu-dry-run`: `tools/adfu_prep.py` + `tools/adfu_dryrun.py` + `tools/adfu_check.py` — scan-first read-only session, unit tests 28/28; the 8-byte NAND ID read fixed in `2f54b05`, pre-PR review fixes + ADFUS.BIN sha256 fail-closed pin in `97377b7`/`a1d96a1`, `search_id` manufacturer lookup extracted to `_manufacturer_type`. The NAND safety gate is merged (PR #1). Next: the human-run dry-run device session, the verified-backup prerequisite for Phases 4/5.)
+Last updated: 2026-12-23 (ADFU dry-run branch `feature/adfu-dry-run`: `tools/adfu_prep.py` + `tools/adfu_dryrun.py` + `tools/adfu_check.py` — scan-first read-only session, unit tests 29/29; the 8-byte NAND ID read fixed in `2f54b05`, pre-PR review fixes + ADFUS.BIN sha256 fail-closed pin in `97377b7`/`a1d96a1`, `search_id` manufacturer lookup extracted to `_manufacturer_type`. The NAND safety gate is merged (PR #1). Next: the human-run dry-run device session, the verified-backup prerequisite for Phases 4/5.)
 
 ## Confirmed
 
