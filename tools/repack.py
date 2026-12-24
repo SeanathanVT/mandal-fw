@@ -6,7 +6,7 @@ from a02-os tools/flash/{a02fw,mkupgrade}.py (MIT, (c) 2026 A02-OS
 contributors); container crypto from tools/fwu.py (Rockbox-derived, see
 its docstring). Static analysis only; talks to no device. Stdlib only.
 
-Usage: repack.py <stock.fw> <outdir> [--replace NAME=PATH]
+Usage: repack.py <stock.fw> <outdir> [--replace NAME=PATH] [--from-device LFI]
   1. decrypt the stock .fw, re-encrypt it, assert the result is
      byte-identical (no-op round trip of the container)
   2. build the LFI (FWIMAGE.FW) from the FWIM set exactly like the vendor
@@ -88,13 +88,18 @@ class FirmwareDB:
 # ---------------------------------------------------------------- LFI (FWIMAGE.FW)
 
 
-def build_lfi(db, replace=None):
+def build_lfi(db, replace=None, files=None):
     """Build the LFI exactly like the vendor Maker: FWIM files in table order,
     zero-padded to 512-byte sectors, packed from sector 16. `replace` maps an
-    8.3 name to new bytes (the patch hook); unused keys are an error."""
+    8.3 name to new bytes (the patch hook); unused keys are an error.
+
+    `files` overrides the source with an explicit (name, bytes) list; the
+    --from-device path passes a device's own LFI files so the rebuild keeps
+    that unit's config. Header fields always come from the firmware DB."""
     replace = {k.upper(): v for k, v in (replace or {}).items()}
+    source = db.files("FWIM") if files is None else files
     files = []
-    for name, blob in db.files("FWIM"):
+    for name, blob in source:
         files.append((name, replace.pop(name.upper(), blob)))
     if replace:
         raise ValueError("replace: not in the firmware: %s" % ", ".join(replace))
@@ -169,6 +174,25 @@ def lfi_device_extent(header):
         sec, length = struct.unpack_from("<II", header, e + 0x10)
         end = max(end, sec * 512 + length)
     return (end + 511) // 512 * 512
+
+
+def _rev83(raw):
+    """An on-NAND 8.3 name (11 bytes, space padded) back to the DB's dotted
+    form, e.g. b"ALARM1  MP3" -> "ALARM1.MP3". Case is lost on-NAND; the
+    --replace lookup is case-insensitive so this is sufficient."""
+    base = raw[0:8].decode("ascii").strip()
+    ext = raw[8:11].decode("ascii").strip()
+    return base + ("." + ext if ext else "")
+
+
+def lfi_device_files(lfi):
+    """A device LFI's files as (dotted name, bytes) in directory order. The
+    bytes are the on-NAND sector-padded payloads, so laying them back out with
+    build_lfi(files=...) is byte-faithful to the unit -- config preserved."""
+    out = []
+    for raw, sec, length, _chk in parse_lfi(lfi):
+        out.append((_rev83(raw.encode("ascii")), lfi[sec * 512 : sec * 512 + length]))
+    return out
 
 
 # ---------------------------------------------------------------- AFI container
@@ -355,6 +379,13 @@ def main():
         metavar="NAME=PATH",
         help="swap one FWIM file's bytes (Phase 5 patch hook)",
     )
+    ap.add_argument(
+        "--from-device",
+        metavar="LFI",
+        help="lay a device's own LFI backup back out instead of the stock "
+        "FWIM set, so the flash image keeps that unit's config; the .fw still "
+        "supplies the envelope, key, header fields and FLASH_ID.BIN",
+    )
     a = ap.parse_args()
     stock = Path(a.fw).read_bytes()
     outdir = Path(a.outdir)
@@ -404,7 +435,26 @@ def main():
     rep = {k: Path(p).read_bytes() for k, p in (x.split("=", 1) for x in a.replace)}
     if rep:
         print("  replaced :", ", ".join(sorted(rep)))
-    lfi = build_lfi(db, rep)
+    src_files = None
+    if a.from_device:
+        dev = Path(a.from_device).read_bytes()
+        src_files = lfi_device_files(dev)
+        stock_names = {n.upper() for n, _ in db.files("FWIM")}
+        dev_names = {n.upper() for n, _ in src_files}
+        if stock_names != dev_names:
+            print(
+                "REFUSED: device LFI file set differs from the stock .fw "
+                "(device-only: %s; stock-only: %s). Wrong backup or wrong "
+                "firmware?"
+                % (
+                    ", ".join(sorted(dev_names - stock_names)) or "none",
+                    ", ".join(sorted(stock_names - dev_names)) or "none",
+                )
+            )
+            return 1
+        print("  source   : device LFI %s" % a.from_device)
+        print("             %d files, file set matches the stock .fw" % len(src_files))
+    lfi = build_lfi(db, rep, src_files)
     d = parse_lfi(lfi)
     print("  files    : %d (LFI dir max %d)" % (len(d), LFI_DIR_MAX))
     print("  dir sum  : 0x%08x" % sum32(lfi[0x200:0x2000]))
