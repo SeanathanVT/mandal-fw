@@ -134,22 +134,27 @@ All results script-verified (the tool exits nonzero on any failed check):
 | UPGRADE.HEX + updater-check replay | pass, sha256 `04767f8f…`, 49,299,456 B | pass, sha256 `93bb9023…` |
 | ATJ2127 encrypt∘decrypt identity | probe sector pass | same |
 
-Not verified yet: NAND-ID membership check (unit's NAND unknown — board photos pending);
-device-side acceptance of the M3PL UPGRADE.HEX (Phase 4/5, human flash).
+~~NAND-ID membership check (unit's NAND unknown — board photos pending)~~ **Done 2026-12-23:**
+the dry-run hardware scan reported the unit's NAND ID `8984643ca5000000`, which matches a
+`flash_id.bin` record (slot 0x8080). Still not verified: device-side acceptance of the M3PL
+UPGRADE.HEX (Phase 4/5, human flash).
 
 ## 9. Open questions and next steps
 
 1. ~~Phase 3 — repack round trip~~ **Done 2026-12-18, §8.** ~~Phase 4 recovery doc~~ **Drafted**
    ([recovery.md](recovery.md)); the ADFU entry switch is **confirmed on hardware** (2026-12-20:
-   `10d6:1101` → `10d6:10d6` → back). Next: the read-only ADFU dry-run backup — the Phase 4
-   prerequisite that satisfies hard rule 2 — then the human-tested stock reflash.
+   `10d6:1101` → `10d6:10d6` → back). ~~Next: the read-only ADFU dry-run backup~~ **Done
+   2026-12-23:** the complete backup is verified (96,213 sectors, sha256 `7bd8be19…908`;
+   [firmware-manifest.md](firmware-manifest.md)), hard rule 2 satisfied. Next: the
+   human-tested stock reflash.
 2. **Read-only ADFU dry-run** ([research/adfu-dump-design.md](research/adfu-dump-design.md)): the
    NAND gate is re-derived — the two content-changing issuers match A02 in all 12 flash drivers —
    and the 9 drivers' extra NAND-command writers are **classified safe** (controller-
    reconfiguration, not content-changing). ~~Open: pick the gate route~~ Done:
    **extend** (2026-12-21); the gate implementation plan is committed
    ([superpowers/plans/2026-12-21-nand-gate.md](superpowers/plans/2026-12-21-nand-gate.md)).
-   The fitted NAND ID is unknown until the dry-run's hardware scan reports it.
+   The dry-run's hardware scan reported the fitted NAND ID `8984643ca5000000`, which matches
+   exactly one `flash_id.bin` record (slot 0x8080).
 3. **Phase 5 first patch** ([research/first-patch.md](research/first-patch.md)): `alarm1.mp3`
    vetted and build-verified; awaiting the human flash (after the dry-run backup).
 4. ~~Human items~~ all resolved or declined: `lsusb` `10d6:1101` (2026-12-18); ADFU PID `10d6:10d6`

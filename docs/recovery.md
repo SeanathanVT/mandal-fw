@@ -95,6 +95,14 @@ writers are **classified safe** (controller-reconfiguration, not content-changin
 gate route is decided (**extend**, 2026-12-21) and the implementation plan is
 committed ([superpowers/plans/2026-12-21-nand-gate.md](superpowers/plans/2026-12-21-nand-gate.md)).
 
+**Executed 2026-12-23 and verified.** The dry-run ran end-to-end on the unit
+(chip 2157, read-only gate PASS) and captured the complete firmware image:
+`lfi_full.bin`, 96,213 sectors (49,261,056 B, sha256 `7bd8be19…908`), matching
+the device directory extent. The first session's read was truncated; the sizing
+fix merged in PR #5 (`00bc8ac`). Recorded in
+[firmware-manifest.md](../firmware-manifest.md). Hard rule 2 is satisfied;
+Phases 4/5 may proceed.
+
 ## 4. Boot chain and bricking analysis (A02, transferable)
 
 Boot ROM → MBREC (0x101000) → BREC (0x10E900) checks **both** firmware copies, loads
@@ -119,7 +127,9 @@ hence the PDF's warning).
    apart; SoC/NAND part numbers stay open.
 3. Phase 5: copy the built `UPGRADE.HEX` to a healthy unit and run Tools → Firmware upgrade;
    report success/failure, then revert.
-4. Optional: a read-only ADFU dry-run dump (backup per hard rule 2) once section 3 is ported.
+4. ~~Optional: a read-only ADFU dry-run dump (backup per hard rule 2)~~ **Done 2026-12-23:**
+   the backup is verified ([firmware-manifest.md](../firmware-manifest.md)); the sizing fix
+   merged in PR #5 (`00bc8ac`).
 
 ## 6. Result of the human test
 
@@ -133,5 +143,6 @@ mode. Method: built `actions_flash` (ilyakurdyukov) on Fedora, then ran
 
 This confirms the community MSC→ADFU switch (USBC CDB `0xcc` then `0xcb`) works on the M3PL
 and answers the open ADFU VID:PID question (`10d6:10d6`, same as the A02). The Linux ADFU
-path is unblocked without Windows. Still open: the read-only backup (hard rule 2, §5 item 4)
-and the stock reflash (Phase 4 exit, §5 item 3).
+path is unblocked without Windows. The read-only backup (hard rule 2, §5 item 4) is
+**done 2026-12-23**, verified in [firmware-manifest.md](../firmware-manifest.md). Still
+open: the stock reflash (Phase 4 exit, §5 item 3).
