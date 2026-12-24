@@ -95,7 +95,8 @@ def build_lfi(db, replace=None, files=None):
 
     `files` overrides the source with an explicit (name, bytes) list; the
     --from-device path passes a device's own LFI files so the rebuild keeps
-    that unit's config. Header fields always come from the firmware DB."""
+    that unit's factory provisioning (user settings are not in the LFI;
+    verified 2026-12-24). Header fields always come from the firmware DB."""
     replace = {k.upper(): v for k, v in (replace or {}).items()}
     source = db.files("FWIM") if files is None else files
     files = []
@@ -382,9 +383,12 @@ def main():
     ap.add_argument(
         "--from-device",
         metavar="LFI",
-        help="lay a device's own LFI backup back out instead of the stock "
-        "FWIM set, so the flash image keeps that unit's config; the .fw still "
-        "supplies the envelope, key, header fields and FLASH_ID.BIN",
+        help="optional: lay a device's own LFI backup back out instead of the "
+        "default factory-provided FWIM set, keeping that unit's factory "
+        "provisioning (the 12 files that differ from the stock baseline); "
+        "user settings live outside the LFI, so both sources are safe for "
+        "user data. The .fw still supplies the envelope, key, header fields "
+        "and FLASH_ID.BIN",
     )
     a = ap.parse_args()
     stock = Path(a.fw).read_bytes()
