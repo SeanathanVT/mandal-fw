@@ -34,4 +34,20 @@ Built by `tools/repack.py`; all checks script-verified ([INVESTIGATION.md](INVES
 | M3PL `UPGRADE.HEX` | `04767f8f83b7d06db4e96fbc21abea736cdfd649f6cd7c6e6cc71dc8573375e0` | 49,299,456 | updater-check replay passes; device acceptance pending (Phase 4/5) |
 | A02 `FWIMAGE.FW` (control) | `221e6b23e2fb3c7ab25c855fa321c278703f8dc6b060d9f4aa92d00c17c2c462` | 58,980,352 | dir sum `0x3f85b825` = a02-os `STOCK_LFI_DIR_SUM` read from a real player's NAND |
 
+## Device backup (ADFU dry-run, 2026-12-23)
+
+Read-only NAND firmware backup captured from the unit itself (`tools/adfu_dryrun.py`,
+session `work/2026-12-23T20-32-36/`), the hard-rule-2 prerequisite for Phases 4/5.
+
+| Artifact | SHA-256 | Size (bytes) | Note |
+|---|---|---|---|
+| `lfi_full.bin` (backup) | `7bd8be1980291601756597f5ae3222418ea95f4bf427cda51adeca93837bf908` | 49,261,056 | 96,213 sectors = the device directory extent exactly; all 141 dir entries inside; tail sectors hold real data; two sessions agree byte-for-byte over the 96,203-sector overlap |
+| `lfi_full.bin` (first session, superseded) | `0dc2472bc1402d7bba77a99c9e96404900d0e2c946f5aee046da711c342e353e` | 49,255,936 | truncated (96,203 sectors): the read was sized to the rebuild, but the device lays `CONFIG BIN`/`CONFIG TXT` at the image tail; fixed in PR #5 (`00bc8ac`) |
+
+The backup is 10 sectors larger than the stock rebuild because the device lays
+`CONFIG BIN`/`CONFIG TXT` at the image tail while the rebuild follows the `.fw`
+file order. 129/141 files are byte-identical by name; the 12 that differ are
+config/user-state modules with small per-unit differences. Layout order does not
+affect updater correctness.
+
 Container format, key derivation and verification log: [INVESTIGATION.md](INVESTIGATION.md).

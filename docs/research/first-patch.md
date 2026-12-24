@@ -61,7 +61,9 @@ would confirm: the flash test.
 
 ## Open before the flash
 
-- The read-only ADFU dry-run backup (hard rule 2) is the current prerequisite and precedes any
-  flash ([adfu-dump-design.md](adfu-dump-design.md)).
+- ~~The read-only ADFU dry-run backup (hard rule 2) is the current prerequisite~~ **Done
+  2026-12-23:** the complete backup is verified (`work/2026-12-23T20-32-36/lfi_full.bin`,
+  sha256 `7bd8be19…908`; [firmware-manifest.md](../firmware-manifest.md)). The prerequisite
+  is satisfied; the flash may proceed.
 - Otherwise nothing agent-side. The human runs steps 1–4; outcome recorded in
   [recovery.md](../recovery.md) §6 and STATUS.md.
