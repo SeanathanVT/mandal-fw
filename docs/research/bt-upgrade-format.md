@@ -24,8 +24,13 @@ The four dead links each return a 35,247-byte WordPress 404 page
 report that AGPTEK removed these files from its server.
 
 The Internet Archive index for `hommiehk.com/mbt-image/Download/` (queried 2026-12-25) lists none of
-these four packages. It does hold main firmware packages for the A19 and other models, which have not
-been checked for a module image.
+these four packages. AGPTEK's second host, `images.agptek.us/Download/`, returns 404 for all four
+names (2026-12-25).
+
+**Confirmed:** the A19 main firmware 20260904 (`AGPTEK_A19(20260904).rar`, sha256
+`d2d09787539a6f81d2252ee2c7527dce62dffa46c7833165c52d5e40c669a47e`, from that second host) contains no
+module image. Its 189-entry file table has no `BTUPG.HEX`, and the decrypted body has no `AOTA` magic.
+Like the M3PL, it only references the filename.
 
 **Confirmed:** the A09 and A16 archives have different archive bytes but **identical contents**
 — the same `btupg.hex`, the same `MSI.CAB`, the same instructions PDF. One module firmware is

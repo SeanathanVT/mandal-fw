@@ -348,7 +348,7 @@ Searched the public web for `BTUPG.HEX` / Actions module-firmware references.
   servers. Module files circulate in the community, but for other models.
 - **Confirmed (public):** the ATS2851 is documented in the Linux world, but only via the
   USB-HCI dongle path: mainline `BTUSB_ACTIONS_SEMI` driver (VID `10d7`, PID `b012`,
-  commit `7722d6fb54e4`), the Bluetooth-Controllers-Reversing chip page (RISC-32 @ 234 MHz,
+  commit `5d44f76fab08`), the Bluetooth-Controllers-Reversing chip page (RISC-32 @ 234 MHz,
   vendor cmds `0xfc04/0c/0d/0f` all "unknown"), and active ATS2851 bonding work on the BT
   mailing list (2026). None of this is the M3PL's UART host protocol.
 - **Confirmed (public):** Rockbox runs on some AGPTEK players (rockbox.org lists the

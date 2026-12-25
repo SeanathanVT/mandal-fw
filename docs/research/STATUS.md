@@ -38,7 +38,7 @@ Last updated: 2026-12-25 (Documentation verified against the binaries. The stock
 
 ## Open
 
-- Commercial SoC part number and exact ARM core — board inspection declined (2026-12-19); remains Hypothesis, no known confirmation path.
+- Exact SoC part and ARM core: the vendor page names an Actions 2157 ([platform.md](platform.md)). ATJ2157 / Cortex-M4F is a strong Hypothesis; an `adfu_info` chip query would confirm it.
 - ~~Gate route for the dry-run (extend vs restrict)~~ **Resolved 2026-12-21: extend.** The plan is committed ([2026-12-21-nand-gate.md](../superpowers/plans/2026-12-21-nand-gate.md)); `fwscf654`'s exemption is scoped to its parameterized issuers' unresolved `+0x20` opcode stores. The fitted driver is still unknown until the dry-run's hardware scan. See [adfu-dump-design.md](adfu-dump-design.md).
 - **ATS2851 module on the M3PL:** firmware version unknown, own image not available, no known way to back it up. These block any module flash. Gates: [avrcp-module-patch.md](avrcp-module-patch.md#gates-before-any-flash).
 - Fitted NAND flash part: the dry-run hardware scan reported ID `8984643ca5000000`, which matches **exactly one** `flash_id.bin` record (slot 0x8080, manufacturer byte 0x89), narrowing the earlier "one of 53 gated records" to a single candidate; the part number itself is still unknown (no board access, no name string in the record). See [adfu-dump-design.md](adfu-dump-design.md).
