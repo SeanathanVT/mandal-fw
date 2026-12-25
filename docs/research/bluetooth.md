@@ -365,6 +365,66 @@ M3PL's own file is not. Full analysis: [bt-upgrade-format.md](bt-upgrade-format.
 
 ---
 
+## The ATS2851 in the wild (2026-12-25 survey)
+
+Exhaustive web survey of every public use of the ATS2851, to test whether the chip's life outside
+the M3PL offers a documented interface, or an AVRCP implementation, that could be leveraged.
+**Verdict: it does not.** The chip appears in two product contexts, and neither is a route to AVRCP
+metadata on this device.
+
+### Context 1 — USB Bluetooth dongles (host runs the stack)
+
+**Confirmed (public):** the ATS2851 ships as a plain USB Bluetooth adapter in retail dongles:
+UGREEN CM591 (`10d7:b012`, rev `88.91`, the most-documented unit), UniStar ATS2851, Baseus BA07.
+Linux binds these through the in-tree `btusb` driver under the `BTUSB_ACTIONS_SEMI` quirk
+(`USB_DEVICE(0x10d7, 0xb012)` in `drivers/bluetooth/btusb.c`); the **host** (BlueZ) then runs the
+entire profile stack, AVRCP included. Support is quirk-heavy and still being fixed on the
+linux-bluetooth mailing list into 2026 (broken erroneous-data-reporting, read-key-length,
+LL-privacy, extended-create-connection, write-auth-payload-timeout, SSP dedicated-bonding stall).
+Sources: torvalds/linux `btusb.c`, spinics.net linux-bluetooth patches,
+daoge88/ats2851-linux-pairing-fix, ValdikSS `Bluetooth-Controllers-Reversing` dongle page.
+
+**Why it does not transfer:** here the chip is a *radio + HCI transport*; the OS on the other end
+of the USB cable owns A2DP/AVRCP and serves metadata from *its* media. The M3PL has no USB
+Bluetooth adapter — its BT is the UART companion module below — so there is no host stack to
+borrow. Different product, different division of labour.
+
+### Context 2 — companion BT modules in audio players/transmitters (chip runs the stack)
+
+**Confirmed (public):** the same chip is the BT companion in the AGPTEK A02/A09/A16/A19 family and
+the M3PL, running its own stack (**Zephyr**) behind the UART host protocol mapped above. This is
+the M3PL's context; its AVRCP is in the closed module firmware (absolute volume only). The
+sibling-device module files that circulate (A09/A16 `btupg.hex`) are this same chip and format;
+see [bt-upgrade-format.md](bt-upgrade-format.md).
+
+### The chip's core is not ARM
+
+**Confirmed (vendor spec):** Actions' own comparison table lists the ATS2851 CPU as a **32-bit RISC
+@ 234 MHz**. The ATS3031 sibling is ARM M4F @ 96 MHz and the ATS3231 is ARM STAR-MC1, but the
+ATS2851/ATS2831P are the proprietary-RISC ones. This closes the door on repurposing an ARM
+toolchain (the one a02-os uses for the *main* SoC) for the BT module. Sources: actionstech.com /
+actions-semi.com "Wireless Transmitter" spec table, oemdrivers.com ATS2851 page.
+
+### The one documented interface: a paywalled UART protocol guide
+
+**Confirmed (public, paywalled):** a vendor document
+`actions_uart_programming_guide_ATS_2851_C11_for_BTMP3_77743f_REL_V1.0.01.pdf` (45 pp.) documents
+the serial protocol between an Actions BT module's upper-layer application and the module, i.e.
+exactly the host↔module link. It is behind a CSDN download paywall and scoped to a "BTMP3"
+product. It adds **no new command surface**: the M3PL's host↔module protocol was already fully
+reversed in [Host engine](#host-engine-btengineap) and carries no metadata command, and the module
+firmware that would honour one is closed. A CSDN dev blog also describes an **ATS2851 + Zephyr
+development kit**, confirming Actions has a Zephyr-based toolchain for the chip, but it is not
+public and the module image remains ROM-key encrypted.
+
+**Net:** the chip is genuinely multi-device, but every documented interface either belongs to a
+different product context (USB dongles, host-driven) or leads back to the closed module firmware
+(UART companion, paywalled guide, no metadata command). There is **no public AVRCP-metadata
+implementation** for the ATS2851 in the M3PL's companion-module role. The verdict in
+[os-replacement-feasibility.md](os-replacement-feasibility.md) stands.
+
+---
+
 ## Open questions
 
 - **AVRCP version on the actual unit** — vendor-spec Confirmed (1.6.2) but device-unverified;
