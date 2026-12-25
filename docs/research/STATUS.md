@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-25 (Documentation verified against the binaries. The stock host sends track title, artist, album, genre and time to the ATS2851; the A09/A16 module image discards them and does not answer AVRCP GetElementAttributes. That image decrypts offline and is MIPS. Module patch scoped, flashing blocked: [avrcp-module-patch.md](avrcp-module-patch.md). Next: Phase 4 human-tested stock reflash.)
+Last updated: 2026-12-25 (Documentation verified against the binaries. The stock host sends track title, artist, album, genre and time to the ATS2851; the A09/A16 module image discards them and does not answer AVRCP GetElementAttributes. That image decrypts offline and is MIPS. Module patch scoped; no module backup or recovery path exists through the player, so it is offline study only: [avrcp-module-patch.md](avrcp-module-patch.md). Next: Phase 4 human-tested stock reflash.)
 
 ## Confirmed
 
@@ -40,7 +40,7 @@ Last updated: 2026-12-25 (Documentation verified against the binaries. The stock
 
 - Exact SoC part and ARM core: the vendor page names an Actions 2157 ([platform.md](platform.md)). ATJ2157 / Cortex-M4F is a strong Hypothesis; an `adfu_info` chip query would confirm it.
 - ~~Gate route for the dry-run (extend vs restrict)~~ **Resolved 2026-12-21: extend.** The plan is committed ([2026-12-21-nand-gate.md](../superpowers/plans/2026-12-21-nand-gate.md)); `fwscf654`'s exemption is scoped to its parameterized issuers' unresolved `+0x20` opcode stores. The fitted driver is still unknown until the dry-run's hardware scan. See [adfu-dump-design.md](adfu-dump-design.md).
-- **ATS2851 module on the M3PL:** firmware version unknown, own image not available, no known way to back it up. These block any module flash. Gates: [avrcp-module-patch.md](avrcp-module-patch.md#gates-before-any-flash).
+- **ATS2851 module on the M3PL: not flashable.** Firmware version unknown, own image not available, and no backup or recovery path exists through the player ([avrcp-module-patch.md](avrcp-module-patch.md#backup-and-recovery-2026-12-25), 2026-12-25): no UART read-back command, and the module's ADFU recovery mode needs its own USB port, probably not wired to the player's socket (board inspection would confirm). The boot code's slot fallback only catches a missing image header, not an image that boots and crashes. The module patch ([avrcp-module-patch.md](avrcp-module-patch.md)) is therefore offline study only, unless board access is granted. The module's version is readable without writing (`0x06` sub-type `3`); a host patch could display it.
 - Fitted NAND flash part: the dry-run hardware scan reported ID `8984643ca5000000`, which matches **exactly one** `flash_id.bin` record (slot 0x8080, manufacturer byte 0x89), narrowing the earlier "one of 53 gated records" to a single candidate; the part number itself is still unknown (no board access, no name string in the record). See [adfu-dump-design.md](adfu-dump-design.md).
 - ~~Device VID:PID in ADFU mode~~ **Resolved 2026-12-20:** `10d6:10d6` (human `adfu_reboot` test; [recovery.md](../recovery.md) §6). The PDF forced-update (hold-Play) variant is untested, but the software switch already reaches ADFU.
 - Device-side acceptance of a built UPGRADE.HEX (Phase 4/5: recovery doc + first patch flash).
