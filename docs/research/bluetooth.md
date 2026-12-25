@@ -310,8 +310,15 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
   - The AVRCP Target SDP record (`0xbf0b0040`) sets SupportedFeatures to `0x0002` (category 2,
     monitor/amplifier). The category 1 (player/recorder) bit is clear, so a Controller may not
     ask for track data at all.
-- **Module side, M3PL:** **Hypothesis:** its module behaves like the A09/A16 image. The field
-  test agrees with this. A `btmon` capture or the M3PL's own `BTUPG.HEX` would confirm it.
+- **Module side, M3PL: Confirmed** by a live `btmon` capture (2026-12-25, `work/m3pl-avrcp-002.btsnoop`,
+  module `ZS285AH_TARNS` / `f4:4e:fd:42:09:9c`). With A2DP streaming, the M3PL's Target
+  `GetCapabilities(EventsSupported)` response lists only `PlaybackStatusChanged (0x01)` and
+  `VolumeChanged (0x0d)`; **`TrackChanged (0x02)` is absent**, and the capture contains **zero
+  `GetElementAttributes (0x20)` and zero `GetPlayStatus (0x30)`**. Absolute-volume sync works
+  (`SetAbsoluteVolume`, `RegisterNotification(VolumeChanged)` → Interim). The real unit behaves
+  exactly as the A09/A16 image predicts: a minimal Target with no track-metadata path. BlueZ (a
+  Controller that does request metadata) never fetched track attributes because the module offers
+  no track-change event.
 
 ---
 
@@ -335,9 +342,14 @@ gap is in the module:
 **Field test (human, 2026-12-19).** The stock M3PL was paired to a Sonos, an independently
 verified AVRCP 1.6 controller that displays metadata from iPhone, Android and a
 Koensayr-patched Y1. Properly tagged tracks played with audio working, and the Sonos displayed
-**no** track metadata. The `btmon` capture was not completed because the M3PL would not link to
-the Linux box, so whether the Sonos sent `0x20` is unknown
-([avrcp-metadata-test.md](avrcp-metadata-test.md)).
+**no** track metadata ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
+
+**PDU capture (human, 2026-12-25).** A `btmon` capture of the M3PL connected to a Fedora 45
+(BlueZ 5.88) host, with A2DP streaming, confirms the behaviour at the protocol level: the
+module's Target advertises only `PlaybackStatusChanged` and `VolumeChanged` events (no
+`TrackChanged`), and no `GetElementAttributes (0x20)` is exchanged. The two independent tests
+(behavioural + PDU-level) now agree, so the absence of AVRCP metadata is **Confirmed**, not
+inferred ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 
 ---
 
@@ -454,13 +466,14 @@ pieces needed to build one (cipher, disassembler, related SDK, reference handler
 
 ## Open questions
 
-- **Module firmware version on the actual unit:** unknown. A passive SDP query, or the module's
-  `0x06` name/version reply, would identify it.
+- **Module identity on the actual unit: Confirmed** (2026-12-25 capture): BD_ADDR
+  `f4:4e:fd:42:09:9c` (Actions OUI), advertised name `ZS285AH_TARNS`. The exact firmware build
+  number is still unread; the module's `0x06` sub-type `3` reply would give it.
 - **AVRCP version on the actual unit:** vendor spec says 1.6.2, the A09/A16 image advertises 1.6,
-  and the M3PL is unverified. The same SDP query would show it.
-- **Does the Sonos send `0x20` to the M3PL?** Unknown until a capture is made.
-- **AVRCP role negotiation (TG vs CT)** — Hypothesis (TG, from the transmitter name); a
-  runtime connection log would confirm it.
+  and the M3PL's SDP version was not captured (the link was already bonded, so BlueZ used cached
+  SDP). The module's live behaviour (minimal Target) is captured regardless.
+- **AVRCP role negotiation (TG vs CT): Confirmed TG** — the 2026-12-25 capture shows the M3PL
+  answering Target PDUs (GetCapabilities, RegisterNotification, SetAbsoluteVolume).
 - **Whether `BTUPG.HEX` is obtainable** — open; web survey 2026-12-19 found no public M3PL
   copy (see Public references above). Would need AGPTEK/community contact (requires the
   human's approval per the hard rules).
