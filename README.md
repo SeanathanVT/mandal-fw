@@ -4,7 +4,7 @@ Firmware research toolkit and patcher for the AGPTEK M3PL digital audio player.
 
 Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 
-Status: research. Firmware decoded + repack-verified (Phase 3), ADFU entry confirmed on hardware, first patch vetted; the read-only ADFU dry-run backup is the current prerequisite. Nothing has been flash-tested on a device yet. See [docs/research/STATUS.md](docs/research/STATUS.md).
+Status: research. Firmware decoded + repack-verified (Phase 3), ADFU entry confirmed on hardware, first patch vetted, read-only ADFU backup verified. The next step is a human-tested stock reflash (Phase 4). Nothing has been flash-tested on a device yet. See [docs/research/STATUS.md](docs/research/STATUS.md).
 
 ## Quick start: the read-only ADFU dry-run
 

@@ -110,7 +110,7 @@ near it.)
    unit's provisioned state. Either way user data is untouched (user state is not in
    the LFI).
 4. **Not reachable via the updater path:** boot animation (`PLOG`/`WELD`), device name
-   (`INF_DEVICE_NAME_32`, DB-only), BT module (`BTUPG.HEX`, closed).
+   (`INF_DEVICE_NAME_32`, DB-only), BT module (`BTUPG.HEX`, not in the package).
 
 ## Open questions
 

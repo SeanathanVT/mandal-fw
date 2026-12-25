@@ -19,19 +19,21 @@ The M3PL is a **two-chip** Bluetooth design:
   profile stack.
 - **BT module** (Actions **ATS2851**, a separate Bluetooth audio SoC): runs the actual BT
   stack (A2DP / AVRCP / HFP). It is attached over **UART @ 115200** and is controlled by a
-  small packet protocol. Its firmware (`BTUPG.HEX`) is **not** in the package and is
-  closed.
+  small packet protocol. Its firmware (`BTUPG.HEX`) is **not** in the package. The sibling
+  A09/A16 image for the same chip decrypts offline
+  ([bt-upgrade-format.md](bt-upgrade-format.md#partition-cipher)).
 
-**AVRCP:** the ATS2851 hardware is **AVRCP V1.6.2 TG/CT** capable (vendor spec), which
-includes the metadata/browsing commands. But this firmware uses AVRCP for **absolute volume
-only** (`BTSTACK_AVRCP_VOLUME_SYNC = 1`). There is **no track-metadata code, command, or
-display anywhere in the patchable host firmware.**
+**AVRCP:** the stock host **does** send track title, artist, album, genre, total time and
+elapsed time to the module (commands `0x31` and `0x32`, see
+[Track metadata path](#track-metadata-path)). In the A09/A16 module image, the handlers for
+both commands write a log line and discard the data, and the AVRCP Target never answers
+`GetElementAttributes` (PDU `0x20`). The M3PL's own module image has not been seen; the field
+test (no metadata on a Sonos) is consistent with the same behaviour.
 
-**Feasibility of enabling AVRCP metadata (Koensayr-style): not viable on the patchable
-surface.** Unlike Koensayr's Y1 (MediaTek BT stack lives host-side in the APK and is
-patchable), here the AVRCP stack lives in the closed, non-bundled ATS2851 module. The host
-has no AVRCP code to patch, and the host↔module protocol has no metadata channel. Details
-and options in [Feasibility](#feasibility-of-enabling-avrcp-metadata).
+**Feasibility of enabling AVRCP metadata:** not possible with a host-only patch. The missing
+piece is in the module firmware. A module patch can be developed offline against the A09/A16
+image, but flashing one is blocked: the M3PL's own module image cannot be backed up yet. Scope
+and gates: [avrcp-module-patch.md](avrcp-module-patch.md).
 
 ---
 
@@ -50,13 +52,13 @@ and options in [Feasibility](#feasibility-of-enabling-avrcp-metadata).
 Evidence that the profile stack is **not** host-side:
 
 - A vocabulary sweep for `avrcp`/`a2dp`/`hfp`/`sdp`/`l2cap`/`rfcomm`/`get_element`/
-  `get_track`/`now_playing`/`metadata`/`title`/`artist`/`album` across all 174 extracted
+  `get_track`/`now_playing`/`metadata` across all 174 extracted
   files finds `avrcp` **only** in `config.txt` (a feature flag), `a2dp` only in `config.txt`
   and one `bt.ap` log string (`a2dp in inquiry!`), and the `hfp`/`sdp` hits are binary false
   positives (zero-filled boot-record data and font glyphs). No host code implements a
   profile.
-- `btengine.ap`'s entire command surface is connection/volume/inquiry/config (see
-  [Host engine](#host-engine-btengineap)); it carries no profile payloads.
+- `btengine.ap` sends connection, volume, inquiry, config and track-info commands (see
+  [Host engine](#host-engine-btengineap)). It builds no A2DP or AVRCP packets.
 - The config enables a **BT module upgrade** from a file (`CFG_POWERON_BT_UPGRADE_SUPPORT
   = 1`), and the firmware references the module firmware filename `BTUPG.HEX` — but that
   file is **not** in the package (see [Module side](#module-side-ats2851)).
@@ -107,27 +109,56 @@ a BT stack. Its responsibilities, from the decompilation:
   (SVC) traps — the same OS syscall blob seen in the cross-device diff
   ([module-re.md](module-re.md)). These carry messages to the module driver, not raw UART.
 
-**Host↔module packet protocol** (Confirmed, from `FUN_00113280` and the RX validator):
+**Host↔module packet protocol** (**Confirmed**, from `FUN_00113280`, the RX validator and raw
+disassembly of the TX builders):
 
-- A command packet is **7 bytes**: `[ b0, 0, type=3, cmd, payload_hi, payload_lo, checksum ]`
-  where `checksum = -(sum of bytes 1..5)` (two's complement). `FUN_00113280` builds cmd
-  `0x32` with a u16 payload this way.
+- Packet: `AA | len_hi | len_lo | cmd | payload | checksum`. The length counts `cmd` plus the
+  payload, and `checksum = -(sum of every byte after AA)`. Command `0x32` (u16 payload) is
+  7 bytes in total; other commands vary in length.
 - RX validates packet length `< 0x2e` and the checksum.
-- **Command set** (from the dispatch in `FUN_0010ed84`): `0x05` (inquiry result: name +
-  address), `0x23`/`0x24` (connect states), `0x25`/`0x26` (volume/status byte), `0x29`
-  (disconnect), `0x2a` (device discovery), `0x2b`/`0x2c`/`0x30`/`0x31`/`0x32` (states),
-  `0x27`/`0x28`/`0x2d`/`0x2e`/`0x2f` (reserved/empty).
-- **There is no track/metadata command.** The only string payloads are peer device names
-  (for the device list) and config keys.
+- **RX commands** (dispatch in `FUN_0010ed84`): `0x05` (inquiry result: name + address), `0x06`
+  (module name/version, sets `bt_module_type`), `0x20`-`0x22`, `0x23`/`0x24` (connect states),
+  `0x25`/`0x26` (volume/status byte), `0x29` (disconnect), `0x2a` (device discovery),
+  `0x2b`/`0x2c`/`0x30`/`0x31`/`0x32` (states), `0x27`/`0x28`/`0x2d`/`0x2e`/`0x2f`
+  (reserved/empty).
+- **TX commands:** `0x00`-`0x06`, commands in the range `0x20`-`0x32` including `0x25`/`0x26`
+  (get/set absolute volume), `0x31` (track info), `0x32` (elapsed time), and `0x7f` (baud rate).
+
+The Ghidra decompilation under `rea-out-btengine/` covers 2,674 of the module's 37,888 bytes.
+The banked code, which holds the track-info sender, is absent from it.
+
+### Track metadata path
+
+**Confirmed** (raw Thumb-2 disassembly, firmware 20250704):
+
+1. `mengine.ap` (base `0x10e000`) copies four tag strings into a shared buffer at `0x304e00`
+   (`0x115888`), then posts message `0x332b` to the BT engine with the total time in seconds
+   (`0x115968`).
+2. `btengine.ap` routes `0x332b` (dispatcher at file offset `0x682a`) to the handler at file
+   offset `0x782c`, which calls the sender at file offset `0x719c`.
+3. The sender issues command `0x31` once per field and tries each up to three times:
+
+| Sub-ID | Payload | Size |
+|---|---|---|
+| `0` | start | - |
+| `1` | total time, seconds | u16 |
+| `2` | title | 72 B |
+| `3` | album | 52 B |
+| `4` | genre | 20 B |
+| `5` | artist | 52 B |
+| `0xff` | end | - |
+
+All four published M3PL versions (20240411, 20240621, 20240812, 20250704) contain the seven
+`0x31` builders and the shared-buffer reference in `mengine.ap`.
 
 Engine strings (verbatim, `strings` over `btengine.ap`): `bt_module_type`, `ATS2851`,
 `nand.drv`, `[exit_succ]`, `rmt vol:`, `get_config`, `set_config`, `send_finish`. The
 `rmt vol:` / `get_config` / `set_config` / `send_finish` strings are referenced via
 PC-relative `ADR`+`BL` that Ghidra folded, so they are live (log/config/protocol calls),
-but none carries track metadata.
+but none names a track field.
 
 **Confirmed:** the host engine speaks a control protocol (connect/disconnect/inquiry/
-volume/config). It contains **no** A2DP/AVRCP/HFP profile logic and **no** metadata path.
+volume/config/track info). It contains **no** A2DP/AVRCP/HFP profile logic.
 
 ---
 
@@ -231,11 +262,12 @@ is a Bluetooth audio SoC with:
 - RISC 32-bit core @ ~234 MHz, Bluetooth LMP version 0x0c (5.3), company ID `0x03e0`
   (Actions Technology Co., Ltd.)
 
-Sources: oemdrivers.com ATS2851 page; ValdikSS
+Sources: oemdrivers.com ATS2851 page; antoniovazquezblanco
 `Bluetooth-Controllers-Reversing/Chip/Actions_ATS2851.md`; actions-semi.com. These describe
 the **chip's capability**, not necessarily what this firmware build enables. Treat the
 version numbers as **vendor-spec Confirmed** but **device-unverified** (the device firmware
-that would prove them, `BTUPG.HEX`, is absent).
+that would prove them, `BTUPG.HEX`, is absent). The A09/A16 image advertises A2DP 1.3, AVRCP 1.6
+and HFP 1.7 in its SDP records.
 
 **Hypothesis:** the ATS2851 in this unit runs a stock Actions reference firmware that
 enables A2DP source + AVRCP TG + absolute volume, matching `config.txt`. What would confirm
@@ -245,79 +277,50 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
 
 ## AVRCP analysis
 
-Putting the pieces together:
-
-- **Where AVRCP runs:** in the **ATS2851 module**, not the host. The host has zero AVRCP
-  code (Confirmed — vocabulary sweep + engine command surface).
-- **AVRCP version:** the chip supports **V1.6.2 TG/CT** (vendor spec). AVRCP 1.6 includes the
-  metadata/browsing command set (GetCapabilities, GetElementAttributes, GetFolderItems,
-  etc.). **Device-unverified** (module firmware absent).
-- **Roles:** as an A2DP **source/transmitter** (device name), the M3PL is the AVRCP
-  **TG/Target** (it holds the media and would expose metadata); a connected BT headphone is
-  the AVRCP **CT/Controller**. **Hypothesis** (follows from the transmitter name; a runtime
-  role negotiation would confirm it).
-- **What this firmware actually uses AVRCP for:** **absolute volume only**
-  (`BTSTACK_AVRCP_VOLUME_SYNC = 1`; engine maps 0–31 → 0–127). **Confirmed.**
-- **Track metadata support:** **none in the patchable firmware.** No metadata command in the
-  host↔module protocol, no metadata strings in `bt.ap`/`btengine.ap`, no metadata display in
-  `bt.sty`. The local player reads ID3 tags for its **own** screen, and never forwards them
-  to the module. **Confirmed.**
-
-**The core mismatch:** the track metadata (ID3 tags) lives in the **main SoC** (music
-player), but the AVRCP stack lives in the **ATS2851 module**. There is **no host→module
-channel** to hand metadata to the module, so the AVRCP TG (module) has nothing to expose.
-Even if it did, most BT headphones (the CT) do not display track metadata.
+- **Where AVRCP runs:** in the ATS2851 module. The host has no AVRCP code. **Confirmed**
+  (vocabulary sweep, engine command surface).
+- **Roles:** as an A2DP source, the M3PL is the AVRCP **Target** (TG) and the headphone or
+  speaker is the **Controller** (CT). **Hypothesis**; a connection capture would confirm it.
+- **Host side:** track info and elapsed time are sent to the module, and absolute volume is
+  synchronised (`BTSTACK_AVRCP_VOLUME_SYNC = 1`; 0-31 mapped to 0-127). **Confirmed.**
+- **Module side, A09/A16 image (7.7.0_2211110908):** **Confirmed** by disassembly of the
+  decrypted `zephyr.bin`:
+  - The handlers for `0x31` (`0xbf012b34`) and `0x32` (`0xbf012b58`) log `cmd: music id3 share!`
+    and `cmd: music time share!`, then return. Nothing is stored.
+  - The AVRCP vendor-dependent handler (`0xbf04c2b4`) answers only GetCapabilities (`0x10`),
+    GetPlayStatus (`0x30`), RegisterNotification (`0x31`) and SetAbsoluteVolume (`0x50`) as a
+    Target. GetElementAttributes (`0x20`) returns without sending a response.
+  - The AVRCP Target SDP record (`0xbf0b0040`) sets SupportedFeatures to `0x0002` (category 2,
+    monitor/amplifier). The category 1 (player/recorder) bit is clear, so a Controller may not
+    ask for track data at all.
+- **Module side, M3PL:** **Hypothesis:** its module behaves like the A09/A16 image. The field
+  test agrees with this. A `btmon` capture or the M3PL's own `BTUPG.HEX` would confirm it.
 
 ---
 
 ## Feasibility of enabling AVRCP metadata
 
-**Verdict: not viable on the patchable (host) firmware.** This is the key difference from
-Koensayr.
+**Verdict:** not possible with a host-only patch, and not flashable at present as a module patch.
 
-**Why Koensayr's approach does not transfer.** Koensayr patches the Innioasis Y1's
-**MediaTek** BT stack, which lives **host-side** (`mtkbt`, `libextavrcp*.so` inside the
-Android APK) — so the AVRCP code is on the patchable surface and can be edited with Thumb-2
-trampolines ([koensayr-notes.md](../koensayr-notes.md)). On the M3PL the AVRCP stack is in
-a **separate, closed Bluetooth SoC** (ATS2851). The patchable host firmware contains no AVRCP
-code at all — there is nothing to patch.
+Koensayr patches the Innioasis Y1's MediaTek stack, which runs on the host
+([koensayr-notes.md](../koensayr-notes.md)). On the M3PL the host already does its part, and the
+gap is in the module:
 
-**What would be required, and why each path is blocked:**
+1. **Patch the module.** The A09/A16 image decrypts, disassembles as MIPS32/MIPS16e and
+   re-encrypts with public data, so a patch can be built and checked offline. Flashing is
+   blocked by hard rule 2: no method is known to back up the module's flash, and the M3PL's own
+   image is not available to restore from. Scope and gates:
+   [avrcp-module-patch.md](avrcp-module-patch.md).
+2. **Install a newer stock module image that answers `0x20`.** None has been found.
+3. **Make the device a Controller that shows a phone's metadata.** Out of scope: the device is
+   a transmitter and the UI has no screen for it.
 
-1. **Patch the AVRCP stack where it runs.** Blocked: the stack is in `BTUPG.HEX`
-   (ATS2851 module firmware), which is **not in the package** and is closed. Patching it
-   would require obtaining that file **and** Actions Semiconductor's proprietary toolchain
-   for the ATS2851's RISC core. No known public toolchain exists.
-2. **Add a host→module metadata channel.** Blocked: the module firmware would have to accept
-   a new command and expose the metadata over AVRCP. The module firmware is closed; its
-   command set is unknown beyond what the host already sends (no metadata command exists).
-3. **Re-role the device as an AVRCP CT to display a phone's metadata.** Blocked: the device
-   is configured/named as a **transmitter** (A2DP source), the UI has no metadata display,
-   and the host has no AVRCP CT code.
-
-**What is actually achievable (and already present):** AVRCP **absolute volume** is enabled
-and working (`BTSTACK_AVRCP_VOLUME_SYNC = 1`). That is the only AVRCP feature this firmware
-uses.
-
-**Honest bottom line:** the ATS2851 **hardware** is AVRCP 1.6.2 TG/CT capable, but this
-device's **firmware** does not implement or wire up AVRCP track metadata, and the patchable
-host surface has no AVRCP code. A Koensayr-style "most complete AVRCP metadata" patch is
-**not feasible** without the closed module firmware. If the goal is richer AVRCP metadata,
-this device's architecture (BT stack on a closed companion SoC) is fundamentally the wrong
-target for that approach.
-
-**Empirically confirmed (human field test, 2026-12-19).** The stock M3PL was paired to a
-Sonos — an independently verified AVRCP 1.6 controller that displays metadata from iPhone,
-Android, and a Koensayr-patched Y1 — and played properly tagged tracks with audio working.
-The Sonos displayed **no** track metadata. This matches the verdict: the capability is not
-live in the stock firmware. (The PDU-level `btmon` capture was not completed — the M3PL would
-not link to the Linux box — so the exact AVRCP PDU behavior is not directly observed; the
-behavioral result plus a proven-valid CT is the evidence.)
-
-**Hypothesis (the one open door):** if `BTUPG.HEX` could be obtained (from AGPTEK, a
-salvaged unit, or the community) **and** it is a stock Actions build with a known metadata
-API, a module-side patch might be conceivable. What would confirm it: acquiring `BTUPG.HEX`
-and identifying its build/toolchain. No such file is currently available to this project.
+**Field test (human, 2026-12-19).** The stock M3PL was paired to a Sonos, an independently
+verified AVRCP 1.6 controller that displays metadata from iPhone, Android and a
+Koensayr-patched Y1. Properly tagged tracks played with audio working, and the Sonos displayed
+**no** track metadata. The `btmon` capture was not completed because the M3PL would not link to
+the Linux box, so whether the Sonos sent `0x20` is unknown
+([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 
 ---
 
@@ -367,10 +370,9 @@ M3PL's own file is not. Full analysis: [bt-upgrade-format.md](bt-upgrade-format.
 
 ## The ATS2851 in the wild (2026-12-25 survey)
 
-Exhaustive web survey of every public use of the ATS2851, to test whether the chip's life outside
-the M3PL offers a documented interface, or an AVRCP implementation, that could be leveraged.
-**Verdict: it does not.** The chip appears in two product contexts, and neither is a route to AVRCP
-metadata on this device.
+Web survey of public uses of the ATS2851, looking for a documented interface or an AVRCP
+implementation that applies to the M3PL. **Verdict:** AVRCP implementations for the chip and its
+close relatives are public, but none found answers GetElementAttributes as a Target.
 
 ### Context 1 — USB Bluetooth dongles (host runs the stack)
 
@@ -382,7 +384,7 @@ entire profile stack, AVRCP included. Support is quirk-heavy and still being fix
 linux-bluetooth mailing list into 2026 (broken erroneous-data-reporting, read-key-length,
 LL-privacy, extended-create-connection, write-auth-payload-timeout, SSP dedicated-bonding stall).
 Sources: torvalds/linux `btusb.c`, spinics.net linux-bluetooth patches,
-daoge88/ats2851-linux-pairing-fix, ValdikSS `Bluetooth-Controllers-Reversing` dongle page.
+daoge88/ats2851-linux-pairing-fix, antoniovazquezblanco `Bluetooth-Controllers-Reversing` dongle page.
 
 **Why it does not transfer:** here the chip is a *radio + HCI transport*; the OS on the other end
 of the USB cable owns A2DP/AVRCP and serves metadata from *its* media. The M3PL has no USB
@@ -393,17 +395,28 @@ borrow. Different product, different division of labour.
 
 **Confirmed (public):** the same chip is the BT companion in the AGPTEK A02/A09/A16/A19 family and
 the M3PL, running its own stack (**Zephyr**) behind the UART host protocol mapped above. This is
-the M3PL's context; its AVRCP is in the closed module firmware (absolute volume only). The
-sibling-device module files that circulate (A09/A16 `btupg.hex`) are this same chip and format;
-see [bt-upgrade-format.md](bt-upgrade-format.md).
+the M3PL's context. The sibling-device module files that circulate (A09/A16 `btupg.hex`) are
+this same chip, and their AVRCP Target is described in [AVRCP analysis](#avrcp-analysis).
 
-### The chip's core is not ARM
+### Public SDK and Zephyr code
 
-**Confirmed (vendor spec):** Actions' own comparison table lists the ATS2851 CPU as a **32-bit RISC
-@ 234 MHz**. The ATS3031 sibling is ARM M4F @ 96 MHz and the ATS3231 is ARM STAR-MC1, but the
-ATS2851/ATS2831P are the proprietary-RISC ones. This closes the door on repurposing an ARM
-toolchain (the one a02-os uses for the *main* SoC) for the BT module. Sources: actionstech.com /
-actions-semi.com "Wireless Transmitter" spec table, oemdrivers.com ATS2851 page.
+**Confirmed (public):**
+
+- `Betonchero/zephyr-ats2853p2` (commit `3816894bbdae`) publishes an Actions SDK for the related
+  ATS2853P2, including a MIPS `libbt_stack.a`. Its `avrcp.o` handles the same Target PDUs as the
+  A09/A16 image, without `0x20`.
+- `scottmconway/ats2833-and-family-firmware-tools` (commit `b070989c1fd1`) publishes the image
+  cipher for this chip family ([bt-upgrade-format.md](bt-upgrade-format.md#partition-cipher)).
+- Upstream Zephyr's Classic AVRCP API has a Target `get_element_attrs` callback
+  (`include/zephyr/bluetooth/classic/avrcp.h`). It is a reference for the response format, not a
+  drop-in: the module runs an Actions fork with its own stack.
+
+### The chip's core is MIPS
+
+**Confirmed:** the A09/A16 `mbrec.bin` and `zephyr.bin` decode as **MIPS32** startup code (CP0
+setup at `0xbf000030`) with a **MIPS16e** body, little-endian, loaded at `0xbf000000`. The vendor
+table lists only "32bits RISC @ 234 MHz" (actionstech.com "Wireless Transmitter" spec table). GNU
+binutils for MIPS disassembles it (`objdump -m mips:16 -EL`). An ARM toolchain does not apply.
 
 ### The one documented interface: a paywalled UART protocol guide
 
@@ -411,24 +424,21 @@ actions-semi.com "Wireless Transmitter" spec table, oemdrivers.com ATS2851 page.
 `actions_uart_programming_guide_ATS_2851_C11_for_BTMP3_77743f_REL_V1.0.01.pdf` (45 pp.) documents
 the serial protocol between an Actions BT module's upper-layer application and the module, i.e.
 exactly the host↔module link. It is behind a CSDN download paywall and scoped to a "BTMP3"
-product. It adds **no new command surface**: the M3PL's host↔module protocol was already fully
-reversed in [Host engine](#host-engine-btengineap) and carries no metadata command, and the module
-firmware that would honour one is closed. A CSDN dev blog also describes an **ATS2851 + Zephyr
-development kit**, confirming Actions has a Zephyr-based toolchain for the chip, but it is not
-public and the module image remains ROM-key encrypted.
+product. Its contents have not been read, so whether it documents `0x31` and `0x32` is
+**unverified**.
 
-**Net:** the chip is genuinely multi-device, but every documented interface either belongs to a
-different product context (USB dongles, host-driven) or leads back to the closed module firmware
-(UART companion, paywalled guide, no metadata command). There is **no public AVRCP-metadata
-implementation** for the ATS2851 in the M3PL's companion-module role. The verdict in
-[os-replacement-feasibility.md](os-replacement-feasibility.md) stands.
+**Net:** no public ATS2851 firmware that serves track metadata as an AVRCP Target was found. The
+pieces needed to build one (cipher, disassembler, related SDK, reference handler) are public.
 
 ---
 
 ## Open questions
 
-- **AVRCP version on the actual unit** — vendor-spec Confirmed (1.6.2) but device-unverified;
-  confirming needs `BTUPG.HEX` or a runtime query.
+- **Module firmware version on the actual unit:** unknown. A passive SDP query, or the module's
+  `0x06` name/version reply, would identify it.
+- **AVRCP version on the actual unit:** vendor spec says 1.6.2, the A09/A16 image advertises 1.6,
+  and the M3PL is unverified. The same SDP query would show it.
+- **Does the Sonos send `0x20` to the M3PL?** Unknown until a capture is made.
 - **AVRCP role negotiation (TG vs CT)** — Hypothesis (TG, from the transmitter name); a
   runtime connection log would confirm it.
 - **Whether `BTUPG.HEX` is obtainable** — open; web survey 2026-12-19 found no public M3PL
@@ -445,7 +455,11 @@ implementation** for the ATS2851 in the M3PL's companion-module role. The verdic
 - `work/probe/rea-out-btengine/functions/0x10ed84.c` — ATS2851 name match (:171), command
   dispatch (0x05, 0x23–0x32).
 - `work/probe/rea-out-btengine/functions/0x1121b4.c` — volume 0–31 → 0–127 mapping.
-- `work/probe/rea-out-btengine/functions/0x113280.c` — 7-byte command packet + checksum.
+- `work/probe/rea-out-btengine/functions/0x113280.c` — command `0x32` packet + checksum.
+- `btengine.ap` file offsets `0x682a`, `0x782c`, `0x719c`; `mengine.ap` (sha256 `bcd1295b2563…`)
+  `0x115888`, `0x115968`: track metadata path.
+- Decrypted A09/A16 `zephyr.bin` (sha256 `905ba025…`): command switch table `0xbf011500`, handlers
+  `0xbf012b34`/`0xbf012b58`, AVRCP handler `0xbf04c2b4`, SDP Target record `0xbf0b0040`.
 - `work/probe/rea-out-btengine/functions/0x10f520.c` — 10-slot device table.
 - `work/probe/rea-out-bt/functions/*.c` — `bt.ap` UI state machine (110 functions).
 - `strings` over `btengine.ap` — `ATS2851`, `rmt vol:`, `get_config`, `set_config`,
@@ -454,5 +468,5 @@ implementation** for the ATS2851 in the M3PL's companion-module role. The verdic
   local ID3 only).
 - Vocabulary sweep across all 174 extracted files — `avrcp` only in `config.txt`; no profile
   stack host-side.
-- Vendor spec: oemdrivers.com, ValdikSS `Bluetooth-Controllers-Reversing`
+- Vendor spec: oemdrivers.com, antoniovazquezblanco `Bluetooth-Controllers-Reversing`
   (`Actions_ATS2851.md`), actions-semi.com — ATS2851 A2DP/AVRCP/HFP versions.

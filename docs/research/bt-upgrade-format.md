@@ -23,6 +23,10 @@ The four dead links each return a 35,247-byte WordPress 404 page
 (`<title>Nothing found for Mbt Image Download ...</title>`), matching the r/DigitalAudioPlayer
 report that AGPTEK removed these files from its server.
 
+The Internet Archive index for `hommiehk.com/mbt-image/Download/` (queried 2026-12-25) lists none of
+these four packages. It does hold main firmware packages for the A19 and other models, which have not
+been checked for a module image.
+
 **Confirmed:** the A09 and A16 archives have different archive bytes but **identical contents**
 — the same `btupg.hex`, the same `MSI.CAB`, the same instructions PDF. One module firmware is
 shipped for the whole A19/A02/A16/A09 family (the PDF title says so).
@@ -46,12 +50,12 @@ Header (0x000–0x3FF):
 | Offset | Field | Value (this file) | Note |
 |---|---|---|---|
 | 0x000 | magic | `41 4f 54 41` = `AOTA` | |
-| 0x004 | u32 | `0xe627210f` | uninterpreted |
-| 0x008 | u32 | `0x04000100` | uninterpreted |
-| 0x00c | u32 | `0x00000005` | = file-table entry count (5) |
-| 0x010 | u32 | `0x04000200` | uninterpreted |
-| 0x014 | u32 | `0x000d9000` | = total file size (888,832) |
-| 0x018 | u32 | `0xbd22eb3d` | uninterpreted (payload checksum?) |
+| 0x004 | u32 | `0xe627210f` | header CRC32 over bytes 0x008-0x3FF ✓ |
+| 0x008 | u16, u16 | `0x0100`, `0x0400` | header version, header size |
+| 0x00c | u16, u16 | `5`, `0` | file count, flags |
+| 0x010 | u16, u16 | `0x0200`, `0x0400` | file-table offset, data offset |
+| 0x014 | u32 | `0x000d9000` | end of data (888,832, the file size) |
+| 0x018 | u32 | `0xbd22eb3d` | data CRC32 over 0x400 to end ✓ |
 | 0x040 | ascii | `7.7.0_2211110908` | version_name |
 | 0x060 | ascii | `ats2851_dvb` | **board_name** |
 | 0x07c | u32 | `0x00070700` | version_code (matches `ota.xml`) |
@@ -90,9 +94,35 @@ File table (0x200), each entry `[offset u32][size u32][flags u32=0][crc32 u32]`:
 padding; `param.bin` ends exactly at EOF.
 
 **The four payload partitions are encrypted** (Shannon entropy 7.2–8.0; `file` says `data`).
-`zephyr.bin` and `mbrec.bin` share an identical 8-byte prefix `49 52 77 4b 88 56 d7 ba`
-(uninterpreted — suggests a common plaintext header or cipher structure). Extracted to
-`work/bt-packages/extracted/`.
+Extracted to `work/bt-packages/extracted/`.
+
+### Partition cipher
+
+**Confirmed:** all four partitions decrypt offline with public data. The cipher works on 32-byte
+blocks and is linear over GF(2): `ciphertext = A·plaintext XOR K`.
+
+- `A` is a fixed 256 × 256 bit matrix, published in
+  `scottmconway/ats2833-and-family-firmware-tools` (commit `b070989c1fd1`,
+  `atstool/data/actions-cipher-matrix.json`, LGPL-3.0).
+- `K` is the ciphertext of an all-zero block. It is the most common 32-byte block in
+  `zephyr.bin`: `08112303c2879ae76a906182c44a57ea92652fbc3a94ed7955a9d76b95a875cc`.
+
+Checks on the output: `zephyr.bin` and `mbrec.bin` start with the Actions image magic `ACTHHTCA`
+(the shared ciphertext prefix `49 52 77 4b 88 56 d7 ba` is that magic encrypted), `param.bin` starts
+with `ACPT`, and the 46-entry `sdfs.bin` directory and data checksums verify.
+
+| Decrypted partition | SHA-256 |
+|---|---|
+| `mbrec.bin` | `66601ccd…` |
+| `zephyr.bin` | `905ba025…` |
+| `sdfs.bin` | `cc119d6a…` |
+| `param.bin` | `2104ab3b…` |
+
+Re-encrypting the four decrypted partitions with the same matrix and `K` reproduces the original
+bytes exactly. The strings in this build name CRC checks only
+(header, data, per file) and no signature check. **Hypothesis:** a re-encrypted image with corrected
+CRC32s boots. Only a flash test on a recoverable unit would confirm it. The related ATS2853P2 SDK
+(2023) supports RSA-2048 OTA signatures, so a newer module build may check one.
 
 ## Module identity
 
@@ -114,8 +144,8 @@ device shows "upgrading firmware" to 100% → reboot. This is exactly the M3PL h
 
 Question: does the **host** decrypt the AOTA partitions (key/algorithm on the player side), or
 does the **module's own bootloader** decrypt them? Answer: **the module decrypts; the host
-streams `btupg.hex` as an opaque blob.** This closes the encryption question *for software* and
-leaves the key a hardware-only problem.
+streams `btupg.hex` as an opaque blob.** The partitions can also be decrypted offline
+([Partition cipher](#partition-cipher)).
 
 **Confirmed** (this session: REA/Ghidra on `fwupdate.AP`, host-module string scans, container
 re-verification; `search_strings` evidence `ev_a464aa8f…`):
@@ -142,28 +172,14 @@ re-verification; `search_strings` evidence `ev_a464aa8f…`):
 container the module needs. The only self-consistent design is **host streams verbatim, module
 decrypts internally.**
 
-**Hypothesis (mechanism, community RE — not independently verified):** the ATS2851 carries an
-on-die AES hardware unit and a ~64 KB ROM bootloader that decrypts the image for RAM execution,
-with the AES key in ROM; key extraction would need a chip whisperer (hardware). Source: r/embedded
-thread *"Is it possible to extract the firmware on this chip?"* — the same ATJ-host + ATS2851
-module platform. What would confirm it: decap / side-channel key extraction, or a vendor SDK leak.
-
-**Wall:** direction is settled (module-side), but the **key** is not recoverable in software from
-anything we hold. Module-side candidate key sources: (a) ROM (hardware extraction), (b) inside
-`mbrec.bin` itself — encrypted, so circular, (c) derived from AOTA header fields
-(`board_name`/`version_code`) — testable only against a known plaintext we don't have. The shared
-8-byte prefix between `zephyr.bin`/`mbrec.bin` hints at a common plaintext header under a fixed
-keystream, but that is not a key recovery. **No software path to decrypt `zephyr.bin` is available
-absent new evidence** (a known-plaintext sample, a key leak, or hardware key extraction).
-
 ## What this means for the M3PL
 
 - **Confirmed:** the module-firmware **container format is now known and parseable** (AOTA),
   and a **real ATS2851 sample is in hand** to study — no need to obtain the M3PL's own file
   first to learn the format, the partition scheme, or the RTOS.
 - **Confirmed:** the module runs **Zephyr**, an open-source RTOS. Module-side reverse
-  engineering is far more tractable than a fully opaque blob: once decrypted, the image can be
-  analyzed with Zephyr-aware tooling.
+  engineering is far more tractable than a fully opaque blob: the decrypted image disassembles as
+  MIPS32/MIPS16e ([bluetooth.md](bluetooth.md#the-chips-core-is-mips)).
 - **Hypothesis (strong):** the M3PL's absent `BTUPG.HEX` is this same AOTA format. It is the
   same chip (ATS2851), the same filename, and the same host upgrade UI. What would confirm it:
   obtaining the M3PL `BTUPG.HEX` and checking for the `AOTA` magic, or a runtime dump.
@@ -173,8 +189,8 @@ absent new evidence** (a known-plaintext sample, a key leak, or hardware key ext
   rules 1–2). What would confirm it: a controlled, backed-up flash test on a volunteer unit.
 - **Resolved:** the partitions are **not** decrypted by the host — the module's bootloader does
   (see [Host-decrypt vs module-decrypt](#host-decrypt-vs-module-decrypt--resolved-2026-12-19)).
-  They are also **not** the FWU v3 RC4 scheme (no ECDH envelope for `FWDec.al` to key off). The
-  exact module-side cipher/key remains open; it is a hardware-key problem, not a software one.
+  They are also **not** the FWU v3 RC4 scheme (no ECDH envelope for `FWDec.al` to key off). They use
+  the [partition cipher](#partition-cipher) above.
 
 ## Distinction from the M3PL flashing tool
 
