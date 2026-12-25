@@ -56,18 +56,50 @@ before it is overwritten.
 - Where the event bitmap is initialised.
 - Which RAM is free.
 
+## Backup and recovery (2026-12-25)
+
+Static analysis of the A09/A16 image. Every statement about the M3PL's own module is a
+**Hypothesis** until its version is known.
+
+- **Two firmware slots.** **Confirmed** (`param.bin` partition table): a 2 MiB flash with slots 0
+  and 1, each holding boot, parameters, system and data partitions. NVRAM (settings) is shared.
+- **Slot selection is weak.** **Confirmed** (`mbrec.bin`, `0xbfc38750`): the boot code picks the
+  slot with the higher version code, slot 0 on a tie. It falls back to the other slot only when the
+  chosen system image lacks the `ACTHHTCA` header. An image that starts and then crashes does not
+  trigger a fallback.
+- **No read-back.** **Confirmed:** no UART command handler returns flash contents. `0x2c` returns
+  three config values; `0x36`, `0x42`, `0x43` and `0x44` only log.
+- **The updater is part of the image it replaces.** **Confirmed** (`zephyr.bin`): UART `0x20` enter,
+  `0x22` data, `0x21` exit, `0x23` reboot. `0x20` prepares and erases the unused slot and requires a
+  matching board name and a higher version code. A patch that breaks the UART service also removes
+  the way to replace it.
+- **Recovery mode (ADFU) needs the module's own USB port.** **Confirmed** (triggers found): GPIO 5
+  low at power-on (`mbrec.bin` `0xbfc387a2`), both parameter blocks invalid (`0xbfc3882e`), or reboot
+  type `0x1000`, which only `switch_to_adfu_work_handler` (`0xbf05ff44`, in the USB mass-storage
+  code) sets. No UART command sets it. **Hypothesis:** the module's USB lines are not wired to the
+  player's USB socket, so ADFU is unreachable without opening the case; board inspection would
+  confirm it.
+- **The module reports its version on request.** **Confirmed:** command `0x06` sub-type `3` returns
+  the full version code (`0xbf0116a2`); the request is `AA 00 02 06 03 F5`. The M3PL host already
+  sends `0x06` with a sub-type argument (`btengine.ap` file offset `0x5800`), so a host-side patch
+  could ask for sub-type `3` and display the result without writing to the module.
+
 ## Gates before any flash
 
 All five are needed. None is met.
 
 1. **Identify the M3PL's module firmware.** Read its SDP records and name/version from a Linux
-   machine. This only reads from the player.
-2. **Back up the module, or hold its exact stock image.** No read-back method is known. Hard rule 2
-   blocks flashing without one.
-3. **Prove a recovery path for the module.** `mbrec.bin` contains the string `jump_to_adfu`, which
-   suggests the module has its own recovery mode. How to reach it on a closed M3PL is unknown.
+   machine, or display the `0x06` sub-type `3` version with a host patch. Both only read from the
+   module.
+2. **Back up the module, or hold its exact stock image.** **No path found.** No UART read-back
+   exists, and ADFU (the only other route) needs the module's USB port, probably not reachable
+   without opening the case. Hard rule 2 blocks flashing without a backup.
+3. **Prove a recovery path for the module.** **Same wall.** The boot code has an ADFU mode, but no
+   way to reach it through the player was found, and its slot fallback does not catch an image that
+   boots and then crashes.
 4. **Show that a modified image is accepted.** No signature check was found in this build's strings.
-   That does not prove that the M3PL's module has none.
+   That does not prove that the M3PL's module has none. The updater also requires a higher version
+   code and a matching board name, so even a stock re-flash needs a repackaged image.
 5. **Human approval** for the specific image and command (hard rules 1 and 6).
 
 **Risk:** a bad module image could leave Bluetooth permanently unusable. The main firmware is a
@@ -78,5 +110,7 @@ separate image with a verified backup, but that backup does not cover the module
 1. Capture `btmon` during a connection to a Linux machine, or sniff the Sonos link. It shows the SDP
    records, whether `0x20` is requested, and how the module replies. It covers gate 1.
 2. Resolve the offline questions above.
-3. Look for a module read-back or recovery path (gates 2 and 3). If none exists, stop here.
+3. ~~Look for a module read-back or recovery path (gates 2 and 3).~~ Done 2026-12-25: none found
+   through the player ([Backup and recovery](#backup-and-recovery-2026-12-25)). Only board access
+   (the module's USB port) would give one. Without it, treat the patch as offline study only.
 4. Build the patch and run the offline checks.
