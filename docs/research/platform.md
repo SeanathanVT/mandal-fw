@@ -19,7 +19,7 @@ Evidence: `strings -a -el` and plain `strings` over the files unpacked from `MSI
 - CPU: **ARM Thumb-2 (Cortex-M class)** — instruction patterns in `ADFUS.BIN` (ADFU download loader), `PLOG/welcome.bin`, `HWSC/nandhwsc.bin`. **Upgraded 2026-12-19:** full Ghidra decode of `ADFUS.BIN` (42 functions) and `fwupdate.AP` (94 functions) confirms valid Thumb-2 end-to-end — see [module-re.md](module-re.md).
 - OS: **proprietary Actions USDK blob environment — not Android, not Linux.** No kernel/init/filesystem in any of the 174 extracted files; `.ap`/`.sty`/`.drv` module architecture.
 
-**Hypothesis:** the commercial part number behind `us215a` is an Actions ATS215x/ATJ215x-class part (community toolkit `zanzipanzi/atj2157-player-toolkit` suggests the family), exact core Cortex-M3 vs M4 unknown. Board inspection declined (2026-12-19); the part number stays Hypothesis. (The Ghidra/REA disassembly part of the old confirmation list is done — [module-re.md](module-re.md); it confirms Thumb-2 but not the exact core.)
+**Confirmed (vendor statement):** the main SoC is an Actions 2157. The AGPTEK M3PL firmware page states "Master control: 2157" (20240411 entry, [vendor page](https://www.agptek.com/blog/m3pl-firmware-upgrade/), fetched 2026-12-25). **Hypothesis (strong):** the exact part is the ATJ2157, a Cortex-M4F per `zanzipanzi/atj2157-player-toolkit`. An `adfu_info` chip query (`0x3051` = ATJ2157) would confirm it on the unit. Board inspection declined (2026-12-19). (The Ghidra/REA disassembly part of the old confirmation list is done — [module-re.md](module-re.md); it confirms Thumb-2 but not the exact core.)
 
 ## USB modes
 
