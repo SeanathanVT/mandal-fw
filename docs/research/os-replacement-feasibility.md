@@ -19,8 +19,9 @@ Predecessors: [platform.md](platform.md), [bluetooth.md](bluetooth.md),
 ideally serves AVRCP track metadata. A new host OS achieves neither:
 
 1. **The M3PL is a microcontroller, not an application processor.** Actions ATJ2157-class,
-   ARM Cortex-M4F, **224 KB SRAM**, no MMU. Android, Linux and Rockbox are ruled out by the
-   silicon, not by lack of effort (see [Option analysis](#option-analysis)).
+   ARM Cortex-M class (exact core **Hypothesis (strong): M4F**), no MMU, ~224 KB SRAM per the
+   ATJ2157 family. Android, Linux and Rockbox are ruled out by the silicon, not by lack of
+   effort (see [Option analysis](#option-analysis)); the verdict holds for any Cortex-M core.
 2. **Bluetooth/AVRCP is not on the main SoC at all.** The A2DP/AVRCP/HFP stack runs on a
    separate Actions **ATS2851** companion chip. The stock host already sends track metadata to
    it, and the missing AVRCP response is in the module firmware. Replacing the host OS does not
@@ -34,9 +35,9 @@ AVRCP metadata.**
 
 | Option | Feasible? | Decisive reason |
 |---|---|---|
-| Android | **No** | Cortex-M4F, no MMU, 224 KB RAM |
+| Android | **No** | Cortex-M class, no MMU, ~224 KB RAM |
 | Linux (mainstream) | **No** | No MMU |
-| Linux (uClinux / no-MMU) | **No** | 224 KB RAM; no BSP, drivers, or community for this SoC |
+| Linux (uClinux / no-MMU) | **No** | ~224 KB RAM (family value); no BSP, drivers, or community for this SoC |
 | Rockbox | **No** | Not a target; community confirms Actions SoCs lack RAM; a port would be enormous |
 | Custom bare-metal / RTOS (a02-os style) | **Theoretically yes** | Working precedent on the same SoC family; large effort; **no AVRCP benefit** |
 | **AVRCP track metadata (the goal)** | **Not by a host OS** | The gap is in the ATS2851 module firmware ([avrcp-module-patch.md](avrcp-module-patch.md)) |
@@ -94,15 +95,17 @@ package**. The sibling A09/A16 image is an encrypted AOTA container that decrypt
 Three hardware facts decide the whole question. Each is independently sufficient to rule out the
 corresponding option.
 
-1. **No MMU.** The Cortex-M4F has no Memory Management Unit. Android and mainstream Linux
+1. **No MMU.** No Cortex-M core has a Memory Management Unit. Android and mainstream Linux
    require an MMU for virtual memory. This alone eliminates both. *(Confirmed: Cortex-M class has
    no MMU; a02-os HARDWARE.md memory map shows only SRAM at `0x100000` and peripherals at
    `0xC0000000`, no MMU registers.)*
-2. **224 KB SRAM.** Two orders of magnitude below what Rockbox, uClinux, or any hosted OS needs.
+2. **~224 KB SRAM (family value).** Two orders of magnitude below what Rockbox, uClinux, or any
+   hosted OS needs.
    The Rockbox community is explicit that Actions SoCs are short on RAM: *"Actions ATJ2167 does
    not have enough ram for rockbox to run. If it were an ingenic x1000 (32-64 mb of ram) then it
    would be possible."* (r/rockbox, `1c3eet9`; ATJ2167 is the adjacent Actions part.)
-   *(Confirmed: a02-os HARDWARE.md; 224 KB SRAM.)*
+   *(a02-os HARDWARE.md confirms 224 KB for the ATJ2157 family; applying it to the M3PL inherits
+   the Hypothesis (strong) platform ID above — the exact value is unverified on this unit.)*
 3. **Bluetooth is on a separate chip.** The main SoC has no BT radio. The ATS2851 owns the
    radio and the AVRCP stack, so the host OS cannot add an AVRCP response. *(Confirmed:
    [bluetooth.md](bluetooth.md); no metadata in the field test,
@@ -115,8 +118,8 @@ corresponding option.
 ### Android — not feasible
 
 Requires an application-class ARM CPU (Cortex-A), an MMU, and hundreds of MB of RAM/flash. The
-M3PL is a Cortex-M4F microcontroller with 224 KB SRAM. **Confirmed** infeasible by constraint 1
-and 2. There is no Android, no `build.prop`, no APK, no `init.rc` anywhere in the firmware
+M3PL is a Cortex-M-class microcontroller with ~224 KB SRAM (family value). **Confirmed**
+infeasible by constraints 1 and 2 under any Cortex-M core. There is no Android, no `build.prop`, no APK, no `init.rc` anywhere in the firmware
 ([INVESTIGATION.md](../INVESTIGATION.md) §4–5). The Koensayr/MediaTek branch of the strategy
 does not apply ([strategy.md](strategy.md)).
 
@@ -126,8 +129,8 @@ Mainstream Linux requires an MMU. Eliminated by constraint 1. **Confirmed** infe
 
 ### Linux (uClinux / no-MMU) — not feasible in practice
 
-uClinux runs without an MMU, so constraint 1 does not apply — but constraint 2 does: 224 KB SRAM
-is far below what a useful uClinux system plus a music player needs, and there is **no BSP, no
+uClinux runs without an MMU, so constraint 1 does not apply — but constraint 2 does: ~224 KB SRAM
+(family value) is far below what a useful uClinux system plus a music player needs, and there is **no BSP, no
 driver set, and no community** for this SoC under any Linux. The vendor environment is a
 proprietary uC/OS-II blob, not Linux. **Confirmed** infeasible in practice (would require
 reverse-engineering every peripheral driver from scratch into a RAM budget that cannot host a
@@ -176,7 +179,7 @@ precedent on the same hardware platform**:
    inherits the AVRCP limitation.
 3. **Performance is capped by the silicon.** A bare-metal OS is about the most performant thing
    this hardware can run, but the stock firmware is *already* bare-metal/RTOS (uC/OS-II). A
-   replacement changes the software, not the Cortex-M4F @ ~96 MHz / 224 KB ceiling. "Performant"
+   replacement changes the software, not the Cortex-M-class @ ~96 MHz / ~224 KB ceiling. "Performant"
    here means "responsive within the hardware's limits," not "more powerful."
 
 **Verdict: theoretically feasible, practically a large reverse-engineering project, and it does
@@ -184,7 +187,7 @@ not achieve the AVRCP-metadata goal.**
 
 ### Zephyr / FreeRTOS on the main SoC — same as custom bare-metal, no AVRCP benefit
 
-The Cortex-M4F is a supported target for Zephyr and FreeRTOS, so an RTOS-based replacement is
+The Cortex-M-class core is a supported target for Zephyr and FreeRTOS, so an RTOS-based replacement is
 architecturally plausible. It faces the same two walls as the a02-os option: writing every
 peripheral driver with no BSP or community for this SoC, and **no AVRCP metadata** (the radio is
 on the ATS2851). No advantage over the a02-os approach that does not also require the same
