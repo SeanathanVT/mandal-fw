@@ -25,18 +25,22 @@ All 4 M3PL firmware versions are structurally identical:
 - [22]: flags byte (bit 3 = supported/gated)
 - [24:128]: vendor-specific params, reserved
 
-**Supported NANDs (53 gated records):**
-- Toshiba (0x98): 71 records
-- SanDisk (0xad): 50 records
-- ESMT (0xec): 48 records
-- Micron (0x2c, 0xc2): 46 records
-- Hynix (0x89): 25 records
-- Stellar Semiconductor (0x20): 23 records
-- Fujitsu (0x45): 18 records
-- AMD/Sanyo (0x01): 1 record
-- Span_ioss (0x92): 2 records
-- Apple (0xef): 2 records
-- ESMT (0x9b): 1 record
+**NAND records by manufacturer** (first ID byte; names from Linux `NAND_MFR_*`):
+
+| ID byte | Manufacturer | All 287 records | Gated (53) |
+|---|---|---|---|
+| `0x98` | Toshiba | 71 | 17 |
+| `0xad` | Hynix | 50 | 8 |
+| `0xec` | Samsung | 48 | 4 |
+| `0x2c` | Micron | 45 | 7 |
+| `0x89` | Intel | 25 | 4 |
+| `0x20` | STMicro | 23 | 0 |
+| `0x45` | SanDisk | 18 | 13 |
+| `0x92` | EON | 2 | 0 |
+| `0xef` | Winbond | 2 | 0 |
+| `0xc2` | Macronix | 1 | 0 |
+| `0x01` | AMD | 1 | 0 |
+| `0x9b` | ATO | 1 | 0 |
 
 **Hypothesis:** the M3PL's fitted NAND is one of the 53 gated records. Board inspection declined (2026-12-19); the ADFU entry switch is now confirmed (2026-12-20), so the dry-run backup will report the fitted NAND ID.
 

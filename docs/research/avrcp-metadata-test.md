@@ -4,11 +4,11 @@
 > verified AVRCP 1.6 controller — and the M3PL served **no** track metadata despite properly
 > tagged tracks. Test 2 (`btmon`) was not completed (the M3PL would not link to the Linux box).
 > The capability is not live in stock firmware; recorded in [STATUS.md](STATUS.md) and
-> confirmed in [bluetooth.md](bluetooth.md). The software decryption path for the module
-> firmware is closed in [bt-upgrade-format.md](bt-upgrade-format.md).
+> explained in [bluetooth.md](bluetooth.md#avrcp-analysis). Test 2 is still useful: it would show
+> whether the receiver sends `0x20` and which module firmware answers.
 
 Empirical test plan to answer the one question public reverse-engineering could not:
-**does the M3PL's closed ATS2851 module actually serve AVRCP track metadata to a
+**does the M3PL's ATS2851 module actually serve AVRCP track metadata to a
 connected receiver, and if not, is it capable of doing so?**
 
 Stack facts this builds on are in [bluetooth.md](bluetooth.md). This document is a
@@ -26,7 +26,7 @@ The ATS2851 is an AVRCP 1.6.2 **TG/CT** chip (vendor spec), and the M3PL names i
 Bluetooth **transmitter** — i.e. an A2DP **source**. In AVRCP terms the source that holds
 the media is the **TG (Target)**, and a car stereo / Sonos / TV is the **CT (Controller)**
 that pulls metadata from it. So the desired behaviour is exactly what the silicon is built
-for. The unknown is whether the *closed module firmware* (`BTUPG.HEX`, not in the package)
+for. The unknown is whether the *module firmware* (`BTUPG.HEX`, not in the package)
 is configured to serve it. Only a real connection can tell us.
 
 Two independent tests, cheapest first. Test 1 needs no tools; Test 2 needs the Linux box.
@@ -155,12 +155,10 @@ fail this, re-tag them first — a malformed tag is the most common false negati
 
 ## If the answer is "module does not serve metadata"
 
-That outcome would confirm the silicon is capable (AVRCP 1.6.2 TG) but the closed module
-firmware disables it. The only routes then are the ones already identified in
+That outcome means the module firmware does not implement the response. The routes are in
 [bluetooth.md](bluetooth.md#feasibility-of-enabling-avrcp-metadata):
 
-1. Obtain `BTUPG.HEX` (the module firmware) and analyse/patch it — needs the file + a
-   toolchain for the chip's RISC core.
+1. Patch the module firmware ([avrcp-module-patch.md](avrcp-module-patch.md)).
 2. Ask AGPTEK/Actions for a metadata-enabled module or the host-protocol doc.
 3. Accept the limitation.
 

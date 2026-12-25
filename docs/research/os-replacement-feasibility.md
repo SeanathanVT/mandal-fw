@@ -16,16 +16,15 @@ Predecessors: [platform.md](platform.md), [bluetooth.md](bluetooth.md),
 ## Verdict — read this first
 
 **Replacing the OS is not a realistic path to the goal.** The goal is a performant OS that
-ideally serves AVRCP track metadata. Both aims are blocked by the hardware, not by effort:
+ideally serves AVRCP track metadata. A new host OS achieves neither:
 
 1. **The M3PL is a microcontroller, not an application processor.** Actions ATJ2157-class,
    ARM Cortex-M4F, **224 KB SRAM**, no MMU. Android, Linux and Rockbox are ruled out by the
    silicon, not by lack of effort (see [Option analysis](#option-analysis)).
 2. **Bluetooth/AVRCP is not on the main SoC at all.** The A2DP/AVRCP/HFP stack runs on a
-   separate, closed, ROM-key-encrypted Actions **ATS2851** companion chip. No replacement OS
-   for the main SoC can reprogram it or make it expose AVRCP metadata. **AVRCP track metadata
-   is not achievable on this device by any OS-replacement route**
-   ([bluetooth.md](bluetooth.md), [bt-upgrade-format.md](bt-upgrade-format.md)).
+   separate Actions **ATS2851** companion chip. The stock host already sends track metadata to
+   it, and the missing AVRCP response is in the module firmware. Replacing the host OS does not
+   change that ([bluetooth.md](bluetooth.md#avrcp-analysis)).
 
 **What is realistic is what this repo already does: patch the stock firmware** (data-only
 patches, strings, themes, module behaviour). A custom bare-metal/RTOS replacement OS in the
@@ -40,7 +39,7 @@ AVRCP metadata.**
 | Linux (uClinux / no-MMU) | **No** | 224 KB RAM; no BSP, drivers, or community for this SoC |
 | Rockbox | **No** | Not a target; community confirms Actions SoCs lack RAM; a port would be enormous |
 | Custom bare-metal / RTOS (a02-os style) | **Theoretically yes** | Working precedent on the same SoC family; large effort; **no AVRCP benefit** |
-| **AVRCP track metadata (the goal)** | **No** | The AVRCP stack is on a separate closed chip |
+| **AVRCP track metadata (the goal)** | **Not by a host OS** | The gap is in the ATS2851 module firmware ([avrcp-module-patch.md](avrcp-module-patch.md)) |
 
 ---
 
@@ -58,12 +57,12 @@ the exact part number is not directly confirmed. The external evidence converges
   `docs/technical-notes.md` §1–3 (fetched 2026-12-24).
 - The M3PL and the AGPTEK A02 share the identifying scalars: USB `10d6:1101` (normal) /
   `10d6:10d6` (ADFU), the same `fwupdate.AP` + `FWDec.al` updater pair, the same FWU v3 / LFI /
-  UPGRADE.HEX formats, and — decisively — **the same fitted NAND**: the M3PL dry-run hardware
-  scan reported ID `8984643ca5000000` (Hynix, manufacturer byte `0x89`,
-  [STATUS.md](STATUS.md) Open; [nand-boot-analysis.md](nand-boot-analysis.md)), and a02-os
-  verified its device on NAND ID `89 84 64 3c a5` (a02-os `docs/FLASH-INSTALL.md`). The first
-  five bytes match. **Confirmed** (both IDs measured) that the two devices are the same hardware
-  platform.
+  UPGRADE.HEX formats, and the same NAND ID: the M3PL dry-run hardware scan reported
+  `8984643ca5000000` (Intel, manufacturer byte `0x89`, [STATUS.md](STATUS.md) Open;
+  [nand-boot-analysis.md](nand-boot-analysis.md)), and a02-os lists `89 84 64 3c a5` (a02-os
+  `docs/FLASH-INSTALL.md`). The matching IDs are **Confirmed**. **Hypothesis (strong):** the two
+  devices share a hardware platform; a matching NAND ID alone does not prove it. An `adfu_info`
+  chip query would confirm the SoC.
 
 **CPU: ARM Thumb-2 (Cortex-M class).** **Confirmed** by a full Ghidra decode of `ADFUS.BIN`,
 `fwupdate.AP` and the BT modules — valid Thumb-2 end-to-end
@@ -79,14 +78,14 @@ a general-purpose OS. **Confirmed** (external source, same SDK family).
 
 **Storage: NAND flash + microSD.** **Confirmed** (NAND ID support table `flash_id.bin`, BREC/FWSC
 NAND drivers; user media on a separate FAT volume,
-[firmware-map.md](firmware-map.md)). The fitted NAND is Hynix (`0x89`), matching the A02.
+[firmware-map.md](firmware-map.md)). The fitted NAND has an Intel ID (`0x89`), matching the A02.
 
-**Bluetooth: two-chip design, stack on a closed companion SoC.** **Confirmed**
+**Bluetooth: two-chip design, stack on a companion SoC.** **Confirmed**
 ([bluetooth.md](bluetooth.md)): the main SoC runs the BT **UI** (`bt.ap`) and a thin **UART host
 engine** (`btengine.ap`); the actual A2DP/AVRCP/HFP stack lives in a separate **Actions ATS2851**
 Bluetooth audio SoC over UART @ 115200. The module firmware (`BTUPG.HEX`) is **not in the
-package**, is an encrypted AOTA container, and its decryption key is a hardware (ROM AES) problem
-with **no software path** ([bt-upgrade-format.md](bt-upgrade-format.md)).
+package**. The sibling A09/A16 image is an encrypted AOTA container that decrypts offline
+([bt-upgrade-format.md](bt-upgrade-format.md#partition-cipher)).
 
 ---
 
@@ -104,10 +103,9 @@ corresponding option.
    not have enough ram for rockbox to run. If it were an ingenic x1000 (32-64 mb of ram) then it
    would be possible."* (r/rockbox, `1c3eet9`; ATJ2167 is the adjacent Actions part.)
    *(Confirmed: a02-os HARDWARE.md; 224 KB SRAM.)*
-3. **Bluetooth is on a separate closed chip.** The main SoC has no BT radio. The ATS2851 owns the
-   radio and the AVRCP stack, and its firmware is closed and ROM-key encrypted. This eliminates
-   AVRCP metadata for *any* host OS, including a perfect replacement. *(Confirmed:
-   [bluetooth.md](bluetooth.md); empirically confirmed absent by field test,
+3. **Bluetooth is on a separate chip.** The main SoC has no BT radio. The ATS2851 owns the
+   radio and the AVRCP stack, so the host OS cannot add an AVRCP response. *(Confirmed:
+   [bluetooth.md](bluetooth.md); no metadata in the field test,
    [avrcp-metadata-test.md](avrcp-metadata-test.md).)*
 
 ---
@@ -196,48 +194,19 @@ driver work.
 
 ## The AVRCP metadata question (the stated goal)
 
-**Verdict: not achievable on this device by any OS-replacement route.** This is the load-bearing
-finding, and it is independent of what OS runs on the main SoC.
+**Verdict: not achievable by any OS-replacement route.** This is independent of what OS runs on
+the main SoC.
 
-**Why.** The track metadata (ID3 `TIT2`/`TPE1`/`TALB`/`TRCK`) lives on the **main SoC** (the music
-player reads it for its own screen). The AVRCP stack lives in the **ATS2851 module**. There is
-**no host→module channel** to hand metadata to the module, and the module firmware is closed
-([bluetooth.md](bluetooth.md) §AVRCP analysis, §Feasibility). Concretely:
+The stock host already sends title, artist, album, genre and time to the ATS2851. In the A09/A16
+module image, the module discards them and does not answer GetElementAttributes. The evidence is in
+[bluetooth.md](bluetooth.md#avrcp-analysis), and the field test showed no metadata on a Sonos
+([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 
-- The ATS2851 hardware **is** AVRCP V1.6.2 TG/CT capable (vendor spec), which includes the
-  metadata/browsing commands. **Confirmed** (vendor spec) but **device-unverified** (the module
-  firmware that would prove it, `BTUPG.HEX`, is absent).
-- This firmware uses AVRCP for **absolute volume only** (`BTSTACK_AVRCP_VOLUME_SYNC = 1`).
-  **Confirmed** ([bluetooth.md](bluetooth.md) §Configuration).
-- There is **no track-metadata code, command, or display** in the patchable host firmware.
-  **Confirmed** (vocabulary sweep across all 174 files; engine command surface).
-- **Empirically confirmed absent:** a human field test (2026-12-19) paired the stock M3PL to a
-  Sonos — an independently verified AVRCP 1.6 controller that shows metadata from iPhone,
-  Android, and a Koensayr-patched Y1 — and played properly tagged tracks with audio working. The
-  Sonos showed **no** track metadata. ([avrcp-metadata-test.md](avrcp-metadata-test.md),
-  [STATUS.md](STATUS.md) Confirmed.)
+The route to metadata is therefore a module firmware patch, scoped in
+[avrcp-module-patch.md](avrcp-module-patch.md). It can be developed offline. Flashing is blocked
+until the M3PL's own module image can be identified, backed up and restored.
 
-**The only theoretical route, and why it is blocked.** Replace the ATS2851's firmware with custom
-Zephyr that exposes AVRCP metadata. The module does run **Zephyr** (open source; the SYSTEM
-partition is `zephyr.bin`, [bt-upgrade-format.md](bt-upgrade-format.md)), and Zephyr has AVRCP
-CT/TG support. But every step is gated:
-
-1. The M3PL's own `BTUPG.HEX` is **not in the package** and has never been published.
-   **Confirmed** ([bluetooth.md](bluetooth.md) Public references).
-2. The module firmware is an encrypted AOTA container; the decryption key is an on-die ROM AES key
-   — a **hardware** problem (decap / side-channel / key leak), with **no software path**.
-   **Confirmed** ([bt-upgrade-format.md](bt-upgrade-format.md) §Wall).
-3. No public toolchain exists for the ATS2851's RISC-32 core (ValdikSS
-   `Bluetooth-Controllers-Reversing`: "some kind of RISC 32bit architecture running at 234MHz").
-   **Confirmed** (external source).
-
-So AVRCP metadata would require a hardware-level module-firmware solution that does not exist
-today. **A host-OS replacement cannot reach it.** This is the fundamental difference from
-Koensayr's Y1, where the MediaTek BT stack is host-side and patchable
-([koensayr-notes.md](../koensayr-notes.md), [bluetooth.md](bluetooth.md) §Feasibility).
-
-**What is actually achievable and already present:** AVRCP **absolute volume** (volume sync)
-works. That is the only AVRCP feature this firmware uses. **Confirmed.**
+AVRCP **absolute volume** already works. **Confirmed.**
 
 ---
 
@@ -289,14 +258,14 @@ project — and it leaves the AVRCP-metadata goal untouched.
 
 ## Recommendation
 
-**Do not pursue an OS replacement as a route to AVRCP metadata — it cannot work.** The AVRCP
-stack is on a separate closed chip, and no host OS (stock, patched, or replaced) can reach it.
-If AVRCP track metadata is a hard requirement, this device is fundamentally the wrong target for
-it, and the honest options are:
+**Do not pursue an OS replacement as a route to AVRCP metadata.** The missing code is in the
+module firmware, not the host. If AVRCP track metadata is a hard requirement, the options are:
 
 1. **Accept the limitation** and use the patchable surface (what this repo does): improve the
    stock player within its hardware limits.
-2. **Choose different hardware** for AVRCP metadata — e.g. a device whose BT stack is host-side
+2. **Patch the module firmware** ([avrcp-module-patch.md](avrcp-module-patch.md)), once its
+   gates are met.
+3. **Choose different hardware** for AVRCP metadata — e.g. a device whose BT stack is host-side
    and patchable (Koensayr's Y1 / MediaTek model), or a device that already serves AVRCP
    metadata.
 
@@ -317,9 +286,9 @@ Internal (this directory):
 - [bluetooth.md](bluetooth.md) — two-chip BT design; AVRCP absolute-volume-only; feasibility
   verdict; public references.
 - [bt-upgrade-format.md](bt-upgrade-format.md) — AOTA container; ATS2851 runs Zephyr; module-side
-  decrypt; ROM-key wall.
+  decrypt; partition cipher.
 - [avrcp-metadata-test.md](avrcp-metadata-test.md) — field-test procedure + result (no metadata).
-- [nand-boot-analysis.md](nand-boot-analysis.md) — NAND ID table; Hynix `0x89`.
+- [nand-boot-analysis.md](nand-boot-analysis.md) — NAND ID table; Intel `0x89`.
 - [STATUS.md](STATUS.md) — M3PL NAND ID `8984643ca5000000`; AVRCP-metadata-absent confirmation.
 - [firmware-map.md](firmware-map.md) — FWIM contents; user media on a separate FAT volume.
 - [koensayr-notes.md](../koensayr-notes.md) — what transfers from Koensayr and what does not.
@@ -333,11 +302,10 @@ External (fetched 2026-12-24):
   SHA-256 `e0bbf3b2…`; ADFU `adfu_info` `0x3051` = ATJ2157; SPI/NAND variants).
 - rockbox.org/wiki/ActionsATJ.html — ATJ213x is MIPS 4kEc + ADSP-218x (a different family).
 - r/rockbox `1c3eet9` — "Actions ATJ2167 does not have enough ram for rockbox to run."
-- ValdikSS `Bluetooth-Controllers-Reversing/Chip/Actions_ATS2851.md` — ATS2851 RISC-32 @ 234 MHz.
+- antoniovazquezblanco `Bluetooth-Controllers-Reversing/Chip/Actions_ATS2851.md` — ATS2851 RISC-32 @ 234 MHz.
 - oemdrivers.com ATS2851 — A2DP V1.3.2 SRC/SNK, AVRCP V1.6.2 TG/CT, HFP V1.8.
 
 **Open items that would change the verdict:** a board photo or `adfu_info` query confirming the
 exact ATJ part/core (would firm up the Cortex-M4F hypothesis); acquisition of the M3PL's own
-`BTUPG.HEX` (would let the module be studied, but the ROM-key wall still stands); any published
-ATS2851 toolchain or module-firmware leak (would reopen the AVRCP-metadata route). None is
+`BTUPG.HEX` (would show whether its module matches the A09/A16 image). Neither is
 currently available.
