@@ -14,3 +14,4 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 #define old_vendor FN(void,0xbf04c2b4,void*,void*,int)
 #define z_free   FN(void,0xbf015394,void*)
 #define get_device FN(u32*,0xbf073cdc,const char*)
+static inline u32 be32(const u8 *p) { return (u32)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }

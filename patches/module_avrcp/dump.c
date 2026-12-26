@@ -6,8 +6,6 @@
 #define FLASH_SIZE 0x200000
 #define CHUNK 256
 
-static u32 be32(const u8 *p) { return (u32)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
-
 void vendor(void *sess, u8 *in, int is_rsp)
 {
 	u8 *p = *(u8 **)(in + 8), *b, *d; u32 addr, *dev;

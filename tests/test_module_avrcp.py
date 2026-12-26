@@ -4,6 +4,7 @@ Needs the user-supplied firmware/ inputs named in tools/module_patch.py, the
 mips64-linux-gnu toolchain and `pip install unicorn`; skipped without them.
 """
 
+import itertools
 import json
 import random
 import shutil
@@ -376,6 +377,18 @@ class TestMetadata(unittest.TestCase):
     def test_capabilities_add_track_changed(self):
         self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 3, 1, 2, 13]))])
 
+    def test_reply_stays_consistent_if_the_title_changes_while_it_is_built(self):
+        self.m.track(b"Short", b"Album", b"Genre", b"Artist", 9)
+        self.assertEqual(self.m.read(self.m.word(mp.BSS_END) + 90, 6), b"Short\0")
+        titles = itertools.cycle((b"A much longer title\0", b"Short\0"))
+
+        def change(uc, address, size, data):
+            if (address | 0xA0000000) & 0xFFFFFFFF in (0xBF0702D8, 0xBF070310):  # append 16 or 32 bits to the reply
+                self.m.write(self.m.word(mp.BSS_END) + 90, next(titles))
+
+        self.m.uc.hook_add(UC_HOOK_CODE, change)
+        self.assertEqual(self.m.attributes()[2], b"Artist")
+
     def test_truncated_requests(self):
         for size in range(45):
             self.m.avrcp(0x20, (bytes(8) + b"\x09" + bytes(36))[:size])
@@ -410,6 +423,11 @@ class TestDump(unittest.TestCase):
         got = module_dump.read_flash(lambda p: replies.extend(self.exchange(p)), lambda: replies.pop(0), size=0x3000)
         self.assertEqual(got, self.flash[:0x3000])
         self.assertEqual(self.m.live, 0)
+
+    def test_client_stops_when_the_link_closes(self):
+        replies = iter([b""])
+        with self.assertRaisesRegex(SystemExit, "link closed"):
+            module_dump.read_flash(lambda p: None, lambda: next(replies), size=0x100)
 
     def test_flash_bounds(self):
         last = module_dump.FLASH_SIZE - 256

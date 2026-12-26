@@ -33,6 +33,17 @@ def chunk_from(reply, label, address):
     return reply[len(head):] if reply.startswith(head) and len(reply) == len(head) + CHUNK else None
 
 
+def chunk_from_link(receive, label, address):
+    """Wait for the matching reply, skipping other messages."""
+    while True:
+        reply = receive()
+        if not reply:
+            raise SystemExit("error: link closed at address %#x" % address)
+        data = chunk_from(reply, label, address)
+        if data is not None:
+            return data
+
+
 def read_flash(send, receive, size=FLASH_SIZE, progress=lambda done: None):
     out = bytearray()
     while len(out) < size:
@@ -40,9 +51,7 @@ def read_flash(send, receive, size=FLASH_SIZE, progress=lambda done: None):
         for _ in range(ATTEMPTS):
             send(request(label, len(out)))
             try:
-                data = chunk_from(receive(), label, len(out))
-                while data is None:
-                    data = chunk_from(receive(), label, len(out))
+                data = chunk_from_link(receive, label, len(out))
                 break
             except TimeoutError:
                 continue

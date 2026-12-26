@@ -32,7 +32,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 1,272 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 1,240 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist and total time |
@@ -50,10 +50,11 @@ host finishes sending a track. `0x32` (elapsed time) is out of scope.
   launches `btmusic` or `tr_line_in` (`0xbf0096a4`). Nothing outside the overwritten body branches into
   it; its only other references are the app's own thread start and the crash log's symbol table.
 - **`tr_uartm` can no longer be reached by cycling apps.** In the stock image, "next app" goes from
-  `tr_line_in` straight to `tr_uartm`. A short press of key 7 on the module's ADC key input (`0xbf09ac6c`,
-  a reading of 10 to 43) and the end of USB disk mode (`0xbf014394`) both send "next app". With the list entry
-  removed, the cycle is `tr_line_in`, `btmusic`, `att`. The key 7 entry is disabled as well, because leaving `tr_line_in` would
-  probably stop the audio. **Hypothesis:** the M3PL does not wire that key input; board inspection would confirm it.
+  `tr_line_in` straight to `tr_uartm`. A short press of key 7 on the module's ADC key input
+  (`0xbf09ac6c`, a reading of 10 to 43) and the end of USB disk mode (`0xbf014394`) both send "next app".
+  With the list entry removed, the cycle is `tr_line_in`, `btmusic`, `att`. The key 7 entry is disabled as
+  well, because leaving `tr_line_in` would probably stop the audio. **Hypothesis:** the M3PL does not wire
+  that key input; board inspection would confirm it.
 - **The player does not request the switch.** No builder for the module commands that change the app or
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
@@ -69,9 +70,9 @@ host finishes sending a track. `0x32` (elapsed time) is out of scope.
 
 ## Changes in `dump`
 
-New code at `0xbf00dfe4`, the vendor-command pointer, the `tr_uartm` list entry and the key 7 entry, nothing else. A GetElementAttributes request
-with the identifier `MNDL` plus a flash address returns 256 bytes, read with the flash driver call the
-image's own shell uses (`0xbf0711fe`). It has no write path.
+New code at `0xbf00dfe4`, the vendor-command pointer, the `tr_uartm` list entry and the key 7 entry,
+nothing else. A GetElementAttributes request with the identifier `MNDL` plus a flash address returns 256
+bytes, read with the flash driver call the image's own shell uses (`0xbf0711fe`). It has no write path.
 
 The whole 2 MiB flash is readable, including the slot that held the previous firmware and the stored
 pairing keys. Do not publish a dump, and do not leave the image installed.
@@ -128,9 +129,11 @@ All five are needed. None is met.
    read-back exists, and ADFU needs the module's USB port, probably not reachable without opening the
    case. The `dump` image can read the flash, but installing it is itself a flash without a backup. That
    is an exception to hard rule 2, for the human to grant and only for a spare unit.
-3. **Prove a recovery path for the module.** **Same wall.** The boot code has an ADFU mode, but no
-   way to reach it through the player was found, and its slot fallback does not catch an image that
-   boots and then crashes.
+3. **Prove a recovery path for the module.** **Not met without a first flash.** `module_check.py --restore`
+   can rebuild the original from a dump. Flashing it proves the way back, but only for a module that still
+   starts and accepts upgrades. For one that does not, there is no known way: the boot code's ADFU mode
+   was not reachable through the player, and its slot fallback does not catch an image that boots and
+   then crashes.
 4. **Show that a modified image is accepted.** No signature check was found in this build's strings.
    That does not prove that the M3PL's module has none. The first flash of any image tests it.
 5. **Human approval** for the specific image and command (hard rules 1 and 6).

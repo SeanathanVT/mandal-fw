@@ -45,6 +45,7 @@ Put two files in `firmware/`:
 - `actions-cipher-matrix.json`:
 
 ```bash
+mkdir -p firmware
 curl -fL -o firmware/actions-cipher-matrix.json \
   https://raw.githubusercontent.com/scottmconway/ats2833-and-family-firmware-tools/b070989c1fd1/atstool/data/actions-cipher-matrix.json
 ```
@@ -73,13 +74,14 @@ project's backup rule.
    sha256sum work/module/dump.hex /run/media/$USER/*/BTUPG.HEX
    ```
 
-3. Eject it and unplug the cable. If an upgrade starts by itself, let it finish and go to step 4.
+3. Eject it and unplug the cable. If an upgrade starts by itself, continue at item 5.
 4. Open Bluetooth, turn it on, choose **BT Upgrade**, and confirm `BTUPG.HEX`.
-5. Wait for 100% and the result message, then restart the player.
+5. Wait for 100% and the result message. If the upgrade failed or was refused, do not restart yet.
 6. Connect USB and look for `BTUPG.HEX`. The player is expected to delete it after a successful upgrade
    and keep it after a failed one. If it is still there, delete it so that it cannot start again.
+7. Eject the player, unplug the cable and restart it.
 
-**Stop** if the upgrade fails or is refused. Do not retry with a higher version code. A refusal can mean
+**Stop** if the upgrade failed or was refused. Do not retry with a higher version code. A refusal can mean
 that the module's own version is higher or its board name differs. Record the message.
 
 ## 4. Check Bluetooth

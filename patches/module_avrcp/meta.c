@@ -107,44 +107,48 @@ static const u8 *attr(struct meta *m, u32 id, u8 *num, u32 *len)
 	*len = n; return s;
 }
 
+static void register_track_change(void *sess)
+{
+	struct meta *m; struct reg *r; u8 *b = track_pdu(sess, 15);
+	if (!b) return;
+	if ((m = get_meta())) {
+		r = m->reg;
+		if (r->sess && r->sess != sess && (r[1].sess == sess || !r[1].sess)) r++;
+		r->conn = *(u32 *)sess; r->tid = ((u8 *)sess)[146]; r->sess = sess;
+	}
+	pdu_send(sess, b);
+}
+
+/* p is the AV/C frame: the attribute count is at 18, the requested IDs follow. */
+static void send_attributes(void *sess, const u8 *p, u32 inlen)
+{
+	u8 *b, *head, num[12]; void *sb; const u8 *s; u32 i, id, len, left, plen = 3, cnt = 0, n = p[18];
+	if (inlen < 19 + 4 * n || !(b = pdu_new(sess, 1, 12, 0x20))) return;
+	sb = b + 8; left = room(sb);
+	/* Length and count are filled in last, so they match the text even if it changes meanwhile. */
+	head = *(u8 **)sb + *(u16 *)(b + 12);
+	add_be16(sb, 0); add_u8(sb, 0);
+	for (i = 0; i < (n ? n : 7); i++) {
+		id = n ? be32(p + 19 + 4 * i) : i + 1;
+		s = attr(META, id, num, &len);
+		if (!n && !len) continue;
+		if (plen + 8 + len > left) break;
+		plen += 8 + len; cnt++;
+		add_be32(sb, id); add_be16(sb, 0x6a); add_be16(sb, len);
+		if (len) add_mem(sb, s, len);
+	}
+	head[0] = (plen - 2) >> 8; head[1] = plen - 2; head[2] = cnt;
+	pdu_send(sess, b);
+}
+
 /* Replaces the AVRCP vendor-command handler; anything it does not serve goes to the original. */
 void vendor(void *sess, u8 *in, int is_rsp)
 {
-	u8 *p = *(u8 **)(in + 8), *b; void *sb; u8 num[12]; const u8 *s;
-	u32 ids, id, n, len, plen, total = 1, cnt = 0, left; struct meta *m = META; int pass;
-	u32 inlen = *(u16 *)(in + 12);
+	u8 *p = *(u8 **)(in + 8); u32 inlen = *(u16 *)(in + 12);
 	if (!is_rsp && inlen >= 11) {
 		if (p[6] == 0x10) *(u16 *)((u8 *)sess + 128) |= 1 << 2;
-		if (p[6] == 0x31 && p[10] == 2) {
-			if (!(b = track_pdu(sess, 15))) return;
-			if ((m = get_meta())) {
-				struct reg *r = m->reg;
-				if (r->sess && r->sess != sess && (r[1].sess == sess || !r[1].sess)) r++;
-				r->conn = *(u32 *)sess; r->tid = ((u8 *)sess)[146]; r->sess = sess;
-			}
-			pdu_send(sess, b); return;
-		}
-		if (p[6] == 0x20 && inlen >= 19) {
-			n = p[18];
-			if (inlen < 19 + 4 * n) return;
-			if (!(b = pdu_new(sess, 1, 12, 0x20))) return;
-			sb = b + 8; left = room(sb);
-			for (pass = 0; pass < 2; pass++) {
-				if (pass) { add_be16(sb, total); add_u8(sb, cnt); }
-				plen = 3;
-				for (ids = 0; ids < (n ? n : 7); ids++) {
-					id = n ? (u32)p[19 + 4*ids] << 24 | p[20 + 4*ids] << 16 | p[21 + 4*ids] << 8 | p[22 + 4*ids] : ids + 1;
-					s = attr(m, id, num, &len);
-					if (!n && !len) continue;
-					if (plen + 8 + len > left) break;
-					plen += 8 + len;
-					if (!pass) { total += 8 + len; cnt++; continue; }
-					add_be32(sb, id); add_be16(sb, 0x6a); add_be16(sb, len);
-					if (len) add_mem(sb, s, len);
-				}
-			}
-			pdu_send(sess, b); return;
-		}
+		if (p[6] == 0x31 && p[10] == 2) { register_track_change(sess); return; }
+		if (p[6] == 0x20 && inlen >= 19) { send_attributes(sess, p, inlen); return; }
 	}
 	old_vendor(sess, in, is_rsp);
 }

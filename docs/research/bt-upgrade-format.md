@@ -134,8 +134,9 @@ bytes exactly. The strings in this build name CRC checks only
 CRC32s boots. Only a flash test on a recoverable unit would confirm it. The related ATS2853P2 SDK
 (2023) supports RSA-2048 OTA signatures, so a newer module build may check one.
 
-**Confirmed** (A09/A16 `zephyr.bin`): the updater accepts partition files of other sizes. It refuses an
-`ota.xml` of 1,536 bytes or more (`0xbf032128`) and a file larger than its partition (`0xbf030b66`).
+**Confirmed** (A09/A16 `zephyr.bin`): the updater refuses an `ota.xml` of 1,536 bytes or more
+(`0xbf032128`) and a file larger than its partition (`0xbf030b66`). **Hypothesis:** it accepts partition
+files of other sizes within those limits. Flashing an image with a different partition size would confirm it.
 
 ## Module identity
 
