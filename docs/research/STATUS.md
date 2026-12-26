@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-26 (The stock host sends track info to the ATS2851; the A09/A16 module image discards it and does not answer AVRCP GetElementAttributes. The M3PL's own module names itself `ZS285AH_TARNS` and does not offer `TrackChanged`; its reply to GetElementAttributes has not been observed. Next: build and emulate the module patch offline ([avrcp-module-patch.md](avrcp-module-patch.md)), then Phase 4 human-tested stock reflash.)
+Last updated: 2026-12-26 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It has not run on hardware. Next: the human decides whether a spare unit may be flashed without a module backup, and the Phase 4 stock reflash test.)
 
 ## Confirmed
 
@@ -36,11 +36,13 @@ Last updated: 2026-12-26 (The stock host sends track info to the ATS2851; the A0
 
 - **ATS2851 ecosystem surveyed** ([bluetooth.md](bluetooth.md) §"The ATS2851 in the wild", 2026-12-25): USB dongles use the chip as a radio with the AVRCP stack on the PC. As a companion module it runs its own Zephyr-based stack. A related SDK and the image cipher are public. No public ATS2851 firmware that answers GetElementAttributes as a Target was found.
 
+- **AVRCP module patch built and emulated** ([avrcp-module-patch.md](avrcp-module-patch.md), 2026-12-26): [`tools/module_patch.py`](../../tools/module_patch.py) builds `stock`, `dump` and `meta` update files from the A09/A16 image. In the emulator, `meta` answers GetElementAttributes with title, artist, album, genre and duration and announces track changes; `dump` returns the module's flash. The host's tag strings are UTF-8. Not run on hardware.
+
 ## Open
 
 - Exact SoC part and ARM core: the vendor page names an Actions 2157 ([platform.md](platform.md)). ATJ2157 / Cortex-M4F is a strong Hypothesis; an `adfu_info` chip query would confirm it.
 - ~~Gate route for the dry-run (extend vs restrict)~~ **Resolved 2026-12-21: extend.** The plan is committed ([2026-12-21-nand-gate.md](../superpowers/plans/2026-12-21-nand-gate.md)); `fwscf654`'s exemption is scoped to its parameterized issuers' unresolved `+0x20` opcode stores. The fitted driver is still unknown until the dry-run's hardware scan. See [adfu-dump-design.md](adfu-dump-design.md).
-- **ATS2851 module on the M3PL: not flashable.** Firmware version unknown (the module names itself `ZS285AH_TARNS`), own image not available, and no backup or recovery path exists through the player ([avrcp-module-patch.md](avrcp-module-patch.md#backup-and-recovery-2026-12-25), 2026-12-25): no UART read-back command, and the module's ADFU recovery mode needs its own USB port, probably not wired to the player's socket (board inspection would confirm). The boot code's slot fallback only catches a missing image header, not an image that boots and crashes. The module patch ([avrcp-module-patch.md](avrcp-module-patch.md)) is therefore offline study only, unless board access is granted. The module's version is readable without writing (`0x06` sub-type `3`); a host patch could display it.
+- **ATS2851 module on the M3PL: no backup before a first flash.** Firmware version unknown (the module names itself `ZS285AH_TARNS`), own image not available, and no backup or recovery path exists through the player ([avrcp-module-patch.md](avrcp-module-patch.md#backup-and-recovery-2026-12-25), 2026-12-25): no UART read-back command, and the module's ADFU recovery mode needs its own USB port, probably not wired to the player's socket (board inspection would confirm). The boot code's slot fallback only catches a missing image header, not an image that boots and crashes. The `dump` image could make the backup, but installing it is a flash without one, so it needs a human exception to hard rule 2 on a spare unit. The module's version is readable without writing (`0x06` sub-type `3`); a host patch could display it.
 - Fitted NAND flash part: the dry-run hardware scan reported ID `8984643ca5000000`, which matches **exactly one** `flash_id.bin` record (slot 0x8080, manufacturer byte 0x89), narrowing the earlier "one of 53 gated records" to a single candidate; the part number itself is still unknown (no board access, no name string in the record). See [adfu-dump-design.md](adfu-dump-design.md).
 - ~~Device VID:PID in ADFU mode~~ **Resolved 2026-12-20:** `10d6:10d6` (human `adfu_reboot` test; [recovery.md](../recovery.md) §6). The PDF forced-update (hold-Play) variant is untested, but the software switch already reaches ADFU.
 - Device-side acceptance of a built UPGRADE.HEX (Phase 4/5: recovery doc + first patch flash).
@@ -58,4 +60,5 @@ Last updated: 2026-12-26 (The stock host sends track info to the ATS2851; the A0
 6. ~~ADFU dry-run device session~~ **Done 2026-12-23:** complete read-only backup verified (`work/2026-12-23T20-32-36/lfi_full.bin`, 96,213 sectors, sha256 `7bd8be19…908`), the hard-rule-2 prerequisite for items 7-8 satisfied. The session-paths + read-sizing fixes merged in PR #5 (`00bc8ac`); unit tests 32/32.
 7. Phase 4 test: run the recovery paths in [recovery.md](../recovery.md) §5 on a healthy unit and record the outcome in §6.
 8. Phase 5 test: flash the patched `UPGRADE.HEX` (new `alarm1.mp3`), confirm the alarm sound and the revert ([first-patch.md](first-patch.md)).
-9. Module identification: capture `btmon` while the M3PL connects to a Linux machine ([avrcp-metadata-test.md](avrcp-metadata-test.md) Test 2). It only reads from the player.
+9. ~~Module identification: capture `btmon`~~ Done 2026-12-25 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
+10. Decide whether a spare unit may be flashed without a module backup, to try `dump`, then the original rebuilt from that dump, then `meta`, by following [module-flash.md](../module-flash.md).

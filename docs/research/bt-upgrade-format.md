@@ -114,7 +114,8 @@ blocks and is linear over GF(2): `ciphertext = A·plaintext XOR K`.
 
 Checks on the output: `zephyr.bin` and `mbrec.bin` start with the Actions image magic `ACTHHTCA`
 (the shared ciphertext prefix `49 52 77 4b 88 56 d7 ba` is that magic encrypted), `param.bin` starts
-with `ACPT`, and the 46-entry `sdfs.bin` directory and data checksums verify.
+with `ACPT`, and the 46-entry `sdfs.bin` directory and data checksums verify (32-bit word sums at 0x18
+and 0x1c).
 
 | Decrypted partition | SHA-256 |
 |---|---|
@@ -123,11 +124,19 @@ with `ACPT`, and the 46-entry `sdfs.bin` directory and data checksums verify.
 | `sdfs.bin` | `cc119d6a…` |
 | `param.bin` | `2104ab3b…` |
 
+`param.bin` holds two blocks, each ending in a CRC32 of its first 0x17c or 0x7c bytes: the partition
+table (`ACPT`, at 0) and the version (`FVER`, at `0x180`, with the version code at `0x184`). Changing the
+version code means updating this block, `ota.xml` and the header. **Confirmed:** both CRC32s verify.
+
 Re-encrypting the four decrypted partitions with the same matrix and `K` reproduces the original
 bytes exactly. The strings in this build name CRC checks only
 (header, data, per file) and no signature check. **Hypothesis:** a re-encrypted image with corrected
 CRC32s boots. Only a flash test on a recoverable unit would confirm it. The related ATS2853P2 SDK
 (2023) supports RSA-2048 OTA signatures, so a newer module build may check one.
+
+**Confirmed** (A09/A16 `zephyr.bin`): the updater refuses an `ota.xml` of 1,536 bytes or more
+(`0xbf032128`) and a file larger than its partition (`0xbf030b66`). **Hypothesis:** it accepts partition
+files of other sizes within those limits. Flashing an image with a different partition size would confirm it.
 
 ## Module identity
 

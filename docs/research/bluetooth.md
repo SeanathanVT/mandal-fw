@@ -31,9 +31,9 @@ both commands write a log line and discard the data, and the AVRCP Target never 
 test (no metadata on a Sonos) is consistent with the same behaviour.
 
 **Feasibility of enabling AVRCP metadata:** not possible with a host-only patch. The missing
-piece is in the module firmware. A module patch can be developed offline against the A09/A16
-image, but flashing one is blocked: the M3PL's own module image cannot be backed up yet. Scope
-and gates: [avrcp-module-patch.md](avrcp-module-patch.md).
+piece is in the module firmware. A module patch for the A09/A16 image is built and passes its
+emulator tests, but has not run on hardware. The M3PL's own module image cannot be backed up
+without a first flash. Design and gates: [avrcp-module-patch.md](avrcp-module-patch.md).
 
 ---
 
@@ -236,6 +236,15 @@ Readings:
 - **`BTMODULE_DEFAULT_BAUDRATE = 6`** = 115200 UART — the host↔module link speed.
 - **`CFG_POWERON_BT_UPGRADE_SUPPORT = 1`**: the device can upgrade the BT module from a file
   at power-on (mode 0: delete the upgrade file afterwards).
+- **Where the player looks for the file.** **Confirmed** (`bt.ap` file offset `0x6606`, build 20250704):
+  the menu upgrade opens `BTUPG.HEX` in the root of the internal storage first, then on the microSD
+  card, unless a storage is already selected.
+- **The file is removed only after success.** **Confirmed** (`fwupdate.AP` `0x4212`-`0x4290`): only the
+  success branch reaches the file call that takes the upgrade file's name, and power-on production mode
+  skips it. **Hypothesis:** that call (number 8) is delete, as the config comment says; a flash would show it.
+- **Power-on upgrade.** **Confirmed** (`fwupdate.AP` `0x3800`): the upgrade app has a separate mode
+  (`0xe`) that matches it. **Hypothesis:** a `BTUPG.HEX` on the player starts by itself at power-on. The code
+  that starts this mode was not found.
 - `BTSTACK_SUPPORT_A2DP = 1`, auto-reconnect enabled, fixed PIN `"0000"`, partial BT MAC
   (`0x00e04c` high bytes; low bytes set at manufacture).
 
@@ -315,16 +324,17 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
 
 ## Feasibility of enabling AVRCP metadata
 
-**Verdict:** not possible with a host-only patch, and not flashable at present as a module patch.
+**Verdict:** not possible with a host-only patch. A module patch exists and works in an emulator; it
+is untested on hardware.
 
 Koensayr patches the Innioasis Y1's MediaTek stack, which runs on the host
 ([koensayr-notes.md](../koensayr-notes.md)). On the M3PL the host already does its part, and the
 gap is in the module:
 
 1. **Patch the module.** The A09/A16 image decrypts, disassembles as MIPS32/MIPS16e and
-   re-encrypts with public data, so a patch can be built and checked offline. Flashing is
-   blocked by hard rule 2: no method is known to back up the module's flash, and the M3PL's own
-   image is not available to restore from. Scope and gates:
+   re-encrypts with public data, and the patch is built and checked offline. Flashing is
+   blocked by hard rule 2: the module's flash cannot be backed up without a first flash, and the
+   M3PL's own image is not available to restore from. Design and gates:
    [avrcp-module-patch.md](avrcp-module-patch.md).
 2. **Install a newer stock module image that answers `0x20`.** None has been found.
 3. **Make the device a Controller that shows a phone's metadata.** Out of scope: the device is
