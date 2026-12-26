@@ -36,7 +36,7 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 On Fedora:
 
 ```bash
-sudo dnf install gcc-mips64-linux-gnu binutils-mips64-linux-gnu
+sudo dnf install gcc-mips64-linux-gnu binutils-mips64-linux-gnu python3-unicorn
 ```
 
 Put two files in `firmware/`:
@@ -49,6 +49,15 @@ mkdir -p firmware
 curl -fL -o firmware/actions-cipher-matrix.json \
   https://raw.githubusercontent.com/scottmconway/ats2833-and-family-firmware-tools/b070989c1fd1/atstool/data/actions-cipher-matrix.json
 ```
+
+Test the images this compiler builds, in an emulator:
+
+```bash
+python3 -m unittest tests.test_module_avrcp
+```
+
+**Stop** unless it ends with a plain `OK`. `OK (skipped=...)` means that a package or a file in `firmware/`
+is missing and the images were not tested. Repeat this after any compiler update.
 
 Build `dump`:
 
@@ -89,7 +98,8 @@ that the module's own version is higher or its board name differs. Record the me
 Repeat the checks from step 1.2. Track metadata is not expected yet.
 
 **Stop** if Bluetooth does not start, or if audio, volume or pairing got worse. If the laptop can still
-connect, do steps 5 and 6 first, because they only read.
+connect, do steps 5 and 6 first, because they only read. If step 6 passes, step 7 is the way to put the
+original firmware back.
 
 ## 5. Read the module's flash
 
@@ -136,7 +146,9 @@ main image carries no checksum; the two matching reads cover that.
 Copy `flash.bin` and `dump.hex` to a second disk and record their SHA-256. Restoring needs both.
 `flash.bin` contains Bluetooth pairing keys, so do not publish it.
 
-**Stop** on an error. The original may still be in the module, and another flash would erase it.
+**Stop** on an error. The original may still be in the module, and another flash would erase it. Keep
+`flash.bin` even then: `0 slots hold the installed file` can also mean that the module stores its firmware
+in another form than the check expects ([details](research/avrcp-module-patch.md#changes-in-dump)).
 
 ## 7. Restore the original
 

@@ -80,6 +80,9 @@ pairing keys. Do not publish a dump, and do not leave the image installed.
 **Hypothesis:** the M3PL's module writes an update to its unused slot, as this image does, so its original
 firmware is still in the other slot when `dump` runs.
 
+**Hypothesis:** a raw read returns the same encrypted bytes as the update file. `module_check.py` depends on
+it, and a dump with one slot equal to the installed file would confirm it.
+
 ## Offline checks
 
 [`tests/test_module_avrcp.py`](../../tests/test_module_avrcp.py) runs the built images in a MIPS emulator.
