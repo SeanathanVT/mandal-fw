@@ -99,8 +99,11 @@ boot block (`mbrec.bin`) against a virtual flash chip:
 
 - The planned flashes work from either starting slot, and the boot block then starts the new image.
 - Refused, damaged and truncated files erase the unused slot. The running slot stays intact.
-- After a power cut at any of about 90 sampled points per starting slot, the running slot is intact, the boot
-  block starts a complete image, and flashing the same file again works at each of the five points tried.
+- After a power cut at any of over 100 sampled points per starting slot, the running slot is intact and the
+  boot block starts a complete image.
+- While that is the old image, flashing the same file again works. This was tried around every progress record.
+- Once it is the new image, there is one point where the next upgrade destroys it
+  ([below](#backup-and-recovery-2026-12-25)).
 - When the heap runs out, the module panics.
 
 Not covered, and only answerable on hardware: timing and interactions between threads, the boot ROM, the
@@ -125,8 +128,16 @@ Static analysis of the A09/A16 image. Statements about the M3PL's own module are
   block, then the version block. While it writes slot 0, the boot block at flash address 0 is missing for
   over 99% of the steps. **Hypothesis:** the boot ROM then loads the boot block from slot 1. A copy of
   the ROM ([module-recovery.md](module-recovery.md#debug-shell)) would confirm it.
-- **An interrupted update must be finished with the same file.** **Confirmed** (same run): the module stores
-  its progress in the settings area and refuses a file with another version code (-11).
+- **An interrupted update continues with the same file.** **Confirmed** (same run): the module stores its
+  progress in the settings area. It refuses a file with another version code once (-11), and accepts it on
+  the second try.
+- **One interruption point is dangerous.** **Confirmed** (same run, both starting slots): the version block is
+  written, so the new image starts, but the progress record still says that the write is under way. Any
+  upgrade started from this state, with any file, erases parts of the running image. With the new image in
+  slot 0, both version blocks are lost and the boot block enters ADFU. With it in slot 1, the updater asks
+  for an erase of `0xfffff000` bytes from `0x3000`, and the flash driver passes that to the boot ROM without a
+  size check (`0xbf018ed4`). This is 1 of about 14,100 flash and settings writes in an update. The
+  [flashing guide](../module-flash.md#if-a-flash-is-interrupted) avoids it by checking which image runs.
 - **No read-back over the player's UART link.** **Confirmed:** no command handler returns flash contents. `0x2c` returns
   three config values; `0x36`, `0x42`, `0x43` and `0x44` only log.
 - **The updater is part of the image it replaces.** **Confirmed** (`zephyr.bin`): UART `0x20` enter,

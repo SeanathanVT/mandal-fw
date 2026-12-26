@@ -18,8 +18,8 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 - **A refused or failed upgrade erases that slot too.** Starting `dump` a second time therefore erases the
   original, even though the module refuses the file. Do not flash a file again after it succeeded.
 - Every flash needs a higher `--version-code` than the one before.
-- Copy `BTUPG.HEX` to the player only when you are ready to flash. The player's settings enable a
-  Bluetooth upgrade at power-on, so the file alone may start one.
+- Never turn the player on with `BTUPG.HEX` in it. The player's settings enable a Bluetooth upgrade at
+  power-on, so the file alone may start one.
 - Do not power off or unplug anything during a flash. The two slots take turns, so every second flash
   writes slot 0. During that flash, slot 0 has no boot code. Only the chip's boot ROM decides whether the module
   still starts after a power cut then, and nobody has read that ROM
@@ -97,28 +97,47 @@ The `running` line also names the slot in use. The first flash writes the other 
 **This is the first write to the module.** Without a [backup through the board](research/module-recovery.md#order-on-the-spare-unit),
 it needs your explicit exception to the project's backup rule.
 
-1. Charge the player fully. Remove the microSD card.
-2. Connect it over USB, copy `work/module/dump.hex` to the root of its internal storage as
-   `BTUPG.HEX`, and compare checksums:
+You need a microSD card and a card reader. The file stays off the player's own storage, so that you can remove
+it before the player starts.
+
+1. Charge the player fully. Take out its microSD card, and check that no `BTUPG.HEX` is in the root of its
+   internal storage.
+2. Put the card in the laptop, copy `work/module/dump.hex` to its root as `BTUPG.HEX`, compare checksums, and
+   eject it:
 
    ```bash
    sha256sum work/module/dump.hex /run/media/$USER/*/BTUPG.HEX
    ```
 
-3. Eject it, unplug the cable and restart the player. If an upgrade starts by itself, continue at item 5.
+3. Restart the player without the card and without a USB cable. Then insert the card. If an upgrade starts by
+   itself, continue at item 5.
 4. Open Bluetooth, turn it on, choose **BT Upgrade**, and confirm `BTUPG.HEX`.
 5. Wait for 100% and the result message. If the upgrade failed or was refused, do not restart yet.
-6. Connect USB and look for `BTUPG.HEX`. The player should delete it after a successful upgrade
-   and keep it after a failed one. If it is still there, delete it. If it started again, it would erase the
-   slot that holds the previous firmware.
-7. Eject the player, unplug the cable and restart it.
+6. Take the card out and look for `BTUPG.HEX` on the laptop. The player should delete it after a successful
+   upgrade and keep it after a failed one. If it is still there, delete it.
+7. Restart the player without the card.
 
 **Stop** if the upgrade failed or was refused. Do not retry with a higher version code. A refusal can mean
 that the module's own version is higher or its board name differs. Record the message.
 
-**If a flash is interrupted** (power loss, crash or a stuck percentage), restart the player and flash **the same
-file** again. The module remembers the unfinished upgrade and refuses a file with another version code. If Bluetooth
-no longer starts, **stop**.
+### If a flash is interrupted
+
+This covers a power loss, a crash and a stuck percentage. In rare cases the new image already runs, and
+starting any upgrade then destroys it ([details](research/avrcp-module-patch.md#backup-and-recovery-2026-12-25)).
+
+1. Take the card out **before** you turn the player on again.
+2. Find out which image runs:
+
+   | Interrupted file | The new image runs if |
+   |---|---|
+   | `dump.hex` | `module_dump.py` in step 5 reads data |
+   | `original.hex` | Bluetooth works, but `module_dump.py` gets no reply |
+   | `meta.hex` | a receiver shows track metadata |
+   | `original-2.hex` | Bluetooth works, but a receiver shows no track metadata |
+
+3. **New image: stop, and start no further upgrade.** Steps 5 and 6 only read, so they are safe.
+4. **Old image:** repeat step 3 with the same file.
+5. **Not sure, or Bluetooth does not start: stop.**
 
 ## 4. Check Bluetooth
 

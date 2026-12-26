@@ -49,6 +49,10 @@ class Panic(Exception):
     pass
 
 
+class EraseOutOfRange(Exception):
+    pass
+
+
 class Cpu:
     """Vendor code with hooks at chosen addresses. A hook gets the four arguments and returns the result."""
 
@@ -141,6 +145,8 @@ class Module:
 
     def _erase(self, _, offset, size, __):
         assert offset % SECTOR == size % SECTOR == 0
+        if offset + size > len(self.flash):
+            raise EraseOutOfRange("%#x bytes at %#x" % (size, offset))
         for at in range(offset, offset + size, SECTOR):
             self._change("erase", at, SECTOR)
 
@@ -364,22 +370,48 @@ class TestUpdate(unittest.TestCase):
             last = len(m.journal) - 1
             erased, written = (self.first(m.journal, kind, module_check.SLOTS[1 - start]["mbrec.bin"]) for kind in ("erase", "write"))
             self.assertTrue(erased < 0.01 * last and written > 0.99 * last, (erased, written, last))
-            retries = {1, 300, last // 2, last - 20, last - 4}
+            saves = {i for i, step in enumerate(m.journal) if step[0] == "save"}
+            # Cuts during the last three steps start the new image: test_power_loss_after_the_version_block.
+            retries = {i for i in saves | {i - 1 for i in saves} | {last // 2} if 0 <= i < last - 2}
             points = {*range(0, last, 500), *range(last - 60, last + 1)} | retries
             for i, flash, settings in power_cuts(m.journal, before, points):
                 with self.subTest(start=start, step=i, of=last):
                     self.check_power_loss(start, flash, settings, i in retries)
 
+    def test_power_loss_after_the_version_block(self):
+        """The new image already runs. Until the module has recorded that, any upgrade destroys it."""
+        higher = self.build("stock", 0x70702)
+        for start in (0, 1):
+            before = self.flash(*(None,) * start, self.stock)
+            m = self.module(before)
+            self.assertEqual(m.update(self.dump), 0)
+            last = len(m.journal) - 1
+            for i, flash, settings in power_cuts(m.journal, before, {last - 2, last - 1, last}):
+                for image in (self.dump, higher):
+                    with self.subTest(start=start, step=i, of=last, same=image is self.dump):
+                        again = self.module(flash, settings)
+                        self.assertEqual(again.slot, 1 - start)
+                        if i == last - 2 and start == 0:
+                            with self.assertRaisesRegex(EraseOutOfRange, "0xfffff000 bytes at 0x3000"):
+                                again.update(image)
+                            continue
+                        self.assertEqual(again.update(image), -11)
+                        if i == last - 2:
+                            self.assertEqual(self.boot(again.flash), RECOVERY)
+                        else:
+                            self.assertEqual(again.flash, flash)
+
     @staticmethod
     def first(journal, kind, where):
         return next(i for i, step in enumerate(journal) if step[:2] == (kind, where))
 
-    def test_interrupted_update_needs_the_same_version(self):
+    def test_interrupted_update_refuses_another_version_once(self):
         before = self.flash(self.stock)
         m = self.module(before)
         self.assertEqual(m.update(self.dump), 0)
         _, flash, settings = next(power_cuts(m.journal, before, {len(m.journal) // 2}))
-        self.assertEqual(self.module(flash, settings).update(self.build("dump", 0x70702)), -11)
+        m, higher = self.module(flash, settings), self.build("dump", 0x70702)
+        self.assertEqual([m.update(higher), m.update(higher)], [-11, 0])
 
     def test_heap(self):
         """The free page count the patches read, and what happens when the heap runs out."""
