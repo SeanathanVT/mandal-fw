@@ -1,11 +1,16 @@
 # AVRCP metadata field test
 
-> **Result (2026-12-19, human field test):** Test 1 ran against a Sonos — an independently
-> verified AVRCP 1.6 controller — and the M3PL served **no** track metadata despite properly
-> tagged tracks. Test 2 (`btmon`) was not completed (the M3PL would not link to the Linux box).
-> The capability is not live in stock firmware; recorded in [STATUS.md](STATUS.md) and
-> explained in [bluetooth.md](bluetooth.md#avrcp-analysis). Test 2 is still useful: it would show
-> whether the receiver sends `0x20` and which module firmware answers.
+> **Result:** the stock M3PL showed no track metadata on a Sonos, and its module does not offer the
+> `TrackChanged` event. Whether it would answer GetElementAttributes (`0x20`) is still unknown.
+>
+> - **Test 1 (2026-12-19):** the Sonos, an independently verified AVRCP 1.6 controller, displayed
+>   nothing for properly tagged tracks.
+> - **Test 2 (2026-12-25, Fedora 45):** audio streamed. The module (`ZS285AH_TARNS`) reported two
+>   events, `PlaybackStatusChanged` (`0x01`) and `VolumeChanged` (`0x0d`). The host never sent
+>   `0x20`. It also rejected the module's `SetAbsoluteVolume` commands, so this run does not show
+>   volume sync working.
+>
+> Recorded in [STATUS.md](STATUS.md) and [bluetooth.md](bluetooth.md#avrcp-analysis).
 
 Empirical test plan to answer the one question public reverse-engineering could not:
 **does the M3PL's ATS2851 module actually serve AVRCP track metadata to a

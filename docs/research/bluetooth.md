@@ -269,22 +269,12 @@ version numbers as **vendor-spec Confirmed** but **device-unverified** (the devi
 that would prove them, `BTUPG.HEX`, is absent). The A09/A16 image advertises A2DP 1.3, AVRCP 1.6
 and HFP 1.7 in its SDP records.
 
-**Confirmed (Actions internal documents, confidential — not for distribution):** two leaked
-vendor files give the ATS2851's hardware figures and corroborate findings taken from the A09/A16
-image:
-
-- An Actions "Wireless Transmitter" spec sheet (2025-07-25) lists the ATS2851 as 32-bit RISC @
-  234 MHz, **203 KB built-in RAM**, **16 Mbit (2 MiB) built-in SPI Norflash**, **Bluetooth 5.4**,
-  1T2R (dual-headset), **no LE Audio**, QFN32 (4×4 mm). The 2 MiB flash matches the two-slot
-  `param.bin` layout ([avrcp-module-patch.md](avrcp-module-patch.md#backup-and-recovery-2026-12-25));
-  no LE Audio means classic-BT A2DP/AVRCP is the only metadata path. The 5.4 figure is the
-  silicon's capability; the A09/A16 build still advertises LMP 5.3.
-- An Actions company brief (January 2025) does not list the ATS2851, but names the close sibling
-  **ATS2853** as "**234 MHz MIPS M4K**, 203 KB SRAM", corroborating the MIPS core family
-  ([below](#the-chips-core-is-mips)).
-
-These files are confidential vendor material, cited for the facts only; they stay under
-git-ignored `work/` and are not committed.
+**Confirmed (vendor spec):** the Actions
+[Wireless Transmitter table](https://www.actionstech.com/index.php?id=3575&siteId=4) (fetched
+2026-12-26) lists the ATS2851 with a 32-bit RISC core at 234 MHz, 203 KB RAM, 16 Mbit (2 MiB) SPI
+NOR flash, Bluetooth 5.4, 1T2R, USB 2.0 full speed, two UARTs and a QFN32 (4×4 mm) package. The
+flash size matches the two-slot layout in the A09/A16 `param.bin`
+([avrcp-module-patch.md](avrcp-module-patch.md#backup-and-recovery-2026-12-25)).
 
 **Hypothesis:** the ATS2851 in this unit runs a stock Actions reference firmware that
 enables A2DP source + AVRCP TG + absolute volume, matching `config.txt`. What would confirm
@@ -310,8 +300,16 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
   - The AVRCP Target SDP record (`0xbf0b0040`) sets SupportedFeatures to `0x0002` (category 2,
     monitor/amplifier). The category 1 (player/recorder) bit is clear, so a Controller may not
     ask for track data at all.
-- **Module side, M3PL:** **Hypothesis:** its module behaves like the A09/A16 image. The field
-  test agrees with this. A `btmon` capture or the M3PL's own `BTUPG.HEX` would confirm it.
+- **Module side, M3PL:**
+  - **Confirmed** (`btmon` capture, 2026-12-25): the module names itself `ZS285AH_TARNS`. As a
+    Target it reports two supported events, `PlaybackStatusChanged` (`0x01`) and `VolumeChanged`
+    (`0x0d`). `TrackChanged` (`0x02`) is absent.
+  - **Hypothesis:** it does not answer GetElementAttributes (`0x20`), like the A09/A16 image. The
+    Linux host never sent `0x20`, so the capture does not show the reply. Sending `0x20` directly
+    to the module would confirm it.
+  - **Hypothesis (strong):** its firmware is from the same Actions project as the A09/A16 image.
+    That image's `zephyr.bin` contains build paths under `project/zs285ah/`, but not the full name
+    `ZS285AH_TARNS`. Reading the module's version code (`0x06` sub-type `3`) would test it.
 
 ---
 
@@ -335,8 +333,10 @@ gap is in the module:
 **Field test (human, 2026-12-19).** The stock M3PL was paired to a Sonos, an independently
 verified AVRCP 1.6 controller that displays metadata from iPhone, Android and a
 Koensayr-patched Y1. Properly tagged tracks played with audio working, and the Sonos displayed
-**no** track metadata. The `btmon` capture was not completed because the M3PL would not link to
-the Linux box, so whether the Sonos sent `0x20` is unknown
+**no** track metadata ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
+
+**PDU capture (human, 2026-12-25).** With audio streaming to a Fedora 45 host, the module did not
+offer `TrackChanged`, and the host never sent `0x20`
 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 
 ---
@@ -432,11 +432,8 @@ this same chip, and their AVRCP Target is described in [AVRCP analysis](#avrcp-a
 
 **Confirmed:** the A09/A16 `mbrec.bin` and `zephyr.bin` decode as **MIPS32** startup code (CP0
 setup at `0xbf000030`) with a **MIPS16e** body, little-endian, loaded at `0xbf000000`. The vendor
-table lists only "32bits RISC @ 234 MHz" (actionstech.com "Wireless Transmitter" spec table). The
-confidential Actions company brief (January 2025) names the sibling ATS2853 as "234 MHz MIPS M4K"
-at the same 203 KB SRAM; MIPS M4K is a MIPS32 core with MIPS16e, independently placing the family
-on MIPS. GNU binutils for MIPS disassembles it (`objdump -m mips:16 -EL`). An ARM toolchain does
-not apply.
+table lists only "32bits RISC @ 234 MHz" (actionstech.com "Wireless Transmitter" spec table). GNU
+binutils for MIPS disassembles it (`objdump -m mips:16 -EL`). An ARM toolchain does not apply.
 
 ### The one documented interface: a paywalled UART protocol guide
 
@@ -454,13 +451,11 @@ pieces needed to build one (cipher, disassembler, related SDK, reference handler
 
 ## Open questions
 
-- **Module firmware version on the actual unit:** unknown. A passive SDP query, or the module's
-  `0x06` name/version reply, would identify it.
+- **Module firmware version on the actual unit:** unknown. The module's name is `ZS285AH_TARNS`
+  (2026-12-25 capture). Its `0x06` sub-type `3` reply would give the version code.
 - **AVRCP version on the actual unit:** vendor spec says 1.6.2, the A09/A16 image advertises 1.6,
-  and the M3PL is unverified. The same SDP query would show it.
-- **Does the Sonos send `0x20` to the M3PL?** Unknown until a capture is made.
-- **AVRCP role negotiation (TG vs CT)** — Hypothesis (TG, from the transmitter name); a
-  runtime connection log would confirm it.
+  and the M3PL is unverified. The Linux host did not query the module's SDP records in the capture.
+- **Does the module answer `0x20`?** Unknown. No Controller has been seen sending it.
 - **Whether `BTUPG.HEX` is obtainable** — open; web survey 2026-12-19 found no public M3PL
   copy (see Public references above). Would need AGPTEK/community contact (requires the
   human's approval per the hard rules).
