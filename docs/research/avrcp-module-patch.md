@@ -32,7 +32,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 1,240 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 1,288 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist and total time |
@@ -59,8 +59,13 @@ host finishes sending a track. `0x32` (elapsed time) is out of scope.
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
-- **Memory use is one allocation of under 300 bytes** from the module's heap of 7 pages of 2 KiB. If it
-  fails, the module runs without metadata and retries at the next command.
+- **Memory use is one allocation of 292 bytes**, kept until a restart, from the module's heap of 7 pages of
+  2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
+  (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
+  the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.
+  Reading that byte on a running module would confirm it.
+- **Stack use is small.** The longest new path on the UART thread takes 280 of its 2,048 bytes. Requests that
+  the patch passes on take 24 bytes more than in the stock image, on a 1,536-byte stack.
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 258 bytes.
 - **The host sends UTF-8.** `mengine.ap` (`0x115aa0`) converts UTF-16 tags to UTF-8 (`0x115ba8`), passes
@@ -89,8 +94,17 @@ it, and a dump with one slot equal to the installed file would confirm it.
 UART packets go through the firmware's own command dispatcher (`0xbf011468`), and replies and notices
 through its own packet and work-queue code. Only hardware, scheduler and allocator calls are replaced.
 
-Not covered, and only answerable on hardware: timing and interactions between threads, stack use, whether
-the module's boot code accepts a rebuilt image, and how real receivers respond.
+[`tests/test_module_update.py`](../../tests/test_module_update.py) runs the image's own updater, heap and
+boot block (`mbrec.bin`) against a virtual flash chip:
+
+- The planned flashes work from either starting slot, and the boot block then starts the new image.
+- Refused, damaged and truncated files erase the unused slot. The running slot stays intact.
+- After a power cut at any of about 90 sampled points per starting slot, the running slot is intact, the boot
+  block starts a complete image, and flashing the same file again works at each of the five points tried.
+- When the heap runs out, the module panics.
+
+Not covered, and only answerable on hardware: timing and interactions between threads, the boot ROM, the
+M3PL's own module firmware, and how real receivers respond.
 
 ## Backup and recovery (2026-12-25)
 
@@ -106,6 +120,13 @@ Static analysis of the A09/A16 image. Statements about the M3PL's own module are
   slot with the higher version code, slot 0 on a tie. It falls back to the other slot only when the
   chosen system image lacks the `ACTHHTCA` header. An image that starts and then crashes does not
   trigger a fallback.
+- **An update writes the boot block near the end.** **Confirmed** (updater run in the emulator): it erases
+  the whole unused slot before it checks the file, writes and verifies system and data, then writes the boot
+  block, then the version block. While it writes slot 0, the boot block at flash address 0 is missing for
+  over 99% of the steps. **Hypothesis:** the boot ROM then loads the boot block from slot 1. A copy of
+  the ROM ([module-recovery.md](module-recovery.md#debug-shell)) would confirm it.
+- **An interrupted update must be finished with the same file.** **Confirmed** (same run): the module stores
+  its progress in the settings area and refuses a file with another version code (-11).
 - **No read-back over the player's UART link.** **Confirmed:** no command handler returns flash contents. `0x2c` returns
   three config values; `0x36`, `0x42`, `0x43` and `0x44` only log.
 - **The updater is part of the image it replaces.** **Confirmed** (`zephyr.bin`): UART `0x20` enter,
@@ -140,8 +161,11 @@ All five are needed. None is met.
    `module_check.py --restore` can rebuild the original from a dump. Flashing it proves the way back, but only for a module that still
    starts and accepts upgrades. The boot code's slot fallback does not catch an image that boots and then
    crashes.
-4. **Show that a modified image is accepted.** No signature check was found in this build's strings.
-   That does not prove that the M3PL's module has none. The first flash of any image tests it.
+4. **Show that a modified image is accepted.** **Not met.** The updater and the boot block of the A09/A16
+   image accept it in the emulator. That boot block carries an RSA-2048 public key (`mbrec.bin` `0x3c`-`0x23f`:
+   the modulus and both of its Montgomery constants verify). **Hypothesis:** the boot ROM uses the key to check
+   the boot block, which these images do not change. The M3PL's module may have another key;
+   `module_check.py --fits` compares them. The first flash of any image tests the rest.
 5. **Human approval** for the specific image and command (hard rules 1 and 6).
 
 **Risk:** a bad module image could leave Bluetooth permanently unusable. The main firmware is a

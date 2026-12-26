@@ -144,7 +144,8 @@ mkdir -p work/module
 
    `PASS` means at least one slot holds complete firmware. Store a second copy on another disk and record
    its SHA-256. The file contains Bluetooth pairing keys, so do not publish it. Then compare its boot
-   code, version blocks and updater with the addresses above.
+   code, version blocks and updater with the addresses above, and
+   [check that `dump` fits this module](../module-flash.md#2-build-the-images).
 6. **Copy the boot ROM** and check the RAM program and the USB commands against it before step 7:
 
    ```bash

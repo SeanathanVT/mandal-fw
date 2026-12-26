@@ -130,8 +130,10 @@ version code means updating this block, `ota.xml` and the header. **Confirmed:**
 
 Re-encrypting the four decrypted partitions with the same matrix and `K` reproduces the original
 bytes exactly. The strings in this build name CRC checks only
-(header, data, per file) and no signature check. **Hypothesis:** a re-encrypted image with corrected
-CRC32s boots. Only a flash test on a recoverable unit would confirm it. The related ATS2853P2 SDK
+(header, data, per file) and no signature check. The boot block carries an RSA-2048 public key
+([avrcp-module-patch.md](avrcp-module-patch.md#gates-before-any-flash), gate 4). **Hypothesis:** a
+re-encrypted image with corrected CRC32s boots. Only a flash test on a recoverable unit would confirm it.
+The related ATS2853P2 SDK
 (2023) supports RSA-2048 OTA signatures, so a newer module build may check one.
 
 **Confirmed** (A09/A16 `zephyr.bin`): the updater refuses an `ota.xml` of 1,536 bytes or more

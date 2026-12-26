@@ -15,10 +15,17 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 
 - `dump` is the first flash. The module keeps two firmware slots, and each flash erases the one not in
   use. The original firmware should survive the first flash and is gone after the second.
+- **A refused or failed upgrade erases that slot too.** Starting `dump` a second time therefore erases the
+  original, even though the module refuses the file. Do not flash a file again after it succeeded.
 - Every flash needs a higher `--version-code` than the one before.
 - Copy `BTUPG.HEX` to the player only when you are ready to flash. The player's settings enable a
   Bluetooth upgrade at power-on, so the file alone may start one.
-- Do not power off or unplug anything during a flash.
+- Do not power off or unplug anything during a flash. The two slots take turns, so every second flash
+  writes slot 0. During that flash, slot 0 has no boot code. Only the chip's boot ROM decides whether the module
+  still starts after a power cut then, and nobody has read that ROM
+  ([details](research/avrcp-module-patch.md#backup-and-recovery-2026-12-25)).
+- Restart the player right before each flash, and play nothing in between. The module can crash if it runs
+  out of memory during an upgrade.
 - At any **Stop**, change nothing more on the player and keep every file.
 
 ## 1. Check the new unit (changes no firmware)
@@ -56,7 +63,7 @@ curl -fL -o firmware/actions-cipher-matrix.json \
 Test the images this compiler builds, in an emulator:
 
 ```bash
-python3 -m unittest tests.test_module_avrcp
+python3 -m unittest tests.test_module_avrcp tests.test_module_update
 ```
 
 **Stop** unless it ends with a plain `OK`. `OK (skipped=...)` means that a package or a file in `firmware/`
@@ -73,6 +80,18 @@ sha256sum work/module/dump.hex
 Keep this exact file; step 6 needs it. The tool refuses any other vendor image. A different compiler
 version can change the hash of the output.
 
+Compare it with the backup read [through the board](research/module-recovery.md#order-on-the-spare-unit):
+
+```bash
+python3 tools/module_check.py work/module/original.bin --fits work/module/dump.hex
+```
+
+`PASS: the update fits this module` means that the file has a higher version code and the same board name,
+partition table, cipher key and boot signing key as the running firmware. **Stop** on an error, and do not
+flash the file. Without that backup you cannot run this check, and the first flash tests all five at once.
+
+The `running` line also names the slot in use. The first flash writes the other one.
+
 ## 3. Flash `dump`
 
 **This is the first write to the module.** Without a [backup through the board](research/module-recovery.md#order-on-the-spare-unit),
@@ -86,15 +105,20 @@ it needs your explicit exception to the project's backup rule.
    sha256sum work/module/dump.hex /run/media/$USER/*/BTUPG.HEX
    ```
 
-3. Eject it and unplug the cable. If an upgrade starts by itself, continue at item 5.
+3. Eject it, unplug the cable and restart the player. If an upgrade starts by itself, continue at item 5.
 4. Open Bluetooth, turn it on, choose **BT Upgrade**, and confirm `BTUPG.HEX`.
 5. Wait for 100% and the result message. If the upgrade failed or was refused, do not restart yet.
 6. Connect USB and look for `BTUPG.HEX`. The player should delete it after a successful upgrade
-   and keep it after a failed one. If it is still there, delete it so that it cannot start again.
+   and keep it after a failed one. If it is still there, delete it. If it started again, it would erase the
+   slot that holds the previous firmware.
 7. Eject the player, unplug the cable and restart it.
 
 **Stop** if the upgrade failed or was refused. Do not retry with a higher version code. A refusal can mean
 that the module's own version is higher or its board name differs. Record the message.
+
+**If a flash is interrupted** (power loss, crash or a stuck percentage), restart the player and flash **the same
+file** again. The module remembers the unfinished upgrade and refuses a file with another version code. If Bluetooth
+no longer starts, **stop**.
 
 ## 4. Check Bluetooth
 
