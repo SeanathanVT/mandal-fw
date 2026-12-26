@@ -94,6 +94,9 @@ the module's boot code accepts a rebuilt image, and how real receivers respond.
 
 ## Backup and recovery (2026-12-25)
 
+This section covers what is possible through the player. Routes through the board, with the case open:
+[module-recovery.md](module-recovery.md).
+
 Static analysis of the A09/A16 image. Every statement about the M3PL's own module is a
 **Hypothesis** until its version is known.
 
@@ -103,16 +106,14 @@ Static analysis of the A09/A16 image. Every statement about the M3PL's own modul
   slot with the higher version code, slot 0 on a tie. It falls back to the other slot only when the
   chosen system image lacks the `ACTHHTCA` header. An image that starts and then crashes does not
   trigger a fallback.
-- **No read-back.** **Confirmed:** no UART command handler returns flash contents. `0x2c` returns
+- **No read-back over the player's UART link.** **Confirmed:** no command handler returns flash contents. `0x2c` returns
   three config values; `0x36`, `0x42`, `0x43` and `0x44` only log.
 - **The updater is part of the image it replaces.** **Confirmed** (`zephyr.bin`): UART `0x20` enter,
   `0x22` data, `0x21` exit, `0x23` reboot. `0x20` prepares and erases the unused slot and requires a
   matching board name and a higher version code. A patch that breaks the UART service also removes
   the way to replace it.
-- **Recovery mode (ADFU) needs the module's own USB port.** **Confirmed** (triggers found): GPIO 5
-  low at power-on (`mbrec.bin` `0xbfc387a2`), both parameter blocks invalid (`0xbfc3882e`), or reboot
-  type `0x1000`, which only `switch_to_adfu_work_handler` (`0xbf05ff44`, in the USB mass-storage
-  code) sets. No UART command sets it. **Hypothesis:** the module's USB lines are not wired to the
+- **Recovery mode (ADFU) needs the module's own USB port.** **Confirmed:** no command on the player's
+  UART link starts it. The ways in are listed in [module-recovery.md](module-recovery.md#recovery-mode-adfu). **Hypothesis:** the module's USB lines are not wired to the
   player's USB socket, so ADFU is unreachable without opening the case; board inspection would
   confirm it.
 - **The module reports its version on request.** **Confirmed:** command `0x06` sub-type `3` returns
@@ -128,15 +129,15 @@ All five are needed. None is met.
    module names itself `ZS285AH_TARNS` (2026-12-25 capture), and the A09/A16 image was built from an
    Actions project named `zs285ah`. The version code is unread. A host patch that displays the
    `0x06` sub-type `3` reply would give it, and only reads from the module.
-2. **Back up the module, or hold its exact stock image.** **Not met without a first flash.** No UART
-   read-back exists, and ADFU needs the module's USB port, probably not reachable without opening the
-   case. The `dump` image can read the flash, but installing it is itself a flash without a backup. That
-   is an exception to hard rule 2, for the human to grant and only for a spare unit.
-3. **Prove a recovery path for the module.** **Not met without a first flash.** `module_check.py --restore`
+2. **Back up the module, or hold its exact stock image.** **Not met.** To be tried through the board, on
+   a spare unit with the case open ([module-recovery.md](module-recovery.md)). The `dump` image can also
+   read the flash, but installing it is itself a flash without a backup. That is an exception to hard
+   rule 2, for the human to grant and only for a spare unit.
+3. **Prove a recovery path for the module.** **Not met.** Writing the original back through ADFU would
+   prove one that does not depend on the installed image. `module_check.py --restore`
    can rebuild the original from a dump. Flashing it proves the way back, but only for a module that still
-   starts and accepts upgrades. For one that does not, there is no known way: the boot code's ADFU mode
-   was not reachable through the player, and its slot fallback does not catch an image that boots and
-   then crashes.
+   starts and accepts upgrades. The boot code's slot fallback does not catch an image that boots and then
+   crashes.
 4. **Show that a modified image is accepted.** No signature check was found in this build's strings.
    That does not prove that the M3PL's module has none. The first flash of any image tests it.
 5. **Human approval** for the specific image and command (hard rules 1 and 6).
@@ -146,7 +147,9 @@ separate image with a verified backup, but that backup does not cover the module
 
 ## Proposed order, on a spare unit only
 
-Step-by-step instructions: [module-flash.md](../module-flash.md).
+First try to read the original firmware through the board, as in
+[module-recovery.md](module-recovery.md#order-on-the-spare-unit). Step-by-step instructions for the
+flashes: [module-flash.md](../module-flash.md).
 
 **`dump` must be the first flash.** Each update erases the slot that is not running, so the original
 firmware survives one update and is erased by the second.
