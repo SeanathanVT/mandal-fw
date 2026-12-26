@@ -93,7 +93,9 @@ MIPS emulator:
 
 - `module_shell.py` talks to the A09/A16 image's own shell code. It reads the flash and memory correctly,
   repeats a read when lines are lost or mixed with log text, and stops when nothing answers.
-- `module_adfu.py` uploads and runs the compiled RAM program, and refuses to run a damaged upload.
+- `module_adfu.py` uploads and runs the compiled RAM program, and refuses to run a damaged upload. The
+  program hands the ROM the same flash settings as the firmware, apart from one-wire mode and a flag that
+  related chips use only for writes.
 
 Python stands in for the boot ROM, so its USB commands and its flash functions are untested. So are the
 pads and the 3,000,000 baud link.

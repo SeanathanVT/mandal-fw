@@ -10,10 +10,13 @@ import io
 import os
 import random
 import re
+import select
 import struct
 import sys
 import tempfile
+import termios
 import threading
+import tty
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -76,6 +79,7 @@ class Chip:
         for index, function in ((18, self.uart_puts), (19, self.vsnprintf), (21, lambda *_: OPERATIONS), (22, lambda *_: BUS)):
             self.write(FUNCTIONS + 0x100 + 4 * index, p32(self.stub(function)))
         self.write(OPERATIONS + 4 * 5, p32(self.stub(self.flash_read)))
+        self.write(BUS, struct.pack("<8I", *range(BUS + 0x100, BUS + 0x108)))
 
     def write(self, address, data):
         self.uc.mem_write(physical(address), bytes(data))
@@ -105,7 +109,7 @@ class Chip:
         self.uc.emu_start(address, STOP, count=5_000_000)
 
     def flash_read(self, device, address, buffer, length):
-        assert self.read(device, 4) == p32(0xC0110000)
+        self.device = list(struct.unpack("<15I", self.read(device, 60)))
         self.reads.append((address, length))
         self.write(buffer, FLASH[address:address + length])
 
@@ -205,6 +209,7 @@ class TestSerialPort(unittest.TestCase):
 
     def setUp(self):
         self.module, tool = os.openpty()
+        tty.setraw(tool)  # or the terminal itself echoes
         self.path = os.ttyname(tool)
         self.typed = []
         self.addCleanup(os.close, self.module)
@@ -251,6 +256,31 @@ class TestSerialPort(unittest.TestCase):
                 self.run_tool(out, flip_after=3)
             self.assertFalse(out.exists())
 
+    def test_port_is_raw_at_3_000_000_baud(self):
+        port = module_shell.Port(self.path, os.O_RDWR)
+        self.addCleanup(os.close, port.fd)
+        iflag, oflag, cflag, lflag, ispeed, ospeed, cc = termios.tcgetattr(port.fd)
+        self.assertEqual((iflag, oflag, lflag, ispeed, ospeed), (0, 0, 0, termios.B3000000, termios.B3000000))
+        self.assertEqual(cflag & (termios.CSIZE | termios.PARENB | termios.CSTOPB | termios.CREAD), termios.CS8 | termios.CREAD)
+        self.assertEqual((cc[termios.VMIN], cc[termios.VTIME]), (1, 0))
+
+    def test_listen_prints_and_sends_nothing(self):
+        shown = mock.Mock(buffer=mock.Mock())
+        shown.buffer.write.side_effect = KeyboardInterrupt
+        os.write(self.module, b"boot text")
+        with mock.patch.object(sys, "argv", ["module_shell.py", "listen", self.path]), mock.patch.object(sys, "stdout", shown), \
+                mock.patch.object(module_shell.termios, "TCSAFLUSH", termios.TCSANOW), \
+                mock.patch.object(module_shell.os, "open", wraps=os.open) as opened:
+            module_shell.main()
+        shown.buffer.write.assert_called_once_with(b"boot text")
+        self.assertEqual(opened.call_args.args[1] & os.O_ACCMODE, os.O_RDONLY)
+        self.assertEqual(select.select([self.module], [], [], 0.05)[0], [])
+
+    def test_unusable_size_is_refused(self):
+        for region, size in (("flash", "0"), ("flash", "0x401"), ("flash", "0x200400"), ("rom", "0x10400")):
+            with self.subTest(region + size), self.assertRaisesRegex(SystemExit, "--size must be a multiple of 1024"), \
+                    mock.patch.object(sys, "argv", ["module_shell.py", "read", "/none", "/none", "--region", region, "--size", size]):
+                module_shell.main()
 
     def test_missing_port_is_a_plain_error(self):
         with mock.patch.object(sys, "argv", ["module_shell.py", "listen", self.path + "-missing"]), \
@@ -258,60 +288,76 @@ class TestSerialPort(unittest.TestCase):
             module_shell.main()
 
 
-class TestUsbDevice(unittest.TestCase):
-    def test_disk_driver_is_detached(self):
-        ends = [mock.Mock(bEndpointAddress=address, wMaxPacketSize=512) for address in (0x01, 0x82)]
+@contextlib.contextmanager
+def usb_devices(*links, driver=False, endpoints=(0x01, 0x82)):
+    """Replace pyusb. Each link is one device in recovery mode."""
+    def device(link):
+        ends = [mock.Mock(bEndpointAddress=address, wMaxPacketSize=512) for address in endpoints]
+        for end in ends:
+            end.write = lambda data, timeout: link.send(data)
+            end.read = lambda size, timeout: link.receive(size) if size % 512 == 0 else None
         interface = mock.MagicMock(bInterfaceNumber=0)
         interface.__iter__.side_effect = lambda: iter(ends)
-        device = mock.Mock()
-        device.get_active_configuration.return_value = {(0, 0): interface}
-        usb = mock.MagicMock()
-        usb.core.find.return_value = [device]
-        usb.util.ENDPOINT_OUT, usb.util.ENDPOINT_IN = 0, 0x80
-        usb.util.endpoint_direction = lambda address: address & 0x80
-        usb.util.endpoint_type.return_value = usb.util.ENDPOINT_TYPE_BULK
-        with mock.patch.dict(sys.modules, {"usb": usb, "usb.core": usb.core, "usb.util": usb.util}):
-            for active in (True, False):
-                device.is_kernel_driver_active.return_value = active
+        return mock.Mock(**{"get_active_configuration.return_value": {(0, 0): interface}, "is_kernel_driver_active.return_value": driver})
+
+    usb, devices = mock.MagicMock(), [device(link) for link in links]
+    usb.core.find = lambda find_all, idVendor, idProduct: iter(devices if (idVendor, idProduct) == (0x10D6, 0x10D6) else [])
+    usb.util.ENDPOINT_OUT, usb.util.ENDPOINT_IN = 0, 0x80
+    usb.util.endpoint_direction = lambda address: address & 0x80
+    usb.util.endpoint_type.return_value = usb.util.ENDPOINT_TYPE_BULK
+    with mock.patch.dict(sys.modules, {"usb": usb, "usb.core": usb.core, "usb.util": usb.util}):
+        yield devices
+
+
+class TestUsbDevice(unittest.TestCase):
+    def test_disk_driver_is_detached(self):
+        for driver in (True, False):
+            with self.subTest(driver), usb_devices(None, driver=driver) as devices:
                 module_adfu.open_rom()
-        device.detach_kernel_driver.assert_called_once_with(0)
+                self.assertEqual(devices[0].detach_kernel_driver.mock_calls, [mock.call(0)] * driver)
+
+    def test_anything_but_one_usable_device_is_refused(self):
+        for links, endpoints, reason in (((), (1, 0x82), "0 devices"), ((None, None), (1, 0x82), "2 devices"), ((None,), (1,), "bulk endpoints")):
+            with self.subTest(reason), usb_devices(*links, endpoints=endpoints), self.assertRaisesRegex(SystemExit, reason):
+                module_adfu.open_rom()
 
 
 class RomLink:
     """The boot ROM's USB commands. `run` executes the uploaded program."""
 
     def __init__(self):
-        self.chip, self.reply, self.block, self.runs = Chip(), bytearray(), None, 0
-        self.corrupt = False
+        self.chip, self.reply, self.block, self.runs = Chip(), [], None, 0
+        self.corrupt, self.flip = False, ()
 
     def send(self, data):
         if self.block is None:
-            magic, _, length, _, _, size, block = struct.unpack("<4sIIBBB16s", data)
-            assert (magic, size) == (b"USBC", 16)
+            magic, tag, length, flags, unit, size, block = struct.unpack("<4sIIBBB16s", data)
+            assert (magic, tag, unit, size) == (b"USBC", 0, 0, 16)
+            assert flags == (0x80 if block[0] == 0xCC or block[:2] == b"\xcd\x93" else 0)  # 0x80: the module sends data
             self.block = block
             if block[:2] == b"\xcd\x13":
                 self.expected = length
                 return
         code, count, address = self.block[:2], *struct.unpack_from("<II", self.block, 5)
         if code[0] == 0xCC:
-            self.reply += b"\0CADFUD\x16QA\0"
+            self.reply.append(b"\0CADFUD\x16QA\0")
         elif code == b"\xcd\x13":
             assert len(data) == self.expected == count
             self.chip.write(address, b"\0" + data[1:] if self.corrupt else data)
         elif code == b"\xcd\x93":
-            self.reply += self.chip.read(address, count)
+            data = self.chip.read(address, count)
+            self.reply.append(data[:-1] + bytes([data[-1] ^ 1]) if self.runs in self.flip else data)
         elif code == b"\xcd\x20":
             self.runs += 1
             self.chip.call(address)
         else:
             raise AssertionError("unexpected command " + code.hex())
-        self.reply += b"USBS" + bytes(9)
+        self.reply.append(b"USBS" + bytes(9))
         self.block = None
 
     def receive(self, length):
-        data = bytes(self.reply[:length])
-        del self.reply[:length]
-        return data
+        assert length >= len(self.reply[0])
+        return self.reply.pop(0)
 
 
 @unittest.skipUnless(READY, "needs unicorn, the MIPS toolchain and firmware/")
@@ -328,6 +374,23 @@ class TestRecoveryMode(unittest.TestCase):
         self.assertEqual(module_adfu.read_chunk(self.rom, entry, last), FLASH[last:])
         self.assertEqual(self.link.chip.reads, [(at, 4096) for at in (0, 0x1000, 0x2000, last)])
 
+    def test_ram_program_uses_the_firmwares_flash_settings(self):
+        raw, matrix = stock_and_matrix()
+        files = mp.parse_aota(raw)
+        firmware = Chip(mp.cipher_for(files, matrix).decrypt(files["zephyr.bin"][2]))
+        want = list(struct.unpack("<15I", firmware.read(0xBFC243E0, 60)))
+        self.assertEqual(want[2] >> 16 & 0xFF, 4)  # four data lines, which the firmware sets up after its first reads
+        want[2] += (1 - 4) << 16
+        want[5], want[8], want[14] = BUS, BUS + 0x104, OPERATIONS
+        want[13] = 0  # flag for the wait after a write
+
+        module_adfu.read_chunk(self.rom, module_adfu.load_program(self.rom), 0)
+        got = self.link.chip.device
+        for hook in got[10:12]:
+            self.assertIn(hook, range(module_adfu.PROGRAM, module_adfu.REQUEST))
+        got[10:12] = want[10:12]
+        self.assertEqual(got, want)
+
     def test_program_refuses_addresses_outside_the_flash(self):
         entry = module_adfu.load_program(self.rom)
         for address, length in ((module_adfu.FLASH_SIZE - 4095, 4096), (0xFFFFF000, 4096), (0, 4097)):
@@ -336,11 +399,44 @@ class TestRecoveryMode(unittest.TestCase):
             self.assertEqual(self.rom.read_ram(module_adfu.REQUEST + 8, 4), bytes(4))
         self.assertEqual(self.link.chip.reads, [])
 
+    def run_tool(self, *args):
+        with usb_devices(self.link), mock.patch.object(sys, "argv", ["module_adfu.py", *map(str, args)]), \
+                mock.patch.object(module_adfu.read_flash, "__defaults__", (0x3000, lambda done: None)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            module_adfu.main()
+
+    def test_command_line(self):
+        self.run_tool("identify")
+        self.assertEqual(self.link.runs, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "flash.bin"
+            self.link.flip = (5,)  # second pass, second piece
+            with self.assertRaisesRegex(SystemExit, "passes differ"):
+                self.run_tool("read", out)
+            self.assertFalse(out.exists())
+            self.run_tool("read", out)
+            self.assertEqual(out.read_bytes(), FLASH[:0x3000])
+            with self.assertRaisesRegex(SystemExit, "exists"):
+                self.run_tool("read", out)
+        with mock.patch.object(self.link, "send", side_effect=OSError("pipe")), self.assertRaisesRegex(SystemExit, "error: pipe"):
+            self.run_tool("identify")
+
+    def test_other_devices_are_refused(self):
+        with mock.patch.object(self.rom, "receive", side_effect=[b"SOMETHINGXX", b"USBS" + bytes(9)]), \
+                self.assertRaisesRegex(SystemExit, "unexpected identity"):
+            self.rom.identify()
+
     def test_damaged_upload_is_not_run(self):
         self.link.corrupt = True
         with self.assertRaisesRegex(SystemExit, "did not arrive intact"):
             module_adfu.load_program(self.rom)
         self.assertEqual(self.link.runs, 0)
+
+    def test_oversized_program_is_not_uploaded(self):
+        size = len(mp.compile_patch(module_adfu.SOURCE, module_adfu.PROGRAM, "read_flash", ())[0])
+        with mock.patch.object(module_adfu, "REQUEST", module_adfu.PROGRAM + size - 1), self.assertRaisesRegex(SystemExit, "too large"):
+            module_adfu.load_program(self.rom)
+        self.assertEqual(self.link.chip.read(module_adfu.PROGRAM, 4), bytes(4))
 
     def test_program_that_does_not_finish_stops_the_read(self):
         with mock.patch.object(self.link.chip, "call"), self.assertRaisesRegex(SystemExit, "did not finish at address 0x0"):

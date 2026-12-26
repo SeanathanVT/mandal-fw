@@ -4,9 +4,12 @@ Needs the user-supplied firmware/ inputs named in tools/module_patch.py, the
 mips64-linux-gnu toolchain and `pip install unicorn`; skipped without them.
 """
 
+import contextlib
+import io
 import itertools
 import json
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -15,6 +18,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import module_check
@@ -67,6 +71,8 @@ class Module:
         self.vendor = struct.unpack_from("<I", zephyr, mp.VENDOR_PTR - mp.BASE)[0]
         self.reply_buffer, self.flash = reply_buffer, flash
         self.heap, self.live, self.acks, self.sent = 0xBFC60000, 0, 0, []
+        self.memory = self.buffers = True
+        self.guards = []
         self.app, self.messages = 0xBF099ED8, []  # "main"
         self.uc.hook_add(UC_HOOK_CODE, self._code)
 
@@ -91,9 +97,12 @@ class Module:
         address = (address | 0xA0000000) & 0xFFFFFFFF
         a0, a1, a2, a3 = self._args()
         if address == 0xBF015384:  # z_malloc
-            self.live += 1
-            self._return(self.heap)
-            self.heap += (a0 + 7) & ~7
+            self.live += self.memory
+            self._return(self.heap if self.memory else 0)
+            if self.memory:
+                self.write(self.heap, b"\xee" * (a0 + 16))
+                self.guards.append(self.heap + a0)
+            self.heap += (a0 + 16 + 7) & ~7
         elif address == 0xBF015394:  # z_free
             self.live -= 1
             self._return()
@@ -101,7 +110,7 @@ class Module:
             buf, data = 0xBFC70000, 0xBFC70040
             self.write(buf, b"\xee" * 0x800)
             self.write(buf + 8, p32(data + 16) + struct.pack("<HH", 0, self.reply_buffer) + p32(data))
-            self._return(buf)
+            self._return(buf if self.buffers else 0)
         elif address == 0xBF04BEFC:  # send PDU
             data, length = struct.unpack("<IH", self.read(a1 + 8, 6))
             self.sent.append(self.read(data, length))
@@ -149,6 +158,7 @@ class Module:
     def call(self, function, *args):
         for register, value in zip((UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2), args):
             self.uc.reg_write(register, value)
+        self.write(0xBFC7C000, b"\xee" * 0x1000)
         self.uc.reg_write(UC_MIPS_REG_SP, 0xBFC7D000)
         self.uc.reg_write(UC_MIPS_REG_RA, STOP | 1)
         self.uc.emu_start(function | 1, STOP, count=200000)
@@ -213,21 +223,21 @@ class Module:
     def app_name(self):
         return self.read(self.app, 16).split(b"\0")[0].decode()
 
-    def frame(self, avrcp, label=5):
+    def frame(self, avrcp, label=5, session=SESSION, is_response=0):
         """Deliver one AV/C frame to the vendor handler; returns raw replies."""
-        self.write(SESSION, bytes(256))
-        self.write(SESSION, p32(0xBFC42000))
-        self.write(SESSION + 146, [label])
-        self.write(SESSION + 128, struct.pack("<H", 1 << 1 | 1 << 13))
+        self.write(session, bytes(256))
+        self.write(session, p32(session + 0x2000))
+        self.write(session + 146, [label])
+        self.write(session + 128, struct.pack("<H", 1 << 1 | 1 << 13))
         self.write(0xBFC41100, avrcp)
         self.write(0xBFC41000, bytes(8) + p32(0xBFC41100) + struct.pack("<HH", len(avrcp), 1024))
         self.sent = []
-        self.call(self.vendor, SESSION, 0xBFC41000, 0)
+        self.call(self.vendor, session, 0xBFC41000, is_response)
         return self.sent
 
-    def avrcp(self, pdu, params, ctype=1, label=5):
+    def avrcp(self, pdu, params, ctype=1, label=5, session=SESSION):
         head = bytes([ctype, 0x48, 0, 0, 0x19, 0x58, pdu, 0]) + struct.pack(">H", len(params))
-        return [parse(r) for r in self.frame(head + params, label)]
+        return [parse(r) for r in self.frame(head + params, label, session)]
 
     def attributes(self, *ids):
         replies = self.avrcp(0x20, bytes(8) + bytes([len(ids)]) + b"".join(struct.pack(">I", i) for i in ids))
@@ -248,7 +258,7 @@ class Module:
 
 def parse(reply):
     """(transaction label, response type, PDU, parameters)"""
-    assert reply[1:3] == b"\x11\x0e" and reply[4] == 0x48 and reply[6:9] == b"\0\x19\x58", reply[:13].hex()
+    assert reply[0] & 15 == 2 and reply[1:3] == b"\x11\x0e" and reply[4] == 0x48 and reply[6:9] == b"\0\x19\x58", reply[:13].hex()
     size = struct.unpack(">H", reply[11:13])[0]
     assert len(reply) == 13 + size
     return reply[0] >> 4, reply[3] & 15, reply[9], reply[13:]
@@ -276,9 +286,9 @@ class TestUpdateFiles(unittest.TestCase):
         self.assertEqual([n for n in before if before[n][2] != after[n][2]], ["ota.xml", "param.bin"])
         self.assertIn(b"<version_code>0x70701<", after["ota.xml"][2])
 
-    def run_tool(self, out, code):
+    def run_tool(self, out, code, *args):
         tool = Path(mp.__file__)
-        return subprocess.run([sys.executable, tool, "stock", out, "--version-code", code], capture_output=True, text=True, check=False)
+        return subprocess.run([sys.executable, tool, "stock", out, "--version-code", code, *args], capture_output=True, text=True, check=False)
 
     def test_existing_output_is_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -297,11 +307,103 @@ class TestUpdateFiles(unittest.TestCase):
                     self.assertIn("--version-code must be above", self.run_tool(out, code).stderr)
                     self.assertFalse(out.exists())
 
-    def test_corrupt_file_is_refused(self):
-        raw = bytearray(stock_and_matrix()[0])
-        raw[0x5000] ^= 1
-        with self.assertRaises(SystemExit):
-            mp.parse_aota(bytes(raw))
+    def test_highest_version_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.hex"
+            self.assertEqual(self.run_tool(out, "0xfffff").returncode, 0)
+            self.assertEqual(struct.unpack_from("<I", out.read_bytes(), 0x7C), (0xFFFFF,))
+
+    def test_unknown_image_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            other, out = Path(tmp) / "other.hex", Path(tmp) / "out.hex"
+            other.write_bytes(mp.build(*stock_and_matrix(), "stock", 0x70701)[0])
+            self.assertIn("unknown module image", self.run_tool(out, "0x70702", "--stock-file", other).stderr)
+            self.assertFalse(out.exists())
+
+    def test_ota_xml_describes_every_partition(self):
+        for image in ("stock", "dump", "meta"):
+            files = mp.parse_aota(mp.build(*stock_and_matrix(), image, 0x70701)[0])
+            entries = re.findall(rb"<file_name>(.+?)</file_name>\s*<file_size>(.+?)</file_size>\s*<checksum>(.+?)</checksum>", files["ota.xml"][2])
+            self.assertEqual({n.decode(): (int(size, 16), int(crc, 16)) for n, size, crc in entries},
+                             {n: (len(f[2]), zlib.crc32(f[2])) for n, f in files.items() if n != "ota.xml"})
+
+    def test_damaged_files_are_refused(self):
+        raw = stock_and_matrix()[0]
+        entry = bytearray(raw)
+        entry[mp.parse_aota(raw)["param.bin"][0] + 28] ^= 1
+        struct.pack_into("<I", entry, 4, zlib.crc32(entry[8:mp.DATA_START]))
+        damaged = [("not an AOTA file", b"x" + raw[1:]), ("wrong file length", raw + b"\0"), ("param.bin CRC mismatch", bytes(entry))]
+        for reason, at in (("header CRC mismatch", 0x3FF), ("data CRC mismatch", 0x5000)):
+            damaged.append((reason, raw[:at] + bytes([raw[at] ^ 1]) + raw[at + 1:]))
+        for reason, data in damaged:
+            with self.subTest(reason), self.assertRaisesRegex(SystemExit, reason):
+                mp.parse_aota(data)
+
+    def test_unusable_contents_are_refused(self):
+        raw, matrix = stock_and_matrix()
+        files = mp.parse_aota(raw)
+        cipher = mp.cipher_for(files, matrix)
+        param = cipher.decrypt(files["param.bin"][2])
+        with self.assertRaisesRegex(SystemExit, "whole number of cipher blocks"):
+            cipher.encrypt(bytes(33))
+        for at in (0x180, 0x1F0):
+            with self.assertRaisesRegex(SystemExit, "unexpected version block"):
+                mp.set_version(param[:at] + bytes([param[at] ^ 1]) + param[at + 1:], 0x70701)
+        for name in (b"", b"a" * 32, b"a<b"):
+            with self.assertRaisesRegex(SystemExit, "unusable version name"):
+                mp.build_aota(raw, {}, 0x70701, name)
+        self.assertEqual(mp.build_aota(raw, {}, 0x70701, b"a" * 31)[0x40:0x60], b"a" * 31 + b"\0")
+        with self.assertRaisesRegex(SystemExit, "cannot edit ota.xml"):
+            mp.build_aota(raw, {"absent.bin": b""}, 0x70701)
+        with mock.patch.object(mp, "XML_LIMIT", len(files["ota.xml"][2])), self.assertRaisesRegex(SystemExit, "too long"):
+            mp.build_aota(raw, {}, 0x70701)
+
+    def test_unsafe_builds_are_refused(self):
+        raw, matrix = stock_and_matrix()
+        files = mp.parse_aota(raw)
+        stock = mp.cipher_for(files, matrix).decrypt(files["zephyr.bin"][2])
+        for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.VENDOR_PTR, mp.SDP_FEATURES, mp.BSS_END_LITERAL):
+            other = bytearray(stock)
+            other[address - mp.BASE] ^= 1
+            with self.assertRaisesRegex(SystemExit, "unexpected bytes at %#x" % address):
+                mp.patch_zephyr(bytes(other), "meta")
+        size = len(mp.compile_patch("meta.c")[0])
+        with mock.patch.object(mp, "CODE_END", mp.CODE + size):
+            mp.patch_zephyr(stock, "meta")
+        with mock.patch.object(mp, "CODE_END", mp.CODE + size - 1), self.assertRaisesRegex(SystemExit, "too large"):
+            mp.patch_zephyr(stock, "meta")
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "static.c"
+            source.write_text("static int calls; int vendor(void) { return ++calls; }\n")
+            with self.assertRaisesRegex(SystemExit, "static variables"):
+                mp.compile_patch(source)
+        changed = stock[:-1] + bytes([stock[-1] ^ 1])
+        with mock.patch.object(mp, "patch_zephyr", return_value=(changed, [(0, len(stock) - 1)], {})), \
+                self.assertRaisesRegex(SystemExit, "outside the patch sites"):
+            mp.build(raw, matrix, "meta", 0x70701)
+        with mock.patch.object(mp, "build_aota", return_value=raw), self.assertRaisesRegex(SystemExit, "re-read image differs"):
+            mp.build(raw, matrix, "stock", 0x70701)
+
+    def test_changed_bytes(self):
+        """Every site outside the new code, with its bytes before and after."""
+        stock = mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
+        app = {0xBF0096E8: ("3e18cb5c", "00650065"), 0xBF09AC70: ("00000004", "00000000")}
+        meta = {0xBF0B00A4: ("0200", "0300"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf")}
+        for image, sites in (("dump", app), ("meta", app | meta)):
+            zephyr = mp.build(*stock_and_matrix(), image, 0x70701)[1]
+            self.assertEqual(len(zephyr), len(stock))
+            self.assertEqual(zephyr[0xDFE4:0xDFE8].hex(), "20e80065")
+            if image == "meta":  # after the 6-byte call, up to the next case
+                self.assertEqual(zephyr[0x12B3A:0x12B4A], b"\0\x65" * 8)
+            rest = bytearray(zephyr)
+            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A)] * (image == "meta")
+            for start, end in code:
+                rest[start:end] = stock[start:end]
+            for address, (before, after) in sites.items():
+                at, size = address - mp.BASE, len(after) // 2
+                self.assertEqual((stock[at:at + size].hex(), zephyr[at:at + size].hex()), (before, after), hex(address))
+                rest[at:at + size] = stock[at:at + size]
+            self.assertEqual(bytes(rest), stock)
 
 
 @unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")
@@ -338,8 +440,12 @@ class TestMetadata(unittest.TestCase):
     def setUp(self):
         self.m = Module(self.zephyr)
 
-    def register(self, label=5):
-        return self.m.avrcp(0x31, b"\x02" + bytes(4), ctype=3, label=label)
+    def tearDown(self):
+        for guard in self.m.guards:
+            self.assertEqual(self.m.read(guard, 16), b"\xee" * 16, "wrote past an allocation")
+
+    def register(self, label=5, session=SESSION):
+        return self.m.avrcp(0x31, b"\x02" + bytes(4), ctype=3, label=label, session=session)
 
     def test_query_before_any_track(self):
         self.assertEqual(self.m.attributes(1, 2), {1: b"", 2: b""})
@@ -354,6 +460,28 @@ class TestMetadata(unittest.TestCase):
         self.m.track(b"One", b"Album", b"Genre", b"Artist", 10)
         self.m.track(b"Two")
         self.assertEqual(self.m.attributes(), {1: b"Two"})
+        self.m.track(b"One", b"Album", b"Genre", b"Artist", 10)
+        self.m.host(b"\0")
+        self.assertEqual(self.m.attributes(), {})
+
+    def test_oversized_fields_are_cut(self):
+        limits = {2: (1, 72), 3: (3, 52), 4: (6, 20), 5: (2, 52)}
+        self.m.host(b"\0")
+        for order in (sorted(limits), sorted(limits, reverse=True)):
+            for sub in order:
+                self.m.host(bytes([sub]) + bytes([64 + sub]) * 200)
+            self.assertEqual(self.m.attributes(), {i: bytes([64 + sub]) * size for sub, (i, size) in limits.items()})
+
+    def test_unpadded_fields_end_with_the_packet(self):
+        self.m.host(b"\2" + b"T" * 72)
+        self.m.host(b"\2AB")
+        self.assertEqual(self.m.attributes(1), {1: b"AB"})
+        self.m.host(b"\2" + "月".encode() * 24)
+        self.m.host(b"\2" + "月".encode()[:2])  # the old text would complete the character
+        self.assertEqual(self.m.attributes(1), {1: b""})
+        self.m.host(b"\1\0\5")
+        self.m.host(b"\1\7")  # too short for a duration
+        self.assertEqual(self.m.attributes(7), {7: b"5000"})
 
     def test_longest_fields_across_the_ring_wrap(self):
         self.m.track(b"T" * 72, b"A" * 52, b"G" * 20, b"R" * 52, 65535, at=560)
@@ -366,6 +494,16 @@ class TestMetadata(unittest.TestCase):
                           ("月" * 23, ("月" * 24).encode()[:71]), ("月" * 4, ("月" * 5).encode()[:13] + bytes(20))):
             with self.subTest(want):
                 self.assertEqual(self.m.title(raw), want)
+
+    def test_utf8_boundaries(self):
+        for text in ("\x7f", "\x80", "\u07ff", "\u0800", "\ud7ff", "\ue000", "\ufefe", "\uffff", "\U00010000", "\U0010ffff"):
+            with self.subTest(text.encode().hex()):
+                self.assertEqual(self.m.title(b"a" + text.encode() + b"b"), "a" + text + "b")
+        for raw in ("80", "bf", "c0af", "c1bf", "e09fbf", "f08fbfbf", "f4908080", "f5808080", "ff"):
+            with self.subTest(raw):
+                self.assertRegex(self.m.title(b"a" + bytes.fromhex(raw) + b"b"), r"^a\?+b$")
+        for surrogate, want in (("eda080", "?"), ("edafbf", "?"), ("edb080", ""), ("edbfbf", "")):
+            self.assertEqual(self.m.title(b"a" + bytes.fromhex(surrogate) + b"b"), "a" + want + "b")
 
     def test_random_track_packets(self):
         rng = random.Random(1)
@@ -391,6 +529,40 @@ class TestMetadata(unittest.TestCase):
             self.assertEqual(len(self.m.run_work()), 1)
             self.assertEqual(self.m.attributes(1), {1: b"song %d" % i})
 
+    def test_two_receivers_are_each_notified(self):
+        self.register(1)
+        self.register(2, SESSION + 0x200)
+        self.register(3)  # the first one again: replaces its own entry
+        self.m.track(b"One")
+        self.assertEqual([r[:2] for r in self.m.run_work()], [(3, 13), (2, 13)])
+        self.m.track(b"Two")
+        self.assertEqual(self.m.run_work(), [])
+        self.register(1)
+        self.register(2, SESSION + 0x200)
+        self.register(4, SESSION + 0x200)
+        self.m.track(b"Three")
+        self.assertEqual([r[:2] for r in self.m.run_work()], [(1, 13), (4, 13)])
+
+    def test_no_memory_is_retried(self):
+        self.m.memory = False
+        self.m.track(b"One")
+        self.assertEqual(self.register(), [(5, 15, 0x31, b"\x02" + bytes(8))])
+        self.assertEqual((self.m.run_work(), self.m.attributes(1)), ([], {1: b""}))
+        self.m.memory = True
+        self.m.track(b"Two")
+        self.assertEqual((self.m.attributes(1), self.m.live), ({1: b"Two"}, 1))
+
+    def test_no_reply_buffer(self):
+        self.m.track(b"One")
+        self.m.run_work()
+        self.m.buffers = False
+        self.assertEqual((self.register(), self.m.avrcp(0x20, bytes(9))), ([], []))
+        self.m.buffers = True
+        self.register()
+        self.m.track(b"Two")
+        self.m.buffers = False
+        self.assertEqual(self.m.run_work(), [])
+
     def test_disconnected_receiver_is_not_notified(self):
         self.register()
         self.m.track(b"One")
@@ -399,6 +571,26 @@ class TestMetadata(unittest.TestCase):
 
     def test_capabilities_add_track_changed(self):
         self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 3, 1, 2, 13]))])
+
+    def test_other_requests_reach_the_original_handler(self):
+        handed_over = []
+
+        def original(uc, address, size, _):
+            if (address | 0xA0000000) & 0xFFFFFFFF == 0xBF04C2B4:
+                handed_over.append(tuple(self.m._args()[:3]))
+                self.m._return()
+
+        self.m.uc.hook_add(UC_HOOK_CODE, original)
+        attributes = bytes([1, 0x48, 0, 0, 0x19, 0x58, 0x20, 0, 0, 9]) + bytes(9)
+        track, volume = (bytes([3, 0x48, 0, 0, 0x19, 0x58, 0x31, 0, 0, 5, event]) + bytes(4) for event in (2, 13))
+        for name, frame, is_response, count in (
+            ("volume notification", volume, 0, 1), ("attributes response", attributes, 1, 1), ("track response", track, 1, 1),
+            ("long unknown PDU", attributes.replace(b"\x20", b"\x50"), 0, 1), ("attributes request", attributes, 0, 0), ("track request", track, 0, 0),
+        ):
+            with self.subTest(name):
+                handed_over.clear()
+                replies = self.m.frame(frame, is_response=is_response)
+                self.assertEqual((handed_over, len(replies)), ([(SESSION, 0xBFC41000, is_response)] * count, 1 - count))
 
     def test_reply_stays_consistent_if_the_title_changes_while_it_is_built(self):
         self.m.track(b"Short", b"Album", b"Genre", b"Artist", 9)
@@ -413,18 +605,66 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.attributes()[2], b"Artist")
 
     def test_truncated_requests(self):
+        params = bytes(8) + b"\x09" + bytes(36)
         for size in range(45):
-            self.m.avrcp(0x20, (bytes(8) + b"\x09" + bytes(36))[:size])
+            self.assertEqual(self.m.avrcp(0x20, params[:size]), [], size)
+        self.assertEqual(self.m.avrcp(0x20, params)[0][:3], (5, 12, 0x20))
 
     def test_small_reply_buffer(self):
-        m = Module(self.zephyr, reply_buffer=150)
-        m.track(b"T" * 72, b"A" * 52, b"G" * 20, b"R" * 52, 9)
-        self.assertIn(1, m.attributes())
+        # 16 bytes of headroom, a 13-byte header, the count, then 8 bytes and the text per attribute.
+        for size, want in ((16 + 13 + 1 + 80 - 1, {}), (16 + 13 + 1 + 80, {1: b"T" * 72}), (16 + 13 + 1 + 80 + 59, {1: b"T" * 72}),
+                           (16 + 13 + 1 + 80 + 60, {1: b"T" * 72, 2: b"R" * 52})):
+            with self.subTest(size):
+                m = Module(self.zephyr, reply_buffer=size)
+                m.track(b"T" * 72, b"A" * 52, b"G" * 20, b"R" * 52, 9)
+                self.assertEqual(m.attributes(), want)
+
+    def test_replies_around_256_bytes(self):
+        for size in (42, 43, 72):  # 251, 256 and 401 bytes
+            self.m.track(b"T" * size)
+            self.m.attributes(1, 1, 1, 1, 1)
+            self.assertEqual(self.m.sent[0][11:14], struct.pack(">HB", 5 * (8 + size) + 1, 5))
 
     def test_startup_clears_the_patch_pointer_and_nothing_beyond(self):
         self.m.write(0xBFC253C0, b"\xa5" * (mp.BSS_END + 20 - 0xBFC253C0))
         self.m.call(0xBF073DFC)
         self.assertEqual(self.m.read(mp.BSS_END - 4, 24), bytes(8) + b"\xa5" * 16)
+
+
+class FakeLink:
+    """A Bluetooth socket to a module: can lose the first replies, or change a byte in the second pass."""
+
+    def __init__(self, flash, flips, lost):
+        self.flash, self.flips, self.lost, self.asked = flash, flips, lost, 0
+
+    def __call__(self, *_):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def connect(self, peer):
+        self.peer = peer
+
+    def settimeout(self, seconds):
+        self.timeout = seconds
+
+    def send(self, packet):
+        self.asked += 1
+        address = struct.unpack(">I", packet[17:21])[0]
+        data = bytearray(self.flash[address:address + 256])
+        data[0] ^= self.flips and self.asked > len(self.flash) // 256
+        self.reply = bytes([packet[0] | 2]) + packet[1:3] + b"\x0c" + packet[4:11] + struct.pack(">HI", 260, address) + data
+
+    def recv(self, size):
+        if self.lost:
+            self.lost -= 1
+            raise TimeoutError
+        assert len(self.reply) <= size
+        return self.reply
 
 
 @unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")
@@ -447,10 +687,37 @@ class TestDump(unittest.TestCase):
         self.assertEqual(got, self.flash[:0x3000])
         self.assertEqual(self.m.live, 0)
 
+    def test_replies_of_another_length_are_ignored(self):
+        reply = self.exchange(module_dump.request(1, 0))[0]
+        self.assertEqual(module_dump.chunk_from(reply, 1, 0), self.flash[:256])
+        for other in (reply[:-1], reply + b"\0"):
+            self.assertIsNone(module_dump.chunk_from(other, 1, 0))
+
     def test_client_stops_when_the_link_closes(self):
         replies = iter([b""])
         with self.assertRaisesRegex(SystemExit, "link closed"):
             module_dump.read_flash(lambda p: None, lambda: next(replies), size=0x100)
+
+    def test_command_line(self):
+        flash = self.flash[:0x1000]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "flash.bin"
+            for name, flips, lost in (("differ", 1, 0), ("lost", 0, 2), ("silent", 0, module_dump.ATTEMPTS)):
+                link = FakeLink(flash, flips, lost)
+                with self.subTest(name), mock.patch.multiple(module_dump.socket, create=True, AF_BLUETOOTH=31, BTPROTO_L2CAP=0, socket=link), \
+                        mock.patch.object(sys, "argv", ["module_dump.py", "00:00:00:00:00:01", str(out)]), \
+                        mock.patch.object(module_dump.read_flash, "__defaults__", (len(flash), lambda done: None)), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    if name == "lost":
+                        module_dump.main()
+                        self.assertEqual((link.peer, link.timeout, out.read_bytes()), (("00:00:00:00:00:01", 0x17), 2, flash))
+                        with self.assertRaisesRegex(SystemExit, "exists"):
+                            module_dump.main()
+                        out.unlink()
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "passes differ" if name == "differ" else "no reply for address 0x0"):
+                            module_dump.main()
+                        self.assertFalse(out.exists())
 
     def test_flash_bounds(self):
         last = module_dump.FLASH_SIZE - 256
@@ -483,15 +750,88 @@ class TestCheck(unittest.TestCase):
             self.assertEqual((ours, other), (1 - original, original))
             self.assertEqual((slot.code, slot.name, slot.board), (0x70700, "7.7.0_2211110908", "ats2851_dvb"))
 
+    def test_slots_match_the_partition_table(self):
+        files = mp.parse_aota(self.stock)
+        param = mp.cipher_for(files, self.matrix).decrypt(files["param.bin"][2])
+        table = {}
+        for at in range(0x10, 0xD0, 24):
+            file_id, slot, offset, size = struct.unpack_from("<9xBBxII", param, at)
+            table[slot, {1: "mbrec.bin", 2: "param.bin", 4: "zephyr.bin", 5: "sdfs.bin"}[file_id]] = offset, size
+        self.assertEqual({k: v[0] for k, v in table.items()}, {(n, name): at for n, slot in enumerate(module_check.SLOTS) for name, at in slot.items()})
+        for n in (0, 1):
+            self.assertEqual((table[n, "zephyr.bin"][1], table[n, "sdfs.bin"][1]), (module_check.SYSTEM_SIZE, module_check.SDFS_SIZE))
+
     def test_missing_or_damaged_images_fail(self):
-        damaged = [self.flash(None, self.dump_image), self.flash(self.stock, None), self.flash(self.dump_image, self.dump_image)]
+        damaged = [("slot is empty", self.flash(None, self.dump_image)), ("0 slots hold", self.flash(self.stock, None)),
+                   ("2 slots hold", self.flash(self.dump_image, self.dump_image))]
         # Five places in the original, one in the installed image.
-        for at in (0x0000, 0x1020, 0x1184, 0x4000, 0xEC000 + 0x5000, 0xFE000 + 0x5000):
-            damaged.append(self.flash(self.stock, self.dump_image))
-            damaged[-1][at] ^= 1
-        for dump in damaged:
-            with self.assertRaises(SystemExit):
+        for reason, at in (("mbrec.bin header is missing", 0x0000), ("param.bin is damaged", 0x1020), ("param.bin is damaged", 0x1184),
+                           ("zephyr.bin does not decrypt", 0x4000), ("sdfs.bin is damaged", 0xEC000 + 0x5000), ("0 slots hold", 0xFE000 + 0x5000)):
+            dump = self.flash(self.stock, self.dump_image)
+            dump[at] ^= 1
+            damaged.append((reason, dump))
+        for reason, dump in damaged:
+            with self.subTest(reason), self.assertRaisesRegex(SystemExit, reason):
                 module_check.check(dump, self.dump_image, self.matrix)
+
+    def edited(self, name, edit):
+        """The stock image with one partition changed in plaintext."""
+        files = mp.parse_aota(self.stock)
+        cipher = mp.cipher_for(files, self.matrix)
+        plain = bytearray(cipher.decrypt(files[name][2]))
+        edit(plain)
+        if name == "param.bin":
+            struct.pack_into("<I", plain, 0x17C, zlib.crc32(plain[:0x17C]))
+            struct.pack_into("<I", plain, 0x1FC, zlib.crc32(plain[0x180:0x1FC]))
+        return mp.build_aota(self.stock, {name: cipher.encrypt(bytes(plain))}, 0x70700)
+
+    def test_unsuitable_originals_are_refused(self):
+        def put(at, value):
+            return lambda plain: plain.__setitem__(slice(at, at + len(value)), value)
+
+        for reason, image in (
+            ("not older", mp.build(self.stock, self.matrix, "stock", 0x70701)[0]),
+            ("different boards", self.edited("param.bin", put(0x1CC, b"other"))),
+            ("different partition tables", self.edited("param.bin", put(0x40, b"\xff"))),
+            ("sdfs.bin header is missing", self.edited("sdfs.bin", put(0, b"xxxx"))),
+            ("sdfs.bin header is damaged", self.edited("sdfs.bin", put(12, b"\xff\xff"))),
+            ("sdfs.bin header is damaged", self.edited("sdfs.bin", put(16, p32(module_check.SDFS_SIZE + 32)))),
+        ):
+            with self.subTest(reason), self.assertRaisesRegex(SystemExit, reason):
+                module_check.check(self.flash(image, self.dump_image), self.dump_image, self.matrix)
+        for check in (lambda d: module_check.check(d, self.dump_image, self.matrix), lambda d: module_check.survey(d, self.matrix)):
+            with self.assertRaisesRegex(SystemExit, "not 2 MiB"):
+                check(self.flash(self.stock, self.dump_image)[:-1])
+
+    def test_restore_command_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dump, installed, out = (Path(tmp) / n for n in ("flash.bin", "dump.hex", "original.hex"))
+            dump.write_bytes(self.flash(self.stock, self.dump_image))
+            installed.write_bytes(self.dump_image)
+
+            def run(*args):
+                with mock.patch.object(sys, "argv", ["module_check.py", str(dump), *map(str, args)]), \
+                        contextlib.redirect_stdout(io.StringIO()) as shown:
+                    module_check.main()
+                return shown.getvalue()
+
+            for reason, args in (
+                ("go together", (installed, "--restore", out)),
+                ("go together", (installed, "--version-code", "0x70702")),
+                ("needs INSTALLED", ("--restore", out, "--version-code", "0x70702")),
+                ("must be above", (installed, "--restore", out, "--version-code", "0x70701")),
+                ("must be above", (installed, "--restore", out, "--version-code", "0x100000")),
+            ):
+                with self.subTest(args=args[1:]), self.assertRaisesRegex(SystemExit, reason):
+                    run(*args)
+                self.assertFalse(out.exists())
+            self.assertIn("PASS: the original firmware is in the dump", run(installed))
+            run(installed, "--restore", out, "--version-code", "0x70702")
+            built = out.read_bytes()
+            self.assertEqual(built, mp.build(self.stock, self.matrix, "stock", 0x70702)[0])
+            with self.assertRaisesRegex(SystemExit, "exists"):
+                run(installed, "--restore", out, "--version-code", "0x70703")
+            self.assertEqual(out.read_bytes(), built)
 
     def test_restore_rebuilds_the_original(self):
         original = module_check.check(self.flash(self.stock, self.dump_image), self.dump_image, self.matrix)[1][1]
