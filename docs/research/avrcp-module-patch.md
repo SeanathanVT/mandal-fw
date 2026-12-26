@@ -150,5 +150,7 @@ Each step needs the human's approval and stops the sequence if it fails. Each ne
 
 1. `dump`: check that audio, volume and pairing still work, read the flash, and check with
    [`tools/module_check.py`](../../tools/module_check.py) that the original firmware is in the other slot.
-   Do not continue without it, or before the original can be rebuilt as an update file.
-2. `meta`: a receiver shows title, artist and album, and follows track changes.
+   Do not continue without it.
+2. The original, rebuilt from that dump by `module_check.py --restore`: Bluetooth works as it did before
+   `dump`. This proves the way back, for as long as the module starts and accepts upgrades.
+3. `meta`: a receiver shows title, artist and album, and follows track changes.

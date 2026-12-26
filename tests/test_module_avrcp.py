@@ -10,6 +10,7 @@ import shutil
 import struct
 import sys
 import unittest
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -437,18 +438,47 @@ class TestCheck(unittest.TestCase):
 
     def test_original_is_found_in_either_slot(self):
         for images, original in (((self.stock, self.dump_image), 0), ((self.dump_image, self.stock), 1)):
-            result = module_check.check(self.flash(*images), self.dump_image, self.matrix)
-            self.assertEqual(result[1], (original, "original", (0x70700, "7.7.0_2211110908", "ats2851_dvb")))
-            self.assertEqual(result[0][:2], (1 - original, "installed"))
+            (ours, _), (other, slot) = module_check.check(self.flash(*images), self.dump_image, self.matrix)
+            self.assertEqual((ours, other), (1 - original, original))
+            self.assertEqual((slot.code, slot.name, slot.board), (0x70700, "7.7.0_2211110908", "ats2851_dvb"))
 
     def test_missing_or_damaged_images_fail(self):
         damaged = [self.flash(None, self.dump_image), self.flash(self.stock, None), self.flash(self.dump_image, self.dump_image)]
-        for at in (0x0000, 0x1184, 0x4000, 0xEC000, 0xFE000 + 0x5000):  # four parts of the original, one of the installed image
+        # Five places in the original, one in the installed image.
+        for at in (0x0000, 0x1020, 0x1184, 0x4000, 0xEC000 + 0x5000, 0xFE000 + 0x5000):
             damaged.append(self.flash(self.stock, self.dump_image))
             damaged[-1][at] ^= 1
         for dump in damaged:
             with self.assertRaises(SystemExit):
                 module_check.check(dump, self.dump_image, self.matrix)
+
+    def test_restore_rebuilds_the_original(self):
+        original = module_check.check(self.flash(self.stock, self.dump_image), self.dump_image, self.matrix)[1][1]
+        self.assertEqual(module_check.restore(self.dump_image, original, 0x70703), mp.build(self.stock, self.matrix, "stock", 0x70703)[0])
+
+    def test_restore_of_a_different_firmware(self):
+        """Another key, version name and image size, as the player's own firmware may have."""
+        files = mp.parse_aota(self.stock)
+        stock = mp.cipher_for(files, self.matrix)
+        other = mp.Cipher(self.matrix, random.Random(3).randbytes(32))
+        plain = {n: stock.decrypt(files[n][2]) for n in module_check.SLOTS[0]}
+        plain["zephyr.bin"] = plain["zephyr.bin"][:0xC0020]
+        param = bytearray(plain["param.bin"])
+        param[0x18C:0x1CC] = b"7.6.12_2301020304".ljust(64, b"\0")
+        struct.pack_into("<I", param, 0x1FC, zlib.crc32(param[0x180:0x1FC]))
+        plain["param.bin"] = mp.set_version(bytes(param), 0x7060C)
+        parts = {n: other.encrypt(d) for n, d in plain.items()}
+        image = mp.build_aota(self.stock, parts, 0x7060C, b"7.6.12_2301020304")
+
+        slot = module_check.check(self.flash(image, self.dump_image), self.dump_image, self.matrix)[1][1]
+        out = module_check.restore(self.dump_image, slot, 0x70703)
+        got = mp.parse_aota(out)
+        self.assertEqual(out[0x40:0x60].rstrip(b"\0"), b"7.6.12_2301020304")
+        for tag in (b"<version_name>7.6.12_2301020304<", b"<version_code>0x70703<", b"<file_size>0xc0020<"):
+            self.assertIn(tag, got["ota.xml"][2])
+        for name in ("mbrec.bin", "zephyr.bin", "sdfs.bin"):
+            self.assertEqual(got[name][2], parts[name])
+        self.assertEqual(other.decrypt(got["param.bin"][2]), mp.set_version(plain["param.bin"], 0x70703))
 
 
 if __name__ == "__main__":

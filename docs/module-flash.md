@@ -12,6 +12,7 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 
 - `dump` is the first flash. The module keeps two firmware slots, and each flash erases the one not in
   use. The original firmware is expected to survive the first flash, not the second.
+- Every flash needs a higher `--version-code` than the one before.
 - Copy `BTUPG.HEX` to the player only when you are ready to flash. The player's settings enable a
   Bluetooth upgrade at power-on, so the file alone may start one.
 - Do not power off or unplug anything during a flash.
@@ -130,22 +131,32 @@ python3 tools/module_check.py work/module/flash.bin work/module/dump.hex
 firmware. It prints that firmware's version. The check cannot prove every byte of the original, because its
 main image carries no checksum; the two matching reads cover that.
 
-Copy `flash.bin` to a second disk and record its SHA-256. It contains Bluetooth pairing keys, so do not
-publish it.
+Copy `flash.bin` and `dump.hex` to a second disk and record their SHA-256. Restoring needs both.
+`flash.bin` contains Bluetooth pairing keys, so do not publish it.
 
-**Stop here in every case.**
+**Stop** on an error. The original may still be in the module, and another flash would erase it.
 
-- `PASS`: the next flash erases the original from the module, and `module_patch.py` cannot yet turn the
-  backup into a file that puts it back. Add that first. The backup also makes it possible to patch the
-  M3PL's own firmware instead of the A09/A16 one.
-- An error: do not flash again. The original may still be in the module, and another flash would erase it.
+## 7. Restore the original
 
-## 7. Flash `meta`
-
-Only after step 6 passes and the original can be rebuilt as an update file.
+This proves the way back before anything else is tried. Build an update file from the backup:
 
 ```bash
-python3 tools/module_patch.py meta work/module/meta.hex --version-code 0x70702
+python3 tools/module_check.py work/module/flash.bin work/module/dump.hex \
+  --restore work/module/original.hex --version-code 0x70702
+```
+
+The file holds the original firmware with only its version code raised. Store it with the backup.
+
+**This flash erases the original from the module.** From here on, the backup is the only copy.
+
+Repeat step 3 with `original.hex`, then step 4. Bluetooth should behave exactly as in step 1.2.
+
+**Stop** if it does not, or if the upgrade is refused.
+
+## 8. Flash `meta`
+
+```bash
+python3 tools/module_patch.py meta work/module/meta.hex --version-code 0x70703
 ```
 
 Repeat step 3 with `meta.hex`, then step 4. Play a tagged track to a receiver that shows metadata. The
@@ -153,10 +164,12 @@ title, artist and album should appear and follow track changes.
 
 ## Undo
 
+Build the original again with a higher version code than the last image flashed, and flash it as in step 3:
+
 ```bash
-python3 tools/module_patch.py stock work/module/stock.hex --version-code 0x70703
+python3 tools/module_check.py work/module/flash.bin work/module/dump.hex \
+  --restore work/module/original-2.hex --version-code 0x70704
 ```
 
-Flash it as in step 3. The version code must be higher than that of the last image flashed. This removes
-the patch but installs the A09/A16 firmware, **not** the M3PL's original. It works only while the module
-still starts and accepts upgrades.
+This works only while the module still starts and accepts upgrades. Without a backup, the `stock` image
+from `module_patch.py` removes `dump` or `meta`, but it installs the A09/A16 firmware, not the original.

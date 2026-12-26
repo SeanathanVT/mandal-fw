@@ -22,6 +22,7 @@ import argparse
 import collections
 import hashlib
 import json
+import re
 import struct
 import subprocess
 import sys
@@ -37,6 +38,8 @@ MATRIX = ROOT / "firmware" / "actions-cipher-matrix.json"
 KNOWN_IMAGES = {
     "83518a9a62d272e880b3371ff5377e9b7ea1a8ae53ee644ad3d690380413bb6f": "A09/A16 7.7.0_2211110908",
 }
+# Update file layout. The updater refuses an ota.xml of 1,536 bytes or more (0xbf032128).
+DATA_START, ALIGN, XML_LIMIT = 0x400, 0x200, 1536
 BASE = 0xBF000000
 # The UART-master app's thread, unused when the player drives the module. Its body holds the new code.
 CODE_STUB, CODE, CODE_END = 0xBF00DFE4, 0xBF00DFE8, 0xBF00F96C
@@ -137,31 +140,35 @@ def set_version(param, code):
     return bytes(param)
 
 
-def build_aota(raw, parts, code):
-    """Replace encrypted partitions of unchanged size, set the version code, redo every CRC."""
-    files, out = parse_aota(raw), bytearray(raw)
-    old_code = struct.unpack_from("<I", raw, 0x7C)[0]
-    xml = files["ota.xml"][2]
+def build_aota(raw, parts, code, version_name=None):
+    """Replace encrypted partitions, set the version, and redo the layout and every CRC."""
+    files = parse_aota(raw)
+    files = {name: (at, parts.get(name, data)) for name, (at, _, data) in files.items()}
+    out, xml = bytearray(raw[:DATA_START]), files["ota.xml"][1]
 
-    def swap(old, new):
+    def edit(before, value):
         nonlocal xml
-        require(xml.count(old) == 1 and len(old) == len(new), "cannot edit %r in ota.xml" % old)
-        xml = xml.replace(old, new)
+        xml, count = re.subn(rb"(" + before + rb")[^<]*", lambda m: m[1] + value, xml)
+        require(count == 1, "cannot edit ota.xml at %r" % before)
 
-    if code != old_code:
-        swap(b"<version_code>0x%x<" % old_code, b"<version_code>0x%x<" % code)
+    edit(rb"<version_code>", b"%#x" % code)
+    if version_name is not None:
+        require(0 < len(version_name) < 32 and re.fullmatch(rb"[\w.-]+", version_name), "unusable version name")
+        edit(rb"<version_name>", version_name)
+        out[0x40:0x60] = version_name.ljust(32, b"\0")
     for name, data in parts.items():
-        old = files[name][2]
-        require(len(data) == len(old), name + " changed size")
-        if data != old:
-            swap(b"0x%08x" % zlib.crc32(old), b"0x%08x" % zlib.crc32(data))
-    for name, data in {**parts, "ota.xml": xml}.items():
-        at, offset, _ = files[name]
-        out[offset:offset + len(data)] = data
-        struct.pack_into("<I", out, at + 28, zlib.crc32(data))
+        size = rb"<file_name>" + re.escape(name.encode()) + rb"</file_name>\s*<file_size>"
+        edit(size, b"%#x" % len(data))
+        edit(size + rb"[^<]*</file_size>\s*<checksum>", b"0x%08x" % zlib.crc32(data))
+    require(len(xml) < XML_LIMIT, "ota.xml is too long for the updater")
+    for name, (at, data) in files.items():
+        data = xml if name == "ota.xml" else data
+        out += bytes(-len(out) % ALIGN)
+        struct.pack_into("<II4xI", out, at + 16, len(out), len(data), zlib.crc32(data))
+        out += data
     struct.pack_into("<I", out, 0x7C, code)
-    struct.pack_into("<I", out, 0x18, zlib.crc32(out[0x400:]))
-    struct.pack_into("<I", out, 4, zlib.crc32(out[8:0x400]))
+    struct.pack_into("<II", out, 0x14, len(out), zlib.crc32(out[DATA_START:]))
+    struct.pack_into("<I", out, 4, zlib.crc32(out[8:DATA_START]))
     return bytes(out)
 
 

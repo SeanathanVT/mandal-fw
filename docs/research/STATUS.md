@@ -61,4 +61,4 @@ Last updated: 2026-12-26 (The AVRCP metadata patch for the ATS2851 module is bui
 7. Phase 4 test: run the recovery paths in [recovery.md](../recovery.md) §5 on a healthy unit and record the outcome in §6.
 8. Phase 5 test: flash the patched `UPGRADE.HEX` (new `alarm1.mp3`), confirm the alarm sound and the revert ([first-patch.md](first-patch.md)).
 9. ~~Module identification: capture `btmon`~~ Done 2026-12-25 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
-10. Decide whether a spare unit may be flashed without a module backup, to try the `dump` image first and then `meta` by following [module-flash.md](../module-flash.md). Before `meta`, `module_patch.py` must be able to rebuild the original firmware from the dump.
+10. Decide whether a spare unit may be flashed without a module backup, to try `dump`, then the original rebuilt from that dump, then `meta`, by following [module-flash.md](../module-flash.md).
