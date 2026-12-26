@@ -40,6 +40,7 @@ KNOWN_IMAGES = {
 BASE = 0xBF000000
 # The UART-master app's thread, unused when the player drives the module. Its body holds the new code.
 CODE_STUB, CODE, CODE_END = 0xBF00DFE4, 0xBF00DFE8, 0xBF00F96C
+ADD_UART_MASTER_APP = 0xBF0096E8
 VENDOR_PTR, OLD_VENDOR = 0xBF0B2450, 0xBF04C2B5
 TRACK_INFO_CASE, TRACK_INFO_LEN = 0xBF012B34, 0x16
 SDP_FEATURES = 0xBF0B00A4
@@ -197,6 +198,8 @@ def patch_zephyr(stock, image):
     require(CODE + len(code) <= CODE_END, "patch is too large")
     put(CODE_STUB, None, bytes.fromhex("20e80065"))  # jr ra; nop
     put(CODE, None, code)
+    # Keep "next app" (a key input on the module) from entering the app whose thread is gone.
+    put(ADD_UART_MASTER_APP, bytes.fromhex("3e18cb5c"), bytes.fromhex("00650065"))  # jal app_switch_add_app
     put(VENDOR_PTR, struct.pack("<I", OLD_VENDOR), struct.pack("<I", symbols["vendor"] | 1))
     if image == "meta":
         target = (symbols["meta_rx"] & ~1) >> 2 & 0x3FFFFFF

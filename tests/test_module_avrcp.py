@@ -62,6 +62,7 @@ class Module:
         self.vendor = struct.unpack_from("<I", zephyr, mp.VENDOR_PTR - mp.BASE)[0]
         self.reply_buffer, self.flash = reply_buffer, flash
         self.heap, self.live, self.acks, self.sent = 0xBFC60000, 0, 0, []
+        self.app = 0xBF099ED8  # "main"
         self.uc.hook_add(UC_HOOK_CODE, self._code)
 
     # Unicorn's CPU starts with the kernel segments mapped to the low 512 MB.
@@ -123,6 +124,13 @@ class Module:
             self._return()
         elif address == 0xBF011640:  # the dispatcher finished one command
             uc.reg_write(UC_MIPS_REG_PC, STOP | 1)
+        elif address == 0xBF056CD4:  # start an app
+            self.app = a0
+            self._return(1)
+        elif address == 0xBF056AC4:  # current app name
+            self._return(self.app)
+        elif address in (0xBF07565C, 0xBF075720, 0xBF024058, 0xBF024068, 0xBF054694):
+            self._return()  # mutex, power locks, no card or USB
         elif address == 0xBF024B2C:  # printk
             self._return()
         elif address == 0xBF0156C4:
@@ -168,6 +176,22 @@ class Module:
             self.write(work + 8, p32(flags & ~1))
             self.call(self.word(work + 4), work)
         return [parse(r) for r in self.sent]
+
+    def start_apps(self):
+        """Build the app list and launch the default transmitter app; returns its name."""
+        self.call(0xBF073DFC)  # clear .bss
+        self.call(0xBF073E18)  # copy .data
+        self.write(0xBFC28718, [1])  # transmitter mode
+        self.call(0xBF0097B0)
+        self.call(0xBF0096A4)
+        return self.app_name()
+
+    def next_app(self):
+        self.call(0xBF0570B4, 0, 1, 0)
+        return self.app_name()
+
+    def app_name(self):
+        return self.read(self.app, 16).split(b"\0")[0].decode()
 
     def frame(self, avrcp, label=5):
         """Deliver one AV/C frame to the vendor handler; returns raw replies."""
@@ -237,6 +261,23 @@ class TestUpdateFiles(unittest.TestCase):
         raw[0x5000] ^= 1
         with self.assertRaises(SystemExit):
             mp.parse_aota(bytes(raw))
+
+
+@unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")
+class TestAppSwitch(unittest.TestCase):
+    def cycle(self, image):
+        m = Module(mp.build(*stock_and_matrix(), image, 0x70701)[1])
+        return [m.start_apps()] + [m.next_app() for _ in range(6)]
+
+    def test_stock_reaches_the_uart_master_app(self):
+        self.assertIn("tr_uartm", self.cycle("stock"))
+
+    def test_patched_images_do_not(self):
+        for image in ("dump", "meta"):
+            with self.subTest(image):
+                apps = self.cycle(image)
+                self.assertGreater(len(set(apps)), 1)
+                self.assertNotIn("tr_uartm", apps)
 
 
 @unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")

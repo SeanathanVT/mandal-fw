@@ -33,6 +33,7 @@ The version code must be higher than the installed one, or the updater skips the
 | Where | Change |
 |---|---|
 | `0xbf00dfe4`-`0xbf00f96c` | New code, 1,272 bytes, over the thread of the `tr_uartm` app |
+| `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist and total time |
 | `0xbf0b2450` | The AVRCP vendor-command pointer goes to the new handler, which passes on anything it does not serve |
 | `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0003` (category 1, player). **Hypothesis:** some Controllers need it before they ask for metadata |
@@ -45,9 +46,15 @@ host finishes sending a track. `0x32` (elapsed time) is out of scope.
 **Confirmed** (static analysis of this image):
 
 - **The overwritten code is unused in a player.** `tr_uartm` makes the module the UART master. Startup
-  launches `btmusic` or `tr_line_in` (`0xbf0096a4`); `tr_uartm` is only added to the app-switch list.
-  Nothing outside the overwritten body branches into it. Switching the module to that app no longer
-  works.
+  launches `btmusic` or `tr_line_in` (`0xbf0096a4`). Nothing outside the overwritten body branches into
+  it; its only other references are the app's own thread start and the crash log's symbol table.
+- **`tr_uartm` can no longer be reached by cycling apps.** In the stock image, "next app" goes from
+  `tr_line_in` straight to `tr_uartm`. A short press of key 7 on the module's ADC key input (`0xbf09ac6c`,
+  a reading of 10 to 43) and the end of USB disk mode (`0xbf014394`) both send "next app". With the list entry
+  removed, the cycle is `tr_line_in`, `btmusic`, `att`. A key 7 press can still leave `tr_line_in`, as in the
+  stock image. **Hypothesis:** the M3PL does not wire that key input; board inspection would confirm it.
+- **The player does not request the switch.** No builder for the module commands that change the app or
+  send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
 - **Memory use is one allocation of under 300 bytes** from the module's heap of 7 pages of 2 KiB. If it
@@ -61,7 +68,7 @@ host finishes sending a track. `0x32` (elapsed time) is out of scope.
 
 ## Changes in `dump`
 
-New code at `0xbf00dfe4` and the vendor-command pointer, nothing else. A GetElementAttributes request
+New code at `0xbf00dfe4`, the vendor-command pointer and the `tr_uartm` list entry, nothing else. A GetElementAttributes request
 with the identifier `MNDL` plus a flash address returns 256 bytes, read with the flash driver call the
 image's own shell uses (`0xbf0711fe`). It has no write path.
 
