@@ -92,6 +92,15 @@ flash the file. Without that backup you cannot run this check, and the first fla
 
 The `running` line also names the slot in use. The first flash writes the other one.
 
+Then build the file that puts the original back, before you flash anything:
+
+```bash
+python3 tools/module_check.py work/module/original.bin --fits work/module/dump.hex \
+  --restore work/module/original.hex --version-code 0x70702
+```
+
+Copy `original.bin`, `dump.hex` and `original.hex` to a second disk.
+
 ## 3. Flash `dump`
 
 **This is the first write to the module.** Without a [backup through the board](research/module-recovery.md#order-on-the-spare-unit),
@@ -139,8 +148,8 @@ starting any upgrade then destroys it ([details](research/avrcp-module-patch.md#
    the same. Restart the player without the card and check a second time.
 3. **New image: stop, and start no further upgrade.** Steps 5 and 6 only read, so they are safe.
 4. **No sign of the new image in either check:** repeat step 3 with the same file, but only if Bluetooth works and you
-   hold a backup of the original that passed `module_check.py` (`original.bin` or `flash.bin`). If the new image
-   runs after all, this flash can erase the original from the module.
+   hold an `original.hex` built from a backup. If the new image runs after all, this flash can erase the
+   original from the module.
 5. **Anything else: stop.**
 
 ## 4. Check Bluetooth
@@ -202,7 +211,8 @@ in another form than the check expects ([details](research/avrcp-module-patch.md
 
 ## 7. Restore the original
 
-This proves the way back before anything else is tried. Build an update file from the backup:
+This proves the way back before anything else is tried. If you built `original.hex` in step 2, use that file.
+Otherwise build it from the backup:
 
 ```bash
 python3 tools/module_check.py work/module/flash.bin work/module/dump.hex \
@@ -234,6 +244,8 @@ Build the original again with a higher version code than the last image flashed,
 python3 tools/module_check.py work/module/flash.bin work/module/dump.hex \
   --restore work/module/original-2.hex --version-code 0x70704
 ```
+
+With only `original.bin`, replace `flash.bin work/module/dump.hex` with `original.bin --fits work/module/dump.hex`.
 
 This works only while the module still starts and accepts upgrades. Without a backup, the `stock` image
 from `module_patch.py` removes `dump` or `meta`, but it installs the A09/A16 firmware, not the original.

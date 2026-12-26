@@ -883,6 +883,12 @@ class TestCheck(unittest.TestCase):
                 run("--fits", installed)
             dump.write_bytes(self.flash(self.stock))
             self.assertIn("PASS: the update fits this module", run("--fits", installed))
+            early = Path(tmp) / "early.hex"
+            with self.assertRaisesRegex(SystemExit, "must be above"):
+                run("--fits", installed, "--restore", early, "--version-code", "0x70701")
+            self.assertFalse(early.exists())
+            run("--fits", installed, "--restore", early, "--version-code", "0x70702")
+            self.assertEqual(early.read_bytes(), mp.build(self.stock, self.matrix, "stock", 0x70702)[0])
             dump.write_bytes(self.flash(self.stock, self.dump_image))
             run(installed, "--restore", out, "--version-code", "0x70702")
             built = out.read_bytes()

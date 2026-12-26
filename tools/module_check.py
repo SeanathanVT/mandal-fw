@@ -8,10 +8,10 @@ passes only if one slot holds INSTALLED byte for byte and the other holds a
 complete older image. --restore then writes that older image as an update file,
 with only its version code raised. --fits passes only if UPDATE matches the running
 firmware: a higher version code, and the same board, partition table, cipher key and
-boot signing key. Talks to no device.
+boot signing key. With --fits, --restore writes that running firmware. Talks to no device.
 
 Usage: module_check.py DUMP [INSTALLED [--restore OUT --version-code 0x70702]]
-       module_check.py DUMP --fits UPDATE
+       module_check.py DUMP --fits UPDATE [--restore OUT --version-code 0x70702]
 """
 
 import argparse
@@ -112,7 +112,7 @@ def check(dump, installed, matrix):
 
 
 def check_fits(dump, update, matrix):
-    """(slot number, Slot) of the running firmware; SystemExit if the update does not match it."""
+    """(slot number, running Slot, update's Slot); SystemExit if the update does not match the running firmware."""
     slots = [(n, slot) for n, slot in enumerate(survey(dump, matrix)) if isinstance(slot, Slot)]
     mp.require(slots, "no complete firmware in the dump")
     n, running = max(slots, key=lambda item: item[1].code)
@@ -129,7 +129,7 @@ def check_fits(dump, update, matrix):
         ("boot signing key", *(s.cipher.decrypt(s.parts["mbrec.bin"])[BOOT_KEY] for s in (new, running))),
     ):
         mp.require(a == b, "the update has a different %s, do not flash it" % what)
-    return n, running
+    return n, running, new
 
 
 def restore(installed, original, code):
@@ -143,6 +143,32 @@ def restore(installed, original, code):
     return out
 
 
+def write_restore(args, installed, installed_code, original):
+    mp.require(installed_code < args.version_code <= 0xFFFFF, "--version-code must be above the installed one, up to 0xfffff")
+    mp.require(not args.restore.exists(), "%s exists" % args.restore)
+    out = restore(installed, original, args.version_code)
+    args.restore.write_bytes(out)
+    print("wrote %s, %d bytes, version %#x, sha256 %s" % (args.restore, len(out), args.version_code, hashlib.sha256(out).hexdigest()))
+
+
+def check_backup(args, dump, matrix):
+    """A dump with no installed update to look for: list its slots, and compare it with --fits."""
+    slots = survey(dump, matrix)
+    for number, slot in enumerate(slots):
+        print(describe(number, "complete", slot) if isinstance(slot, Slot) else "slot %d  %s" % (number, slot))
+    print("dump sha256 %s" % hashlib.sha256(dump).hexdigest())
+    mp.require(any(isinstance(slot, Slot) for slot in slots), "no complete firmware in the dump")
+    if args.fits:
+        update = args.fits.read_bytes()
+        number, running, new = check_fits(dump, update, matrix)
+        print(describe(number, "running", running))
+        print("PASS: the update fits this module")
+        if args.restore:
+            write_restore(args, update, new.code, running)
+        return
+    print("PASS: the dump holds complete firmware")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dump", type=Path)
@@ -153,22 +179,11 @@ def main():
     ap.add_argument("--matrix", type=Path, default=mp.MATRIX)
     args = ap.parse_args()
     mp.require((args.restore is None) == (args.version_code is None), "--restore and --version-code go together")
-    mp.require(args.installed or not args.restore, "--restore needs INSTALLED")
+    mp.require(args.installed or args.fits or not args.restore, "--restore needs INSTALLED or --fits")
     mp.require(not (args.installed and args.fits), "--fits takes no INSTALLED")
     dump, matrix = args.dump.read_bytes(), json.loads(args.matrix.read_text())["columns"]
     if not args.installed:
-        slots = survey(dump, matrix)
-        for number, slot in enumerate(slots):
-            print(describe(number, "complete", slot) if isinstance(slot, Slot) else "slot %d  %s" % (number, slot))
-        print("dump sha256 %s" % hashlib.sha256(dump).hexdigest())
-        mp.require(any(isinstance(slot, Slot) for slot in slots), "no complete firmware in the dump")
-        if args.fits:
-            number, running = check_fits(dump, args.fits.read_bytes(), matrix)
-            print(describe(number, "running", running))
-            print("PASS: the update fits this module")
-            return
-        print("PASS: the dump holds complete firmware")
-        return
+        return check_backup(args, dump, matrix)
     installed = args.installed.read_bytes()
     slots = check(dump, installed, matrix)
     for role, (number, slot) in zip(("installed", "original"), slots):
@@ -176,11 +191,7 @@ def main():
     print("dump sha256 %s" % hashlib.sha256(dump).hexdigest())
     print("PASS: the original firmware is in the dump")
     if args.restore:
-        mp.require(slots[0][1].code < args.version_code <= 0xFFFFF, "--version-code must be above the installed one, up to 0xfffff")
-        mp.require(not args.restore.exists(), "%s exists" % args.restore)
-        out = restore(installed, slots[1][1], args.version_code)
-        args.restore.write_bytes(out)
-        print("wrote %s, %d bytes, version %#x, sha256 %s" % (args.restore, len(out), args.version_code, hashlib.sha256(out).hexdigest()))
+        write_restore(args, installed, slots[0][1].code, slots[1][1])
 
 
 if __name__ == "__main__":
