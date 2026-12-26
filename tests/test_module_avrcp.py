@@ -62,7 +62,7 @@ class Module:
         self.vendor = struct.unpack_from("<I", zephyr, mp.VENDOR_PTR - mp.BASE)[0]
         self.reply_buffer, self.flash = reply_buffer, flash
         self.heap, self.live, self.acks, self.sent = 0xBFC60000, 0, 0, []
-        self.app = 0xBF099ED8  # "main"
+        self.app, self.messages = 0xBF099ED8, []  # "main"
         self.uc.hook_add(UC_HOOK_CODE, self._code)
 
     # Unicorn's CPU starts with the kernel segments mapped to the low 512 MB.
@@ -131,6 +131,11 @@ class Module:
             self._return(self.app)
         elif address in (0xBF07565C, 0xBF075720, 0xBF024058, 0xBF024068, 0xBF054694):
             self._return()  # mutex, power locks, no card or USB
+        elif address == 0xBF0578D4:  # send a message to an app
+            self.messages.append(tuple(self.read(a1 + 1, 2)))
+            self._return(1)
+        elif address == 0xBFC7E300:  # the test view's state
+            self._return(1)
         elif address == 0xBF024B2C:  # printk
             self._return()
         elif address == 0xBF0156C4:
@@ -189,6 +194,16 @@ class Module:
     def next_app(self):
         self.call(0xBF0570B4, 0, 1, 0)
         return self.app_name()
+
+    def key(self, event):
+        """Pass a key event (press type | key) through the main key map; returns (type, command) messages."""
+        view, head = 0xBFC7E400, 0xBFC7E500
+        self.write(view, p32(0) + p32(self.app) + bytes(8) + p32(0xBFC7E301) + p32(mp.KEY_7_NEXT_APP))
+        self.write(head, p32(view))
+        self.write(0xBFC27CCC, p32(head))
+        self.messages = []
+        self.call(0xBF053F88, event)
+        return self.messages
 
     def app_name(self):
         return self.read(self.app, 16).split(b"\0")[0].decode()
@@ -278,6 +293,14 @@ class TestAppSwitch(unittest.TestCase):
                 apps = self.cycle(image)
                 self.assertGreater(len(set(apps)), 1)
                 self.assertNotIn("tr_uartm", apps)
+
+    def test_only_the_key_7_short_press_is_disabled(self):
+        events = 0x04000007, 0x10000007, 0x10000001, 0x04000009
+        stock = [[(6, 2)], [(6, 0x71)], [(6, 0xCF)], [(6, 0xC8)]]
+        for image, want in (("stock", stock), ("dump", [[]] + stock[1:]), ("meta", [[]] + stock[1:])):
+            with self.subTest(image):
+                m = Module(mp.build(*stock_and_matrix(), image, 0x70701)[1])
+                self.assertEqual([m.key(e) for e in events], want)
 
 
 @unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")
