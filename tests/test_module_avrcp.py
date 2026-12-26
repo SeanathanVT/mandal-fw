@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import module_check
 import module_dump
 import module_patch as mp
 
@@ -417,6 +418,37 @@ class TestDump(unittest.TestCase):
 
     def test_other_requests_reach_the_original_handler(self):
         self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 2, 1, 13]))])
+
+
+@unittest.skipUnless(READY, "needs firmware/ inputs and the MIPS toolchain")
+class TestCheck(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.stock, cls.matrix = stock_and_matrix()
+        cls.dump_image = mp.build(cls.stock, cls.matrix, "dump", 0x70701)[0]
+
+    def flash(self, *images):
+        out = bytearray(b"\xff" * module_dump.FLASH_SIZE)
+        for slot, image in zip(module_check.SLOTS, images):
+            for name, at in slot.items():
+                data = mp.parse_aota(image)[name][2] if image else b""
+                out[at:at + len(data)] = data
+        return out
+
+    def test_original_is_found_in_either_slot(self):
+        for images, original in (((self.stock, self.dump_image), 0), ((self.dump_image, self.stock), 1)):
+            result = module_check.check(self.flash(*images), self.dump_image, self.matrix)
+            self.assertEqual(result[1], (original, "original", (0x70700, "7.7.0_2211110908", "ats2851_dvb")))
+            self.assertEqual(result[0][:2], (1 - original, "installed"))
+
+    def test_missing_or_damaged_images_fail(self):
+        damaged = [self.flash(None, self.dump_image), self.flash(self.stock, None), self.flash(self.dump_image, self.dump_image)]
+        for at in (0x0000, 0x1184, 0x4000, 0xEC000, 0xFE000 + 0x5000):  # four parts of the original, one of the installed image
+            damaged.append(self.flash(self.stock, self.dump_image))
+            damaged[-1][at] ^= 1
+        for dump in damaged:
+            with self.assertRaises(SystemExit):
+                module_check.check(dump, self.dump_image, self.matrix)
 
 
 if __name__ == "__main__":

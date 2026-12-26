@@ -1,0 +1,162 @@
+# Flashing the Bluetooth module (spare unit only)
+
+How to install the `dump` image on a spare M3PL, back up its Bluetooth module, and then try the track
+metadata patch. **Untested on hardware.** What the images change, and why:
+[avrcp-module-patch.md](research/avrcp-module-patch.md).
+
+**Risk:** a bad flash can end Bluetooth on that unit for good. No way to recover the module without
+opening the case is known. The images are built from the A09/A16 firmware, not the M3PL's own, so
+audio, volume or pairing may break even if the flash works. Do not use a unit you need.
+
+**Rules**
+
+- `dump` is the first flash. The module keeps two firmware slots, and each flash erases the one not in
+  use. The original firmware is expected to survive the first flash, not the second.
+- Copy `BTUPG.HEX` to the player only when you are ready to flash. The player's settings enable a
+  Bluetooth upgrade at power-on, so the file alone may start one.
+- Do not power off or unplug anything during a flash.
+- At any **Stop**, change nothing more on the player and keep every file.
+
+## 1. Check the new unit (changes no firmware)
+
+1. Settings → About Player → System Info shows `Ver: AGP-M3-V1.0`, `Date: 2025-07-04`. **Stop** if it
+   differs; the notes here are for that version.
+2. Record how Bluetooth behaves with a receiver you know: pairing, audio, volume from both ends,
+   pause and skip, reconnecting after a restart. Step 4 compares against this.
+3. Connect it to the laptop once while `sudo btmon` runs
+   ([procedure](research/avrcp-metadata-test.md#test-2--protocol-linux--btmon)). The remote name should
+   be `ZS285AH_TARNS`. **Stop** if it differs, because the unit may have another module.
+4. Back up the main firmware with the [read-only ADFU dry-run](../README.md#quick-start-the-read-only-adfu-dry-run).
+   This does not cover the Bluetooth module.
+5. Copy any files you want to keep off the player.
+
+## 2. Build the images
+
+On Fedora:
+
+```bash
+sudo dnf install gcc-mips64-linux-gnu binutils-mips64-linux-gnu
+```
+
+Put two files in `firmware/`:
+
+- `btupg.hex` from the A09 or A16 Bluetooth package ([source](research/bt-upgrade-format.md))
+- `actions-cipher-matrix.json`:
+
+```bash
+curl -fL -o firmware/actions-cipher-matrix.json \
+  https://raw.githubusercontent.com/scottmconway/ats2833-and-family-firmware-tools/b070989c1fd1/atstool/data/actions-cipher-matrix.json
+```
+
+Build `dump`:
+
+```bash
+mkdir -p work/module
+python3 tools/module_patch.py dump work/module/dump.hex --version-code 0x70701
+sha256sum work/module/dump.hex
+```
+
+Keep this exact file; step 6 needs it. The tool refuses any other vendor image. A different compiler
+version can change the hash of the output.
+
+## 3. Flash `dump`
+
+**This is the first write to the module, with no backup of it.** It needs a deliberate exception to the
+project's backup rule.
+
+1. Charge the player fully. Remove the microSD card.
+2. Connect it over USB, copy `work/module/dump.hex` to the root of its internal storage as
+   `BTUPG.HEX`, and compare checksums:
+
+   ```bash
+   sha256sum work/module/dump.hex /run/media/$USER/*/BTUPG.HEX
+   ```
+
+3. Eject it and unplug the cable. If an upgrade starts by itself, let it finish and go to step 4.
+4. Open Bluetooth, turn it on, choose **BT Upgrade**, and confirm `BTUPG.HEX`.
+5. Wait for 100% and the result message, then restart the player.
+6. Connect USB and look for `BTUPG.HEX`. The player is expected to delete it after a successful upgrade
+   and keep it after a failed one. If it is still there, delete it so that it cannot start again.
+
+**Stop** if the upgrade fails or is refused. Do not retry with a higher version code. A refusal can mean
+that the module's own version is higher or its board name differs. Record the message.
+
+## 4. Check Bluetooth
+
+Repeat the checks from step 1.2. Track metadata is not expected yet.
+
+**Stop** if Bluetooth does not start, or if audio, volume or pairing got worse. If the laptop can still
+connect, do steps 5 and 6 first, because they only read.
+
+## 5. Read the module's flash
+
+The laptop's Bluetooth service normally holds the AVRCP connection the reader needs. This turns that
+part off until the next reboot:
+
+```bash
+sudo mkdir -p /run/systemd/system/bluetooth.service.d
+printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=avrcp\n' |
+  sudo tee /run/systemd/system/bluetooth.service.d/no-avrcp.conf
+sudo systemctl daemon-reload
+sudo systemctl restart bluetooth
+```
+
+Pair and connect the player as in step 1.3, and leave it connected. Then read, with the player's
+address in place of `AA:BB:CC:DD:EE:FF`:
+
+```bash
+python3 tools/module_dump.py AA:BB:CC:DD:EE:FF work/module/flash.bin
+```
+
+It reads all 2 MiB twice and writes the file only if both passes match. If it stops with an error, run
+it again; reading changes nothing on the module.
+
+Put the laptop back:
+
+```bash
+bluetoothctl remove AA:BB:CC:DD:EE:FF
+sudo rm /run/systemd/system/bluetooth.service.d/no-avrcp.conf
+sudo systemctl daemon-reload
+sudo systemctl restart bluetooth
+```
+
+## 6. Check the backup
+
+```bash
+python3 tools/module_check.py work/module/flash.bin work/module/dump.hex
+```
+
+`PASS` means one slot holds the `dump` image byte for byte and the other holds a complete older
+firmware. It prints that firmware's version. The check cannot prove every byte of the original, because its
+main image carries no checksum; the two matching reads cover that.
+
+Copy `flash.bin` to a second disk and record its SHA-256. It contains Bluetooth pairing keys, so do not
+publish it.
+
+**Stop here in every case.**
+
+- `PASS`: the next flash erases the original from the module, and `module_patch.py` cannot yet turn the
+  backup into a file that puts it back. Add that first. The backup also makes it possible to patch the
+  M3PL's own firmware instead of the A09/A16 one.
+- An error: do not flash again. The original may still be in the module, and another flash would erase it.
+
+## 7. Flash `meta`
+
+Only after step 6 passes and the original can be rebuilt as an update file.
+
+```bash
+python3 tools/module_patch.py meta work/module/meta.hex --version-code 0x70702
+```
+
+Repeat step 3 with `meta.hex`, then step 4. Play a tagged track to a receiver that shows metadata. The
+title, artist and album should appear and follow track changes.
+
+## Undo
+
+```bash
+python3 tools/module_patch.py stock work/module/stock.hex --version-code 0x70703
+```
+
+Flash it as in step 3. The version code must be higher than that of the last image flashed. This removes
+the patch but installs the A09/A16 firmware, **not** the M3PL's original. It works only while the module
+still starts and accepts upgrades.

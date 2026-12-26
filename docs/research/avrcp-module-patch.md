@@ -140,12 +140,15 @@ separate image with a verified backup, but that backup does not cover the module
 
 ## Proposed order, on a spare unit only
 
+Step-by-step instructions: [module-flash.md](../module-flash.md).
+
 **`dump` must be the first flash.** Each update erases the slot that is not running, so the original
 firmware survives one update and is erased by the second.
 
 Each step needs the human's approval and stops the sequence if it fails. Each needs a higher
 `--version-code` than the one before.
 
-1. `dump`: check that audio, volume and pairing still work, read the flash, and check that the original
-   firmware is in the other slot. Do not continue without it.
+1. `dump`: check that audio, volume and pairing still work, read the flash, and check with
+   [`tools/module_check.py`](../../tools/module_check.py) that the original firmware is in the other slot.
+   Do not continue without it, or before the original can be rebuilt as an update file.
 2. `meta`: a receiver shows title, artist and album, and follows track changes.

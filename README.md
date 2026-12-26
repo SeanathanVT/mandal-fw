@@ -71,6 +71,9 @@ Research tooling under [`tools/`](tools/):
 - [`adfu_dryrun.py`](tools/adfu_dryrun.py): read-only rehearsal of the ADFU flash procedure.
 - [`module_patch.py`](tools/module_patch.py): build Bluetooth module update files, including the untested AVRCP metadata patch.
 - [`module_dump.py`](tools/module_dump.py): read the module's flash over Bluetooth once the `dump` image runs on it.
+- [`module_check.py`](tools/module_check.py): check that a module flash dump still holds the original firmware.
+
+Bluetooth module flashing guide, untested and for a spare unit only: [docs/module-flash.md](docs/module-flash.md).
 
 ## Credits
 

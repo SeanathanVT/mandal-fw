@@ -236,6 +236,15 @@ Readings:
 - **`BTMODULE_DEFAULT_BAUDRATE = 6`** = 115200 UART — the host↔module link speed.
 - **`CFG_POWERON_BT_UPGRADE_SUPPORT = 1`**: the device can upgrade the BT module from a file
   at power-on (mode 0: delete the upgrade file afterwards).
+- **Where the player looks for the file.** **Confirmed** (`bt.ap` file offset `0x6606`, build 20250704):
+  the menu upgrade opens `BTUPG.HEX` in the root of the internal storage first, then on the microSD
+  card, unless a storage is already selected.
+- **The file is removed only after success.** **Confirmed** (`fwupdate.AP` `0x4212`-`0x4290`): only the
+  success branch reaches the file call that takes the upgrade file's name, and power-on production mode
+  skips it. **Hypothesis:** that call (number 8) is delete, as the config comment says; a flash would show it.
+- **Power-on upgrade.** **Confirmed** (`fwupdate.AP` `0x3800`): the upgrade app has a separate mode
+  (`0xe`) that matches it. **Hypothesis:** a `BTUPG.HEX` on the player starts by itself at power-on. The code
+  that starts this mode was not found.
 - `BTSTACK_SUPPORT_A2DP = 1`, auto-reconnect enabled, fixed PIN `"0000"`, partial BT MAC
   (`0x00e04c` high bytes; low bytes set at manufacture).
 
