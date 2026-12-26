@@ -192,20 +192,23 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
             "   header differs from our rebuild (per-unit fields are expected); saved lfi_head.bin"
         )
 
-    # read the whole image; unconditional backup
+    # read the whole image; the device can lay files past the rebuild's end, so
+    # size it off its directory
+    size = max(len(exp), repack.lfi_device_extent(head))
     call(
         [
             "blk_size",
             "0x4000",
             "read_lfi",
             "0",
-            # the device can lay files past the rebuild's end; size off its directory
-            hex(max(len(exp), repack.lfi_device_extent(head))),
+            hex(size),
             str(session / "lfi_full.bin"),
         ],
         "5/5 read the whole firmware image",
     )
     full = (session / "lfi_full.bin").read_bytes()
+    if len(full) != size:
+        _stop("incomplete backup: %d of %d bytes" % (len(full), size))
     diff = sum(
         1 for i in range(0, len(exp), 512) if full[i : i + 512] != exp[i : i + 512]
     )

@@ -51,6 +51,22 @@ class TestSearchId(unittest.TestCase):
         with self.assertRaises(ValueError):
             adfu_prep.search_id(fid, b"\x00" * 8)
 
+    def test_manufacturer_table(self):
+        for manuf, d5, want in (
+            (0xAD, 0x03, 0xF645), (0xAD, 0xFB, 0xF645), (0x98, 0x00, 0xF646), (0xAD, 0x0C, 0xF647),
+            (0xAD, 0x5A, 0xF655), (0xEC, 0x54, 0xF648), (0x2C, 0x00, 0xF649), (0x89, 0xA5, 0xF651),
+            (0x45, 0x57, 0xF650), (0x45, 0x50, 0xF652), (0x45, 0x56, 0xF653), (0x45, 0x51, 0xF654),
+            (0xAD, 0x02, 0xF644), (0xEC, 0x02, 0xF644), (0x45, 0x58, 0xF644), (0x46, 0x57, 0xF644),
+        ):  # fmt: skip
+            with self.subTest("%#x %#x" % (manuf, d5)):
+                fid = bytes(512) + _record(manuf, d5)
+                self.assertEqual(adfu_prep.search_id(fid, _record(manuf, d5)[:8])[1], want)
+
+    def test_later_record_is_returned_whole(self):
+        want = _record(0x2C, 0x11)[:100] + bytes(range(28))
+        fid = bytes(512) + _record(0x89, 0) + want
+        self.assertEqual(adfu_prep.search_id(fid, want[:8]), (want, 0xF649))
+
     def test_align_pads(self):
         self.assertEqual(adfu_prep.align(b"ab", 4), b"ab\0\0")
 

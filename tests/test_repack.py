@@ -1,4 +1,6 @@
+import random
 import sqlite3
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -42,7 +44,7 @@ class TestRev83(unittest.TestCase):
             self.assertEqual(repack._rev83(repack.name83(name)).upper(), name.upper())
 
     def test_rev83_no_extension(self):
-        self.assertEqual(repack._rev83(b"NOEXT     "), "NOEXT")
+        self.assertEqual(repack._rev83(b"NOEXT      "), "NOEXT")
 
 
 class TestDeviceRoundTrip(unittest.TestCase):
@@ -83,6 +85,72 @@ class TestDeviceRoundTrip(unittest.TestCase):
         files = repack.lfi_device_files(self.lfi)
         with self.assertRaises(ValueError):
             repack.build_lfi(self.db, {"NOPE.BIN": b"\x00"}, files)
+
+
+class TestLfiFormat(unittest.TestCase):
+    """Fixed layout and checksums, so an error shared by build_lfi and parse_lfi shows up."""
+
+    def setUp(self):
+        self.lfi = repack.build_lfi(_roundtrip_db())
+
+    def test_header_and_first_entry(self):
+        self.assertEqual(self.lfi[:4], b"\x55\xaa\xf0\x0f")
+        self.assertEqual(self.lfi[4:0x10], b"1.101.56\0\0\0\0")
+        self.assertEqual(self.lfi[0x4F:0x61], b"\x014512482ADF0FEEEE\0")
+        self.assertEqual(self.lfi[0x80:0x8F], b"roundtrip-test\0")
+        self.assertEqual(self.lfi[0x200:0x20C], b"ALARM1  MP3\0")
+        self.assertEqual(struct.unpack_from("<II", self.lfi, 0x210), (16, 7680))
+        self.assertEqual(struct.unpack_from("<I", self.lfi, 0x21C)[0], 0x01010101 * 1920 & 0xFFFFFFFF)
+        self.assertEqual(struct.unpack_from("<I", self.lfi, 0x230)[0], 31)  # 7680 bytes are 15 sectors
+        self.assertEqual(self.lfi[0x2000:0x2004], b"\1\1\1\1")
+        self.assertEqual(len(self.lfi), 0x2000 + 7680 + 1024 + 512 + 2048 + 512)
+
+    def test_checksums(self):
+        self.assertEqual(repack.sum16(struct.pack("<3H", 1, 0xFFFF, 0x0102)), 0x0102)
+        self.assertEqual(repack.sum32(struct.pack("<3I", 1, 0xFFFFFFFF, 0x01020304)), 0x01020304)
+
+    def test_damage_is_reported(self):
+        for at, reason in ((0, "magic"), (0x20, "header checksum"), (0x300, "directory checksum"), (0x2000, "checksum for")):
+            with self.subTest(reason):
+                bad = bytearray(self.lfi)
+                bad[at] ^= 1
+                with self.assertRaisesRegex(ValueError, reason):
+                    repack.parse_lfi(bytes(bad))
+        with self.assertRaisesRegex(ValueError, "outside the image"):
+            repack.parse_lfi(self.lfi[:-512])
+
+    def test_unusable_file_lists_are_refused(self):
+        db = _roundtrip_db()
+        for files, reason in (
+            ([("toolongname.bin", b"")], "8.3"), ([("a.long", b"")], "8.3"), ([("a.bin", b""), ("A.BIN", b"")], "duplicate"),
+            ([("%d" % i, b"") for i in range(241)], "too many"),
+        ):  # fmt: skip
+            with self.subTest(reason), self.assertRaisesRegex(ValueError, reason):
+                repack.build_lfi(db, files=files)
+        self.assertEqual(len(repack.parse_lfi(repack.build_lfi(db, files=[("%d" % i, b"x") for i in range(240)]))), 240)
+
+
+class TestContainer(unittest.TestCase):
+    def test_wrap_and_unwrap(self):
+        rng = random.Random(4)
+        official, key, plain = rng.randbytes(0x8000), rng.randbytes(32), rng.randbytes(0x9001)
+        out = repack.wrap(plain, official, key)
+        self.assertEqual(repack.unwrap(out, key), plain.ljust(0x9200, b"\0"))
+        self.assertEqual(struct.unpack_from("<I", out, 0x10)[0], len(out))
+        self.assertEqual(repack.envelope(out)[1:], repack.envelope(official)[1:])
+
+    def test_afi_header_and_checksum(self):
+        self.assertEqual([repack.afi_checksum(b"\xff\xff\xff\xff\2" + tail) for tail in (b"", b"\3", b"\3\4")], [1, 0x301, 0x40301])
+        afi = repack.build_afi([("A.BIN", b"\7" * 513)])
+        self.assertEqual((afi[:4], struct.unpack_from("<I", afi, 0x10)[0]), (b"AFI\0", len(afi)))
+        self.assertEqual(struct.unpack_from("<I", afi, 0xFFC)[0], repack.sum32(afi[:0xFFC]))
+        self.assertEqual(struct.unpack_from("<I", afi, 0x3C)[0], (0x07070707 * 128 + 7) & 0xFFFFFFFF)
+
+    def test_afi_entries_point_at_the_files(self):
+        afi = repack.build_afi([("FWIMAGE.FW", b"A" * 700), ("FLASH_ID.BIN", b"B" * 5)])
+        for entry, name, data in ((0x20, b"FWIMAGE FW ", b"A" * 700), (0x40, b"FLASH_IDBIN", b"B" * 5)):
+            offset, size = struct.unpack_from("<II", afi, entry + 0x10)
+            self.assertEqual((afi[entry : entry + 11], afi[offset : offset + size]), (name, data))
 
 
 if __name__ == "__main__":

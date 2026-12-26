@@ -196,6 +196,12 @@ class TestDryrun(unittest.TestCase):
                 "5/5 read the whole firmware image",
             ],
         )
+        # loader, driver and chip-record addresses, fixed by the vendor's tool
+        self.assertEqual(runner.calls[0][0][1], "0x118000")
+        self.assertEqual((runner.calls[2][0][1], runner.calls[2][0][6]), ("0x11e000", "0x125400"))
+        # driver header: 10 sectors of BREC + 2 of WELD, 16 sectors of LFI
+        built = (backup.parent / "fwsc-built.bin").read_bytes()
+        self.assertEqual(struct.unpack_from("<HI", built, 6), (12, 16))
         # HW scan used nandhwsc.bin; the load used fwsc-ro.bin + the scanned param
         self.assertTrue(runner.calls[1][0][4].endswith("nandhwsc.bin"))
         load_args = runner.calls[2][0]
@@ -274,6 +280,14 @@ class TestDryrun(unittest.TestCase):
         self.assertEqual(len(runner.calls), 2)  # loader + HW scan only
         self.assertFalse(any("fwsc-ro" in " ".join(a) for a, _ in runner.calls))
 
+    def test_missing_driver_row_stops_before_load(self):
+        self.db.db.execute("delete from FWSC")
+        runner = self._runner()
+        with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
+            with self.assertRaisesRegex(SystemExit, "no FWSC driver"):
+                adfu_dryrun.dryrun(runner, self.db, self.files, self.workdir, "2157")
+        self.assertEqual(len(runner.calls), 2)
+
     def test_unproven_loader_stops_before_load(self):
         runner = self._runner()
         bad = dict(self.files)
@@ -324,7 +338,7 @@ class TestDryrun(unittest.TestCase):
                     (_hexdump(b"\x01\x00\x00\x00"), None),
                 ],
                 "read_lfi": ("ok\n", bytes(dev_head)),
-                "blk_size": ("ok\n", self.exp),
+                "blk_size": ("ok\n", self.exp.ljust(5001 * 512, b"\0")),
             }
         )
         with mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()), _quiet():
@@ -332,6 +346,36 @@ class TestDryrun(unittest.TestCase):
         read_len = int(runner.calls[4][0][4], 16)
         self.assertGreater(read_len, len(self.exp))
         self.assertEqual(read_len, 5001 * 512)
+
+    def test_incomplete_backup_stops(self):
+        for full in (b"", self.exp[:-512]):
+            runner = self._runner()
+            runner._replies["blk_size"] = [("ok\n", full)]
+            with (
+                self.subTest(len(full)),
+                mock.patch.object(adfu_dryrun, "nand_gate", FakeGate()),
+                _quiet(),
+                self.assertRaisesRegex(SystemExit, "incomplete backup: %d of 8192 bytes" % len(full)),
+            ):
+                adfu_dryrun.dryrun(runner, self.db, self.files, self.workdir / str(len(full)), "2157")
+
+    def test_run_stops_when_actions_dump_reports_a_failure(self):
+        tool = Path(self.tmp.name) / "actions_dump"
+        with mock.patch.dict(os.environ, {"ACTIONS_DUMP_DIR": self.tmp.name}), _quiet():
+            with self.assertRaisesRegex(SystemExit, "set ACTIONS_DUMP_DIR"):
+                adfu_dryrun.run(["read_lfi"], "read", "2157")
+            for script, ok in (
+                ('echo "$@"', True), ("exit 1", False), ("echo dump failed", False), ("echo unexpected response >&2", False),
+            ):  # fmt: skip
+                with self.subTest(script):
+                    tool.write_text("#!/bin/sh\n%s\n" % script)
+                    tool.chmod(0o755)
+                    if ok:
+                        self.assertEqual(adfu_dryrun.run(["read_lfi", "0"], "read", "2157"),
+                                         "--wait 20 chip 2157 timeout 60000 read_lfi 0\n")
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "read did not complete"):
+                            adfu_dryrun.run(["read_lfi"], "read", "2157")
 
     def test_backup_collision_same_instant_errors(self):
         with (
