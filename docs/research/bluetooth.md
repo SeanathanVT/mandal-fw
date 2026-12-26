@@ -269,22 +269,12 @@ version numbers as **vendor-spec Confirmed** but **device-unverified** (the devi
 that would prove them, `BTUPG.HEX`, is absent). The A09/A16 image advertises A2DP 1.3, AVRCP 1.6
 and HFP 1.7 in its SDP records.
 
-**Confirmed (Actions internal documents, confidential — not for distribution):** two leaked
-vendor files give the ATS2851's hardware figures and corroborate findings taken from the A09/A16
-image:
-
-- An Actions "Wireless Transmitter" spec sheet (2025-07-25) lists the ATS2851 as 32-bit RISC @
-  234 MHz, **203 KB built-in RAM**, **16 Mbit (2 MiB) built-in SPI Norflash**, **Bluetooth 5.4**,
-  1T2R (dual-headset), **no LE Audio**, QFN32 (4×4 mm). The 2 MiB flash matches the two-slot
-  `param.bin` layout ([avrcp-module-patch.md](avrcp-module-patch.md#backup-and-recovery-2026-12-25));
-  no LE Audio means classic-BT A2DP/AVRCP is the only metadata path. The 5.4 figure is the
-  silicon's capability; the A09/A16 build still advertises LMP 5.3.
-- An Actions company brief (January 2025) does not list the ATS2851, but names the close sibling
-  **ATS2853** as "**234 MHz MIPS M4K**, 203 KB SRAM", corroborating the MIPS core family
-  ([below](#the-chips-core-is-mips)).
-
-These files are confidential vendor material, cited for the facts only; they stay under
-git-ignored `work/` and are not committed.
+**Confirmed (vendor spec):** the Actions
+[Wireless Transmitter table](https://www.actionstech.com/index.php?id=3575&siteId=4) (fetched
+2026-12-26) lists the ATS2851 with a 32-bit RISC core at 234 MHz, 203 KB RAM, 16 Mbit (2 MiB) SPI
+NOR flash, Bluetooth 5.4, 1T2R, USB 2.0 full speed, two UARTs and a QFN32 (4×4 mm) package. The
+flash size matches the two-slot layout in the A09/A16 `param.bin`
+([avrcp-module-patch.md](avrcp-module-patch.md#backup-and-recovery-2026-12-25)).
 
 **Hypothesis:** the ATS2851 in this unit runs a stock Actions reference firmware that
 enables A2DP source + AVRCP TG + absolute volume, matching `config.txt`. What would confirm
@@ -442,11 +432,8 @@ this same chip, and their AVRCP Target is described in [AVRCP analysis](#avrcp-a
 
 **Confirmed:** the A09/A16 `mbrec.bin` and `zephyr.bin` decode as **MIPS32** startup code (CP0
 setup at `0xbf000030`) with a **MIPS16e** body, little-endian, loaded at `0xbf000000`. The vendor
-table lists only "32bits RISC @ 234 MHz" (actionstech.com "Wireless Transmitter" spec table). The
-confidential Actions company brief (January 2025) names the sibling ATS2853 as "234 MHz MIPS M4K"
-at the same 203 KB SRAM; MIPS M4K is a MIPS32 core with MIPS16e, independently placing the family
-on MIPS. GNU binutils for MIPS disassembles it (`objdump -m mips:16 -EL`). An ARM toolchain does
-not apply.
+table lists only "32bits RISC @ 234 MHz" (actionstech.com "Wireless Transmitter" spec table). GNU
+binutils for MIPS disassembles it (`objdump -m mips:16 -EL`). An ARM toolchain does not apply.
 
 ### The one documented interface: a paywalled UART protocol guide
 
