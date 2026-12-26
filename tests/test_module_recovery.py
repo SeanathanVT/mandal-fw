@@ -1,8 +1,8 @@
 """Test the tools that read the Bluetooth module through its board.
 
 The module's own shell code and the RAM program run in a MIPS emulator. Only the
-boot ROM, the allocator and interrupt locks are replaced. Skipped without the
-inputs listed in tests/test_module_avrcp.py.
+boot ROM, the allocator, the line queue and the interrupt and power locks are
+replaced. Skipped without the inputs listed in tests/test_module_avrcp.py.
 """
 
 import contextlib
@@ -50,7 +50,7 @@ if avrcp.Uc:
 ROM_TABLE, STACK, STOP = 0xC00A0120, 0xBFC5F000, 0xBFC7F800
 FUNCTIONS, OPERATIONS, BUS, STUBS = 0xBFC70000, 0xBFC71000, 0xBFC72000, 0xBFC73000
 RAM_DATA, RAM_START = mp.BASE + 0xC14A8, 0xBFC21000  # zephyr.bin's copy of its initial RAM
-SHELL_EXECUTE = 0xBF070888
+SHELL_THREAD, SHELL_LINE = 0xBF070A08, 0xBFC50000
 FLASH = random.Random(2851).randbytes(module_adfu.FLASH_SIZE)
 
 
@@ -127,17 +127,28 @@ class ShellPort:
     def __init__(self, zephyr):
         self.chip = Chip(zephyr)
         self.chip.replace(0xBF015384, lambda *_: 0xBFC60000)  # z_malloc
-        for address in (0xBF015394, 0xBFC23774, 0xBFC23788):  # z_free, interrupt lock and unlock
+        # z_free, interrupt lock and unlock, power lock and unlock, k_queue_append
+        for address in (0xBF015394, 0xBFC23774, 0xBFC23788, 0xBF0581E0, 0xBF05822C, 0xBF075E58):
             self.chip.replace(address, lambda *_: 0)
+        self.chip.replace(0xBF075EF8, self.next_line)  # k_queue_get
+        self.chip.write(0xBFC290CC, p32(0xBF0BCC8C))  # "shell> ", set by the shell at boot
         self.chip.write(0xBFC292C0, p32(0xBFC61000))  # current thread, for the scheduler lock
         self.chip.write(0xBFC243E0 + 56, p32(OPERATIONS))  # set by the flash driver at boot
         self.sent, self.damage = [], []
 
+    def next_line(self, *_):
+        if not self.waiting:
+            self.chip.uc.emu_stop()
+            return 0
+        self.waiting = False
+        return SHELL_LINE
+
     def send(self, line):
         self.sent.append(line)
-        self.chip.output[:] = b"shell> " + line.encode() + b"\r\n"
-        self.chip.write(0xBFC50000, line.encode() + b"\0")
-        self.chip.call(SHELL_EXECUTE | 1, 0xBFC50000)
+        self.waiting = True
+        self.chip.output[:] = line.encode() + b"\r\n"  # the echo
+        self.chip.write(SHELL_LINE, bytes(4) + line.encode() + b"\0")
+        self.chip.call(SHELL_THREAD | 1)
         if self.damage:
             self.chip.output[:] = self.damage.pop()(bytes(self.chip.output))
 
@@ -208,6 +219,7 @@ class TestSerialPort(unittest.TestCase):
                     line += byte
                     continue
                 self.typed.append(line.decode())
+                os.write(self.module, line + b"\r\nshell> ")
                 match = re.fullmatch(rb"kernel flash xspi_nor read (\w+) (\w+)", line)
                 line = b""
                 if match:

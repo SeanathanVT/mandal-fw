@@ -29,7 +29,8 @@ REGIONS = {
     "flash": ("kernel flash xspi_nor read %x %x", 0, 0x200000),
     "rom": ("kernel mdb %x %x", 0xBFC00000, 0x10000),
 }
-LINE = re.compile(rb"([0-9a-f]{8}):((?: [0-9a-f]{2}){16}) {4}")
+# The shell prints its prompt after it takes a command, in front of the first data line.
+LINE = re.compile(rb"(?:shell> )?([0-9a-f]{8}):((?: [0-9a-f]{2}){16}) {4}")
 
 
 class Port:
