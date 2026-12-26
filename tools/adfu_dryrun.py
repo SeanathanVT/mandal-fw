@@ -9,8 +9,9 @@ NAND.
 
 Unlike the a02 original, the fitted NAND is unknown ahead of time: the hardware
 scan reports it, the chip-record search selects the driver, and the gate must
-pass before that driver is loaded. Each run writes its session files and an
-unconditional backup to a timestamped directory under the workdir.
+pass before that driver is loaded. Only the 12 known stock drivers are accepted.
+Each run writes its session files and an unconditional backup to a timestamped
+directory under the workdir.
 
 Needs: player in USB recovery (ADFU, 10d6:10d6) from a COLD boot (power switch
 cycle first), and ACTIONS_DUMP_DIR set to a built actions_dump checkout.
@@ -39,6 +40,22 @@ ADFU_LOAD_ADDR = 0x118000
 ADFUS_DB_KEYWORD = "ADFUS"
 # sha256 of the proven ADFUS.BIN loader (stable across the M3PL versions checked)
 ADFUS_SHA256 = "3ae0cabb7f3bffc98a36a2cbc57e9afdc532feeeb1a9a97e534254c3e3828aca"
+# sha256 of the stock flash drivers (same in the four M3PL versions checked); the
+# gate's PASS holds only for these, see "Limits" in tools/nand_gate.py
+FWSC_SHA256 = {
+    "fwscf644.bin": "e068be86d542b4cb362d5c98432e07aa1b5137ec7b94731f5784d751ba9083bd",
+    "fwscf645.bin": "5aba8d6eb705fa301749a03ff180ef5905ac5bb778859a98a7e6c967db7d7d31",
+    "fwscf646.bin": "8de8ff0fa294c7623d810997ead76bbe1e78c4a1e081aacdaa3477c7ef6b026a",
+    "fwscf647.bin": "33fbaaf839315bb999a66c730f74adab1185cb88d90088661f8f42bc514640a9",
+    "fwscf648.bin": "d53b97c053435a48dda07071ad90ee7d6ce7b43b4e7035b3f36800795648e4ca",
+    "fwscf649.bin": "1a7ff82c6e1417a55d6a3108fc58bb8c108e0b07a553c552291395386811decd",
+    "fwscf650.bin": "5c6e027f2c07778bd840c4e456e766f8f4249c185687878649e65288f9ed2038",
+    "fwscf651.bin": "93c4686260826e635babb16226e1a348a971892ef09fcdaaa4f70bfde4d7bcf9",
+    "fwscf652.bin": "55322c97c173eb33472bc9f288be8662a3385a9dfa8ba5dbe0360ae593d7013a",
+    "fwscf653.bin": "9673b2e1f58c5431566dbc0a6668a0f8238481ccf54eefd51c470fac0e03ee23",
+    "fwscf654.bin": "303f4764a4b613bdff4c1bcbe5a2acb90e523eb3a90ceb0708c923e83da6e010",
+    "fwscf655.bin": "ae955136bd6cc8613b77c9b455ceec3ce3f8d23c28db5ca264ff4f02e46e95bb",
+}
 
 
 def _stop(msg):
@@ -144,6 +161,8 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     ]
     if not names:
         _stop("no FWSC driver for flash type 0x%04x" % ftype)
+    if repack.sha256(files[names[0]]) != FWSC_SHA256.get(names[0]):
+        _stop("%s is not a known stock driver" % names[0])
     drv = adfu_prep.fwsc_image(db, files[names[0]], brec_cap, lfi_sectors)
     (session / "fwsc-built.bin").write_bytes(drv)
     ro = session / "fwsc-ro.bin"

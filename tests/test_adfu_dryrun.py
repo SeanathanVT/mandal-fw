@@ -148,11 +148,13 @@ class TestDryrun(unittest.TestCase):
         self.workdir = Path(self.tmp.name) / "work"
         self.db = _dryrun_db()
         self.files = _files()
-        loader = mock.patch.object(
-            adfu_dryrun, "ADFUS_SHA256", repack.sha256(self.files["ADFUS.BIN"])
+        known = mock.patch.multiple(
+            adfu_dryrun,
+            ADFUS_SHA256=repack.sha256(self.files["ADFUS.BIN"]),
+            FWSC_SHA256={"fwscf644.bin": repack.sha256(self.files["fwscf644.bin"])},
         )
-        loader.start()
-        self.addCleanup(loader.stop)
+        known.start()
+        self.addCleanup(known.stop)
         self.exp = repack.build_lfi(self.db)
 
     def _runner(self, full=None):
@@ -287,6 +289,26 @@ class TestDryrun(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "no FWSC driver"):
                 adfu_dryrun.dryrun(runner, self.db, self.files, self.workdir, "2157")
         self.assertEqual(len(runner.calls), 2)
+
+    def test_unknown_driver_stops_before_load(self):
+        changed = dict(self.files)
+        changed["fwscf644.bin"] = self.files["fwscf644.bin"][:-1] + b"\0"
+        # the bytes of one known driver under another's name are refused too
+        digest = repack.sha256(self.files["fwscf644.bin"])
+        for name, files, known in (
+            ("changed", changed, {"fwscf644.bin": digest}),
+            ("other name", self.files, {"fwscf645.bin": digest}),
+        ):
+            runner, gate = self._runner(), FakeGate()
+            with (
+                self.subTest(name),
+                mock.patch.object(adfu_dryrun, "nand_gate", gate),
+                mock.patch.object(adfu_dryrun, "FWSC_SHA256", known),
+                _quiet(),
+                self.assertRaisesRegex(SystemExit, "fwscf644.bin is not a known stock driver"),
+            ):
+                adfu_dryrun.dryrun(runner, self.db, files, self.workdir / name, "2157")
+            self.assertEqual((len(runner.calls), gate.patched), (2, []))
 
     def test_unproven_loader_stops_before_load(self):
         runner = self._runner()

@@ -97,8 +97,8 @@ firmware database has the same schema, so the sequence logic ports nearly verbat
   the store sweep on an unpatched driver and prints the candidate ERASE/PROGRAM
   issuing functions, so patch sites can be derived per driver instead of guessed.
 - `tools/adfu_dryrun.py` (M3PL): the read-only rehearsal — loader → HW scan (assert
-  `HW` magic, record NAND ID) → gated driver + chip record → read LFI head → read
-  whole image → sector-diff vs rebuild → sha256; stops at first unexpected answer;
+  `HW` magic, record NAND ID) → known (SHA-256) and gated driver + chip record →
+  read LFI head → read whole image → sector-diff vs rebuild → sha256; stops at first unexpected answer;
   power-cycle instructions at the end.
 - Docs: this design, then results in STATUS.md / recovery.md §3.
 

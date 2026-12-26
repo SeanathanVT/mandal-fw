@@ -19,6 +19,7 @@ The scan (no capstone needed, just arm-none-eabi-objdump):
 Limits: the sweep follows only a base address loaded straight from a literal pool. It
 misses a store through a copied, computed or movw/movt-built address, so a PASS holds for
 the 12 vendor drivers this was checked on (fwscf644..fwscf655), not for arbitrary code.
+adfu_dryrun.py accepts only those, by SHA-256.
 
 Ground truth (M3PL, docs/research/adfu-dump-design.md): the two NAND-content-changing
 issuers — erase 0xd060 (file 0x3fa0) and program 0x80 (file 0x4b44) — are byte-identical
