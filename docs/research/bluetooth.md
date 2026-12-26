@@ -31,9 +31,9 @@ both commands write a log line and discard the data, and the AVRCP Target never 
 test (no metadata on a Sonos) is consistent with the same behaviour.
 
 **Feasibility of enabling AVRCP metadata:** not possible with a host-only patch. The missing
-piece is in the module firmware. A module patch can be developed offline against the A09/A16
-image, but flashing one is blocked: the M3PL's own module image cannot be backed up yet. Scope
-and gates: [avrcp-module-patch.md](avrcp-module-patch.md).
+piece is in the module firmware. A module patch for the A09/A16 image is built and passes its
+emulator tests, but has not run on hardware. The M3PL's own module image cannot be backed up
+without a first flash. Design and gates: [avrcp-module-patch.md](avrcp-module-patch.md).
 
 ---
 
@@ -315,16 +315,17 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
 
 ## Feasibility of enabling AVRCP metadata
 
-**Verdict:** not possible with a host-only patch, and not flashable at present as a module patch.
+**Verdict:** not possible with a host-only patch. A module patch exists and works in an emulator; it
+is untested on hardware.
 
 Koensayr patches the Innioasis Y1's MediaTek stack, which runs on the host
 ([koensayr-notes.md](../koensayr-notes.md)). On the M3PL the host already does its part, and the
 gap is in the module:
 
 1. **Patch the module.** The A09/A16 image decrypts, disassembles as MIPS32/MIPS16e and
-   re-encrypts with public data, so a patch can be built and checked offline. Flashing is
-   blocked by hard rule 2: no method is known to back up the module's flash, and the M3PL's own
-   image is not available to restore from. Scope and gates:
+   re-encrypts with public data, and the patch is built and checked offline. Flashing is
+   blocked by hard rule 2: the module's flash cannot be backed up without a first flash, and the
+   M3PL's own image is not available to restore from. Design and gates:
    [avrcp-module-patch.md](avrcp-module-patch.md).
 2. **Install a newer stock module image that answers `0x20`.** None has been found.
 3. **Make the device a Controller that shows a phone's metadata.** Out of scope: the device is

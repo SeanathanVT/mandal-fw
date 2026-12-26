@@ -1,9 +1,10 @@
-# AVRCP module patch: scope
+# AVRCP module patch
 
-Scope for a patch to the ATS2851 module firmware that serves track metadata over AVRCP. This is
-offline work only. **Nothing here is approved for flashing**; see [Gates](#gates-before-any-flash).
+A patch to the ATS2851 module firmware that serves track metadata over AVRCP. It is built and passes
+its emulator tests. **It has not run on hardware, and nothing here is approved for flashing**; see
+[Gates](#gates-before-any-flash).
 
-Date: 2026-12-25. Target image: the A09/A16 `btupg.hex` (7.7.0_2211110908, sha256 `83518a9a…`),
+Date: 2026-12-26. Target image: the A09/A16 `btupg.hex` (7.7.0_2211110908, sha256 `83518a9a…`),
 decrypted as described in [bt-upgrade-format.md](bt-upgrade-format.md#partition-cipher). It is not
 the M3PL's own image. Addresses are for its `zephyr.bin`, loaded at `0xbf000000`.
 
@@ -14,47 +15,70 @@ the M3PL's own image. Addresses are for its `zephyr.bin`, loaded at `0xbf000000`
 The stock host sends track info to the module, and the module image discards it. The evidence is in
 [bluetooth.md](bluetooth.md#avrcp-analysis). No host change is needed.
 
-## Changes
+## Images
 
-| # | Change | Where | State |
-|---|---|---|---|
-| 1 | Store the `0x31` fields (title, album, genre, artist, total time) | `0xbf012b34`, a log-only handler | Entry point **Confirmed**. A free RAM area of about 200 bytes is not yet located |
-| 2 | Answer GetElementAttributes (`0x20`) from the stored fields | `0xbf04c2b4`, the Target branch | Entry point and response helpers **Confirmed** |
-| 3 | Set the category 1 (player) bit in the Target SDP SupportedFeatures (`0x0002` to `0x0003`) | record at `0xbf0b0040` | Location **Confirmed**. **Hypothesis:** some Controllers need it before they ask for metadata |
-| 4 | Support EVENT_TRACK_CHANGED (`0x02`) and notify when new `0x31` data arrives | RegisterNotification branch `0xbf04c422`, event bitmap at connection offset 128 | The bitmap's initial value is not found. Without this change a Controller may show stale data |
+[`tools/module_patch.py`](../../tools/module_patch.py) builds three update files from the user's own
+`btupg.hex`. Sources are in [`patches/module_avrcp/`](../../patches/module_avrcp/).
 
-Response helpers in the image: `0xbf04bd60` (create vendor PDU), `0xbf04befc` (send),
-`0xbf0702d8` (append big-endian u16), `0xbf0702ac` (append u8), `0xbf070250` (append bytes),
-`0xbf070310` (append big-endian u32).
+| Image | Contents | Purpose |
+|---|---|---|
+| `dump` | Stock plus a flash read-out over Bluetooth | Backup, read by [`tools/module_dump.py`](../../tools/module_dump.py) |
+| `meta` | Stock plus track metadata | The feature |
+| `stock` | Vendor code, version code raised | Removes `dump` or `meta` again |
 
-`0x32` (elapsed time) is out of scope. It would improve GetPlayStatus but is not metadata.
+The version code must be higher than the installed one, or the updater skips the file (`0xbf0306ce`).
 
-**Code space:** `zephyr.bin` ends in 28 zero bytes and its longest `0x00`/`0xff` run is 386 bytes, so
-there is no obvious gap for new code. The candidate is the UART test shell at about
-`0xbf00f000`-`0xbf00ffff`. **Hypothesis:** the shell is unused in a player. Its callers need checking
-before it is overwritten.
+## Changes in `meta`
 
-## Building the image
+| Where | Change |
+|---|---|
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 1,272 bytes, over the thread of the `tr_uartm` app |
+| `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist and total time |
+| `0xbf0b2450` | The AVRCP vendor-command pointer goes to the new handler, which passes on anything it does not serve |
+| `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0003` (category 1, player). **Hypothesis:** some Controllers need it before they ask for metadata |
+| `0xbf073e14` | The startup clear covers 4 more bytes, `0xbfc2b53c`, which hold the patch's pointer |
 
-1. Patch the decrypted `zephyr.bin` without changing its size.
-2. Encrypt it with the published matrix and `K`.
-3. Update its CRC32 in the file table and in `ota.xml`, then the `ota.xml` CRC32 in the file table,
-   the data CRC32 (`0x018`) and the header CRC32 (`0x004`), in that order.
+The new handler answers GetElementAttributes (`0x20`), adds `TrackChanged` (`0x02`) to
+GetCapabilities, accepts its registration, and sends one change notice per registration when the
+host finishes sending a track. `0x32` (elapsed time) is out of scope.
+
+**Confirmed** (static analysis of this image):
+
+- **The overwritten code is unused in a player.** `tr_uartm` makes the module the UART master. Startup
+  launches `btmusic` or `tr_line_in` (`0xbf0096a4`); `tr_uartm` is only added to the app-switch list.
+  Nothing outside the overwritten body branches into it. Switching the module to that app no longer
+  works.
+- **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
+  next object. Its only reference is the startup clear's end marker.
+- **Memory use is one allocation of under 300 bytes** from the module's heap of 7 pages of 2 KiB. If it
+  fails, the module runs without metadata and retries at the next command.
+- **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
+  reply is 258 bytes.
+- **The host sends UTF-8.** `mengine.ap` (`0x115aa0`) converts UTF-16 tags to UTF-8 (`0x115ba8`), passes
+  tags with a UTF-8 byte-order mark through, and converts anything else through a code page. It encodes
+  surrogates one by one and can cut a character at the field limit, so the module code repairs the text.
+  Characters above U+FFFF, such as emoji, become `?`.
+
+## Changes in `dump`
+
+New code at `0xbf00dfe4` and the vendor-command pointer, nothing else. A GetElementAttributes request
+with the identifier `MNDL` plus a flash address returns 256 bytes, read with the flash driver call the
+image's own shell uses (`0xbf0711fe`). It has no write path.
+
+The whole 2 MiB flash is readable, including the slot that held the previous firmware and the stored
+pairing keys. Do not publish a dump, and do not leave the image installed.
+
+**Hypothesis:** the M3PL's module writes an update to its unused slot, as this image does, so its original
+firmware is still in the other slot when `dump` runs.
 
 ## Offline checks
 
-- Decrypting and re-encrypting the four stock partitions gives identical bytes. **Confirmed.**
-- After a patch, the decrypted images differ only at the intended addresses, and all CRC32s verify.
-- The patched functions run in a MIPS16e emulator with the helpers stubbed. The `0x20` response bytes
-  match the AVRCP format for: all attributes requested, a subset requested, empty fields, and fields
-  at maximum length.
+[`tests/test_module_avrcp.py`](../../tests/test_module_avrcp.py) runs the built images in a MIPS emulator.
+UART packets go through the firmware's own command dispatcher (`0xbf011468`), and replies and notices
+through its own packet and work-queue code. Only hardware, scheduler and allocator calls are replaced.
 
-## Open questions, answerable offline
-
-- The text encoding of the host's tag strings. AVRCP Controllers expect UTF-8 (character set `0x006a`).
-- Whether the module's UART receiver accepts the 72-byte title packet.
-- Where the event bitmap is initialised.
-- Which RAM is free.
+Not covered, and only answerable on hardware: timing and interactions between threads, stack use, whether
+the module's boot code accepts a rebuilt image, and how real receivers respond.
 
 ## Backup and recovery (2026-12-25)
 
@@ -92,27 +116,28 @@ All five are needed. None is met.
    module names itself `ZS285AH_TARNS` (2026-12-25 capture), and the A09/A16 image was built from an
    Actions project named `zs285ah`. The version code is unread. A host patch that displays the
    `0x06` sub-type `3` reply would give it, and only reads from the module.
-2. **Back up the module, or hold its exact stock image.** **No path found.** No UART read-back
-   exists, and ADFU (the only other route) needs the module's USB port, probably not reachable
-   without opening the case. Hard rule 2 blocks flashing without a backup.
+2. **Back up the module, or hold its exact stock image.** **Not met without a first flash.** No UART
+   read-back exists, and ADFU needs the module's USB port, probably not reachable without opening the
+   case. The `dump` image can read the flash, but installing it is itself a flash without a backup. That
+   is an exception to hard rule 2, for the human to grant and only for a spare unit.
 3. **Prove a recovery path for the module.** **Same wall.** The boot code has an ADFU mode, but no
    way to reach it through the player was found, and its slot fallback does not catch an image that
    boots and then crashes.
 4. **Show that a modified image is accepted.** No signature check was found in this build's strings.
-   That does not prove that the M3PL's module has none. The updater also requires a higher version
-   code and a matching board name, so even a stock re-flash needs a repackaged image.
+   That does not prove that the M3PL's module has none. The first flash of any image tests it.
 5. **Human approval** for the specific image and command (hard rules 1 and 6).
 
 **Risk:** a bad module image could leave Bluetooth permanently unusable. The main firmware is a
 separate image with a verified backup, but that backup does not cover the module.
 
-## Recommended research order
+## Proposed order, on a spare unit only
 
-1. ~~Capture `btmon` during a connection to a Linux machine.~~ Done 2026-12-25: the module does not
-   offer `TrackChanged`. The host never sent `0x20`, so the reply is unobserved
-   ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
-2. Resolve the offline questions above.
-3. ~~Look for a module read-back or recovery path (gates 2 and 3).~~ Done 2026-12-25: none found
-   through the player ([Backup and recovery](#backup-and-recovery-2026-12-25)). Only board access
-   (the module's USB port) would give one. Without it, treat the patch as offline study only.
-4. Build the patch and run the offline checks.
+**`dump` must be the first flash.** Each update erases the slot that is not running, so the original
+firmware survives one update and is erased by the second.
+
+Each step needs the human's approval and stops the sequence if it fails. Each needs a higher
+`--version-code` than the one before.
+
+1. `dump`: check that audio, volume and pairing still work, read the flash, and check that the original
+   firmware is in the other slot. Do not continue without it.
+2. `meta`: a receiver shows title, artist and album, and follows track changes.
