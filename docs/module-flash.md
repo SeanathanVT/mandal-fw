@@ -135,9 +135,13 @@ starting any upgrade then destroys it ([details](research/avrcp-module-patch.md#
    | `meta.hex` | a receiver shows track metadata |
    | `original-2.hex` | Bluetooth works, but a receiver shows no track metadata |
 
+   For `dump.hex` and `meta.hex`, a missing sign proves nothing: a lost link or low memory on the module looks
+   the same. Restart the player without the card and check a second time.
 3. **New image: stop, and start no further upgrade.** Steps 5 and 6 only read, so they are safe.
-4. **Old image:** repeat step 3 with the same file.
-5. **Not sure, or Bluetooth does not start: stop.**
+4. **No sign of the new image in either check:** repeat step 3 with the same file, but only if Bluetooth works and you
+   hold a backup of the original that passed `module_check.py` (`original.bin` or `flash.bin`). If the new image
+   runs after all, this flash can erase the original from the module.
+5. **Anything else: stop.**
 
 ## 4. Check Bluetooth
 
