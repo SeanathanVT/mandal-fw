@@ -88,10 +88,10 @@ Static analysis of the A09/A16 image. Every statement about the M3PL's own modul
 
 All five are needed. None is met.
 
-1. **Identify the M3PL's module firmware.** **Partly done** (2026-12-25 `btmon` capture): the
-   module is `ZS285AH_TARNS` / `f4:4e:fd:42:09:9c`, and its live AVRCP Target matches the A09/A16
-   image (no `TrackChanged`, no `GetElementAttributes`). The exact build number is still unread;
-   the `0x06` sub-type `3` reply or a fresh SDP query (unbonded) would give it. Read-only.
+1. **Identify the M3PL's module firmware.** **Partly met:** the
+   module names itself `ZS285AH_TARNS` (2026-12-25 capture), and the A09/A16 image was built from an
+   Actions project named `zs285ah`. The version code is unread. A host patch that displays the
+   `0x06` sub-type `3` reply would give it, and only reads from the module.
 2. **Back up the module, or hold its exact stock image.** **No path found.** No UART read-back
    exists, and ADFU (the only other route) needs the module's USB port, probably not reachable
    without opening the case. Hard rule 2 blocks flashing without a backup.
@@ -108,10 +108,9 @@ separate image with a verified backup, but that backup does not cover the module
 
 ## Recommended research order
 
-1. ~~Capture `btmon` during a connection to a Linux machine.~~ **Done 2026-12-25**
-   (`work/m3pl-avrcp-002.btsnoop`): the module serves no `TrackChanged` and no
-   `GetElementAttributes`; absolute-volume sync only. Gate 1 is partly covered (identity known,
-   build number still unread).
+1. ~~Capture `btmon` during a connection to a Linux machine.~~ Done 2026-12-25: the module does not
+   offer `TrackChanged`. The host never sent `0x20`, so the reply is unobserved
+   ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 2. Resolve the offline questions above.
 3. ~~Look for a module read-back or recovery path (gates 2 and 3).~~ Done 2026-12-25: none found
    through the player ([Backup and recovery](#backup-and-recovery-2026-12-25)). Only board access

@@ -310,15 +310,16 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
   - The AVRCP Target SDP record (`0xbf0b0040`) sets SupportedFeatures to `0x0002` (category 2,
     monitor/amplifier). The category 1 (player/recorder) bit is clear, so a Controller may not
     ask for track data at all.
-- **Module side, M3PL: Confirmed** by a live `btmon` capture (2026-12-25, `work/m3pl-avrcp-002.btsnoop`,
-  module `ZS285AH_TARNS` / `f4:4e:fd:42:09:9c`). With A2DP streaming, the M3PL's Target
-  `GetCapabilities(EventsSupported)` response lists only `PlaybackStatusChanged (0x01)` and
-  `VolumeChanged (0x0d)`; **`TrackChanged (0x02)` is absent**, and the capture contains **zero
-  `GetElementAttributes (0x20)` and zero `GetPlayStatus (0x30)`**. Absolute-volume sync works
-  (`SetAbsoluteVolume`, `RegisterNotification(VolumeChanged)` → Interim). The real unit behaves
-  exactly as the A09/A16 image predicts: a minimal Target with no track-metadata path. BlueZ (a
-  Controller that does request metadata) never fetched track attributes because the module offers
-  no track-change event.
+- **Module side, M3PL:**
+  - **Confirmed** (`btmon` capture, 2026-12-25): the module names itself `ZS285AH_TARNS`. As a
+    Target it reports two supported events, `PlaybackStatusChanged` (`0x01`) and `VolumeChanged`
+    (`0x0d`). `TrackChanged` (`0x02`) is absent.
+  - **Hypothesis:** it does not answer GetElementAttributes (`0x20`), like the A09/A16 image. The
+    Linux host never sent `0x20`, so the capture does not show the reply. Sending `0x20` directly
+    to the module would confirm it.
+  - **Hypothesis (strong):** its firmware is from the same Actions project as the A09/A16 image.
+    That image's `zephyr.bin` contains build paths under `project/zs285ah/`, but not the full name
+    `ZS285AH_TARNS`. Reading the module's version code (`0x06` sub-type `3`) would test it.
 
 ---
 
@@ -344,12 +345,9 @@ verified AVRCP 1.6 controller that displays metadata from iPhone, Android and a
 Koensayr-patched Y1. Properly tagged tracks played with audio working, and the Sonos displayed
 **no** track metadata ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 
-**PDU capture (human, 2026-12-25).** A `btmon` capture of the M3PL connected to a Fedora 45
-(BlueZ 5.88) host, with A2DP streaming, confirms the behaviour at the protocol level: the
-module's Target advertises only `PlaybackStatusChanged` and `VolumeChanged` events (no
-`TrackChanged`), and no `GetElementAttributes (0x20)` is exchanged. The two independent tests
-(behavioural + PDU-level) now agree, so the absence of AVRCP metadata is **Confirmed**, not
-inferred ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
+**PDU capture (human, 2026-12-25).** With audio streaming to a Fedora 45 host, the module did not
+offer `TrackChanged`, and the host never sent `0x20`
+([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 
 ---
 
@@ -466,14 +464,11 @@ pieces needed to build one (cipher, disassembler, related SDK, reference handler
 
 ## Open questions
 
-- **Module identity on the actual unit: Confirmed** (2026-12-25 capture): BD_ADDR
-  `f4:4e:fd:42:09:9c` (Actions OUI), advertised name `ZS285AH_TARNS`. The exact firmware build
-  number is still unread; the module's `0x06` sub-type `3` reply would give it.
+- **Module firmware version on the actual unit:** unknown. The module's name is `ZS285AH_TARNS`
+  (2026-12-25 capture). Its `0x06` sub-type `3` reply would give the version code.
 - **AVRCP version on the actual unit:** vendor spec says 1.6.2, the A09/A16 image advertises 1.6,
-  and the M3PL's SDP version was not captured (the link was already bonded, so BlueZ used cached
-  SDP). The module's live behaviour (minimal Target) is captured regardless.
-- **AVRCP role negotiation (TG vs CT): Confirmed TG** — the 2026-12-25 capture shows the M3PL
-  answering Target PDUs (GetCapabilities, RegisterNotification, SetAbsoluteVolume).
+  and the M3PL is unverified. The Linux host did not query the module's SDP records in the capture.
+- **Does the module answer `0x20`?** Unknown. No Controller has been seen sending it.
 - **Whether `BTUPG.HEX` is obtainable** — open; web survey 2026-12-19 found no public M3PL
   copy (see Public references above). Would need AGPTEK/community contact (requires the
   human's approval per the hard rules).
