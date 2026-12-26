@@ -9,7 +9,9 @@ import json
 import random
 import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import unittest
 import zlib
 from pathlib import Path
@@ -273,6 +275,27 @@ class TestUpdateFiles(unittest.TestCase):
         before, after = mp.parse_aota(raw), mp.parse_aota(out)
         self.assertEqual([n for n in before if before[n][2] != after[n][2]], ["ota.xml", "param.bin"])
         self.assertIn(b"<version_code>0x70701<", after["ota.xml"][2])
+
+    def run_tool(self, out, code):
+        tool = Path(mp.__file__)
+        return subprocess.run([sys.executable, tool, "stock", out, "--version-code", code], capture_output=True, text=True, check=False)
+
+    def test_existing_output_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "dump.hex"
+            self.assertEqual(self.run_tool(out, "0x70701").returncode, 0)
+            built = out.read_bytes()
+            result = self.run_tool(out, "0x70702")
+            self.assertIn("exists", result.stderr)
+            self.assertEqual((result.returncode, out.read_bytes()), (1, built))
+
+    def test_version_code_must_be_above_stock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.hex"
+            for code in ("0x70700", "70701", "0x100000"):
+                with self.subTest(code):
+                    self.assertIn("--version-code must be above", self.run_tool(out, code).stderr)
+                    self.assertFalse(out.exists())
 
     def test_corrupt_file_is_refused(self):
         raw = bytearray(stock_and_matrix()[0])

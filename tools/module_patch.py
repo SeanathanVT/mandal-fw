@@ -247,10 +247,12 @@ def main():
     ap.add_argument("--stock-file", type=Path, default=STOCK)
     ap.add_argument("--matrix", type=Path, default=MATRIX)
     args = ap.parse_args()
-    require(0x10000 <= args.version_code <= 0xFFFFF, "--version-code must have five hex digits, like the stock 0x70700")
+    require(not args.out.exists(), "%s exists" % args.out)
     raw = args.stock_file.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     require(digest in KNOWN_IMAGES, "unknown module image, sha256 " + digest)
+    stock_code = struct.unpack_from("<I", raw, 0x7C)[0]
+    require(stock_code < args.version_code <= 0xFFFFF, "--version-code must be above the stock %#x, up to 0xfffff" % stock_code)
     out, zephyr, _ = build(raw, json.loads(args.matrix.read_text())["columns"], args.image, args.version_code)
     args.out.write_bytes(out)
     print("stock  %s  %s" % (digest, KNOWN_IMAGES[digest]))
