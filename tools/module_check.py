@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Check a Bluetooth module flash dump, and turn the original firmware in it into an update file.
 
-DUMP is the output of tools/module_dump.py. INSTALLED is the update file that was
-flashed. Passes only if one firmware slot holds INSTALLED byte for byte and the
-other holds a complete older image. --restore then writes that older image as an
-update file, with only its version code raised. Talks to no device.
+DUMP is a 2 MiB flash image from tools/module_shell.py, module_adfu.py or
+module_dump.py. Without INSTALLED, lists both firmware slots and passes if at
+least one is complete. INSTALLED is the update file that was flashed. With it,
+passes only if one slot holds INSTALLED byte for byte and the other holds a
+complete older image. --restore then writes that older image as an update file,
+with only its version code raised. Talks to no device.
 
-Usage: module_check.py DUMP INSTALLED [--restore OUT --version-code 0x70702]
+Usage: module_check.py DUMP [INSTALLED [--restore OUT --version-code 0x70702]]
 """
 
 import argparse
@@ -74,6 +76,22 @@ class Slot:
         self.name, self.board = text(self.param[0x18C:0x1CC]), text(self.param[0x1CC:0x1FC])
 
 
+def survey(dump, matrix):
+    """For each slot, its Slot or the reason it is incomplete."""
+    mp.require(len(dump) == FLASH_SIZE, "dump is not 2 MiB")
+    found = []
+    for offsets in SLOTS:
+        try:
+            found.append(Slot(dump, offsets, matrix))
+        except SystemExit as error:
+            found.append(str(error).removeprefix("error: "))
+    return found
+
+
+def describe(number, role, slot):
+    return "slot %d  %-9s  version %#x  %s  %s" % (number, role, slot.code, slot.name, slot.board)
+
+
 def check(dump, installed, matrix):
     """((slot number, installed Slot), (slot number, original Slot)); SystemExit if either is not intact."""
     mp.require(len(dump) == FLASH_SIZE, "dump is not 2 MiB")
@@ -102,16 +120,26 @@ def restore(installed, original, code):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dump", type=Path)
-    ap.add_argument("installed", type=Path)
+    ap.add_argument("installed", type=Path, nargs="?")
     ap.add_argument("--restore", type=Path, metavar="OUT")
     ap.add_argument("--version-code", type=lambda s: int(s, 0), help="for --restore: higher than any image flashed so far")
     ap.add_argument("--matrix", type=Path, default=mp.MATRIX)
     args = ap.parse_args()
     mp.require((args.restore is None) == (args.version_code is None), "--restore and --version-code go together")
-    dump, installed = args.dump.read_bytes(), args.installed.read_bytes()
-    slots = check(dump, installed, json.loads(args.matrix.read_text())["columns"])
+    mp.require(args.installed or not args.restore, "--restore needs INSTALLED")
+    dump, matrix = args.dump.read_bytes(), json.loads(args.matrix.read_text())["columns"]
+    if not args.installed:
+        slots = survey(dump, matrix)
+        for number, slot in enumerate(slots):
+            print(describe(number, "complete", slot) if isinstance(slot, Slot) else "slot %d  %s" % (number, slot))
+        print("dump sha256 %s" % hashlib.sha256(dump).hexdigest())
+        mp.require(any(isinstance(slot, Slot) for slot in slots), "no complete firmware in the dump")
+        print("PASS: the dump holds complete firmware")
+        return
+    installed = args.installed.read_bytes()
+    slots = check(dump, installed, matrix)
     for role, (number, slot) in zip(("installed", "original"), slots):
-        print("slot %d  %-9s  version %#x  %s  %s" % (number, role, slot.code, slot.name, slot.board))
+        print(describe(number, role, slot))
     print("dump sha256 %s" % hashlib.sha256(dump).hexdigest())
     print("PASS: the original firmware is in the dump")
     if args.restore:

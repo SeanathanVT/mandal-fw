@@ -32,8 +32,9 @@ test (no metadata on a Sonos) is consistent with the same behaviour.
 
 **Feasibility of enabling AVRCP metadata:** not possible with a host-only patch. The missing
 piece is in the module firmware. A module patch for the A09/A16 image is built and passes its
-emulator tests, but has not run on hardware. The M3PL's own module image cannot be backed up
-without a first flash. Design and gates: [avrcp-module-patch.md](avrcp-module-patch.md).
+emulator tests, but has not run on hardware. The M3PL's own module image has no backup yet; reading it
+through the board comes first ([module-recovery.md](module-recovery.md)). Design and gates:
+[avrcp-module-patch.md](avrcp-module-patch.md).
 
 ---
 
@@ -333,8 +334,8 @@ gap is in the module:
 
 1. **Patch the module.** The A09/A16 image decrypts, disassembles as MIPS32/MIPS16e and
    re-encrypts with public data, and the patch is built and checked offline. Flashing is
-   blocked by hard rule 2: the module's flash cannot be backed up without a first flash, and the
-   M3PL's own image is not available to restore from. Design and gates:
+   blocked by hard rule 2 until the module's own firmware is backed up through the board
+   ([module-recovery.md](module-recovery.md)). Design and gates:
    [avrcp-module-patch.md](avrcp-module-patch.md).
 2. **Install a newer stock module image that answers `0x20`.** None has been found.
 3. **Make the device a Controller that shows a phone's metadata.** Out of scope: the device is

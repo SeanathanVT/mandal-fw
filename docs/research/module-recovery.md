@@ -1,7 +1,7 @@
 # Module backup and recovery through the board
 
-How to read the ATS2851 module's original firmware, and write it back, without going through the
-player. This needs the case open. **Nothing here has run on hardware.**
+How to read the ATS2851 module's original firmware through its board, with the case open. Writing it
+back is planned but has no tool. **Nothing here has run on hardware.**
 
 Date: 2026-12-26. Addresses are in the A09/A16 image: `zephyr.bin` at `0xbf000000`, `mbrec.bin` at
 `0xbfc38000`. **Confirmed** below means confirmed in that image. That the M3PL's own module matches it
@@ -9,15 +9,15 @@ is a **Hypothesis** until its flash is read.
 
 ---
 
-## Result
+## Routes
 
-| Route | Read | Write back | What is missing |
+| Route | Read | Write back | Open question |
 |---|---|---|---|
-| Debug shell on UART0 | Yes, built-in command | Yes, but not for recovery: it needs a module that starts | Two reachable pads |
-| ADFU over the module's USB | Likely, with a small RAM program | Likely, the same way | Reachable USB lines, and a tested RAM program |
-| Clip on the flash chip | No | No | The flash is inside the module chip ([bluetooth.md](bluetooth.md)) |
+| Debug shell on UART0 | [`module_shell.py`](../../tools/module_shell.py) | Possible, but only while the module starts | Can you reach its two pads? |
+| ADFU over the module's USB | [`module_adfu.py`](../../tools/module_adfu.py) | Likely, no tool yet | Can you reach its USB lines? Does its ROM accept the commands? |
+| Clip on the flash chip | No | No | None: the flash is inside the module chip ([bluetooth.md](bluetooth.md)) |
 
-Try the shell first. It needs no new code on the module, and its read command changes nothing.
+Try the shell first. It runs no new code on the module, and its read command changes nothing.
 
 ## Debug shell
 
@@ -30,12 +30,14 @@ Try the shell first. It needs no new code on the module, and its read command ch
   and GPIO5 receive. Boot text on a pad at 3,000,000 baud would confirm it.
 - **It can read the flash.** **Confirmed** (`0xbf07110c`): `flash xspi_nor read <address> <length>`,
   both in hex, prints the bytes. It calls the ROM's flash read, not the decrypting memory window, so the
-  output should be the raw encrypted flash. The SDK's scripts put the module name `kernel` in front of
-  such commands (`kernel reboot adfu`).
-- **It can read memory.** **Confirmed** (`mdw`, `mdb`). **Hypothesis:** this can also copy the chip's
+  output should be the raw encrypted flash.
+- **Commands need the prefix `kernel`.** **Confirmed:** no shell module is selected at boot (`-1` at
+  `0xbfc24b3c`), so the full command is `kernel flash xspi_nor read 0 400`.
+- **It can read memory.** **Confirmed** (`mdw`, `mdb`). **Hypothesis:** `mdb` can also copy the chip's
   boot ROM at `0xbfc00000`, which would show what the chip does when the first boot block is damaged.
-- **It can also do damage.** `flash ... erase`, `flash ... write` and `mww` are in the same shell. Use a
-  script that can only send the read command, not a keyboard.
+  The ROM's size is unknown; `module_shell.py` reads 64 KiB.
+- **It can also do damage.** `flash ... erase`, `flash ... write` and `mww` are in the same shell. Do not
+  type into it by hand. `module_shell.py` sends the flash read and `mdb` commands only.
 
 ## Recovery mode (ADFU)
 
@@ -49,9 +51,9 @@ ADFU is in the chip's ROM: every path below ends in a call through the ROM funct
 | Shell command `reboot adfu` | Firmware that starts, UART0 | `0xbf0714b4` |
 | USB mass-storage command `0xcb` | Firmware that starts, module USB | `0xbf05f4d8` |
 | Both version blocks invalid | Intact boot block | `0xbfc3882e` |
-| Boot block missing or damaged | Nothing | **Hypothesis.** The vendor's ATS2833 flasher erases the boot block first and writes it last, which only makes sense if that ROM falls back to ADFU |
+| Boot block missing or damaged | Nothing | **Hypothesis.** The vendor's ATS2833 flasher erases the boot block first and writes it last, so that chip's ROM probably falls back to ADFU. A copy of this chip's ROM would confirm it |
 
-GPIO5 matters most: it works for any system image that hangs or crashes, as long as the boot block is
+Plan on GPIO5: it works even when the system image hangs or crashes, as long as the boot block is
 intact. **All of them still need the module's USB lines** to do anything once in ADFU. The ROM may also
 have a UART download mode, as the ATS2853P2 SDK's ROM table does; that is unproven for this chip.
 
@@ -64,6 +66,11 @@ have a UART download mode, as the ATS2853P2 SDK's ROM table does; that is unprov
   (`+32`). A read-only RAM program can therefore be very small.
 - **Hypothesis:** the ATS2851 accepts those `CD` commands. An older Actions MIPS chip uses other codes
   (`05` upload, `10` run). The identify command `CC` changes nothing and is the first thing to send.
+- **The RAM program can only read.** [`read.c`](../../patches/module_adfu/read.c) is 272 bytes. It calls the
+  ROM's read function with the firmware's own flash settings and has no write or erase call.
+- **Hypothesis:** the ROM leaves the RAM at `0xbfc38000`-`0xbfc3a00b` free, and has set up its function table
+  and the flash pins by the time it accepts USB commands. The boot block normally loads at `0xbfc38000`. A
+  copy of the boot ROM would show all three.
 
 ## Public tools checked
 
@@ -76,24 +83,92 @@ have a UART download mode, as the ATS2853P2 SDK's ROM table does; that is unprov
 | [zephyr-ats2853p2](https://github.com/Betonchero/zephyr-ats2853p2) | SDK source for the shell, USB and boot flow | No, C-SKY build |
 
 `ats2833-and-family-firmware-tools` reports that Anker's V053 package carries a MIPS helper for an
-apparent ATS2825. It is untested on an ATS2851, and a vendor helper can also write, so a read-only
-program of our own is the safer first choice.
+apparent ATS2825. It is untested on an ATS2851, and a vendor helper can also write, so Mandal uses its
+own read-only program.
+
+## Offline checks
+
+[`tests/test_module_recovery.py`](../../tests/test_module_recovery.py) runs both readers against code in a
+MIPS emulator:
+
+- `module_shell.py` talks to the A09/A16 image's own shell code. It reads the flash and memory correctly,
+  repeats a read when lines are lost or mixed with log text, and stops when nothing answers.
+- `module_adfu.py` uploads and runs the compiled RAM program, and refuses to run a damaged upload.
+
+Python stands in for the boot ROM, so its USB commands and its flash functions are untested. So are the
+pads and the 3,000,000 baud link.
 
 ## Order on the spare unit
 
-Each step needs the human. **Stop** at the first one that fails.
+Run each step yourself. Steps 1 to 7 write nothing to the flash. **Stop** if a step fails, with two
+exceptions:
 
-1. Photograph both sides of the board. Look for the module, test pads, and any pads marked TX, RX, DP,
-   DM or USB.
-2. With the player running, measure the pads' voltage before connecting anything. Use an adapter of the
-   same level that supports 3,000,000 baud.
-3. Connect ground and the adapter's **receive** line only. Restart the player and look for boot text.
-4. Connect the transmit line and read the whole flash twice. Both reads must match.
-5. Decrypt the copy. Check its boot code, version blocks and updater against the addresses above.
-6. Enter ADFU, send only `CC`, and restart the player. Bluetooth must still work.
-7. Read the flash again through ADFU. It must match step 4, except for the settings area.
-8. Write the unchanged original back through ADFU. This is the first flash write and needs its own
-   approval. It proves the recovery path before any modified image is installed.
+- **No usable UART0 pads, or no reply in steps 3 to 4:** skip to step 7 and use `identify` only. Without
+  the boot ROM copy from step 6, the RAM program is unchecked, so get it reviewed before you run `read`.
+- **Step 6 fails:** restart the player. The flash copy from step 4 is already safe. In step 7, use
+  `identify` only.
 
-If neither UART0 nor USB is reachable, there is no backup before a first flash, and
+You need a USB serial adapter that supports 3,000,000 baud at the pads' voltage. The examples use
+`/dev/ttyUSB0`. Allow access to it until you unplug it:
+
+```bash
+sudo setfacl -m u:$USER:rw /dev/ttyUSB0
+mkdir -p work/module
+```
+
+1. **Photograph** both sides of the board. Look for the module, test pads, and any pads marked TX, RX,
+   DP, DM or USB.
+2. **Measure** the pads' voltage with the player running, before you connect anything.
+3. **Listen.** Connect ground and the adapter's **receive** line only, start this, then restart the player:
+
+   ```bash
+   python3 tools/module_shell.py listen /dev/ttyUSB0
+   ```
+
+   Readable boot text confirms the pad and the speed. Press Ctrl+C to stop.
+4. **Read the flash.** Stop playback. With the player already running, connect the adapter's transmit
+   line. Connected earlier, it could hold GPIO5 low and start recovery mode. Then run:
+
+   ```bash
+   python3 tools/module_shell.py read /dev/ttyUSB0 work/module/original.bin
+   ```
+
+   It reads all 2 MiB twice and writes the file only if both passes match.
+5. **Check the copy** ([inputs](../module-flash.md#2-build-the-images) for the checker):
+
+   ```bash
+   python3 tools/module_check.py work/module/original.bin
+   ```
+
+   `PASS` means at least one slot holds complete firmware. Store a second copy on another disk and record
+   its SHA-256. The file contains Bluetooth pairing keys, so do not publish it. Then compare its boot
+   code, version blocks and updater with the addresses above.
+6. **Copy the boot ROM** and check the RAM program and the USB commands against it before step 7:
+
+   ```bash
+   python3 tools/module_shell.py read /dev/ttyUSB0 work/module/rom.bin --region rom
+   ```
+
+7. **Test recovery mode.** Unplug the player's own USB cable first: its main chip uses the same USB ID,
+   `10d6:10d6`. Install the two packages below and the [udev rule](../../README.md#quick-start-the-read-only-adfu-dry-run)
+   (step 3 there). Connect a cable to the module's USB lines, hold GPIO5 low while the player starts, and
+   identify the chip:
+
+   ```bash
+   sudo dnf install python3-pyusb gcc-mips64-linux-gnu
+   python3 tools/module_adfu.py identify
+   ```
+
+   Restart the player. Bluetooth must still work. Then enter recovery mode again and read the flash:
+
+   ```bash
+   python3 tools/module_adfu.py read work/module/adfu.bin
+   cmp -n $((0x1f8000)) work/module/original.bin work/module/adfu.bin
+   ```
+
+   `cmp` must print nothing. It skips the settings area at the end, which changes in normal use.
+8. **Write the unchanged original back** through ADFU. This is the first flash write. It has no tool yet
+   and needs its own approval. It proves the recovery path before you install a modified image.
+
+If you can reach neither UART0 nor USB, there is no backup before a first flash, and
 [gates](avrcp-module-patch.md#gates-before-any-flash) 2 and 3 stay unmet.

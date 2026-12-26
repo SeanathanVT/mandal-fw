@@ -49,7 +49,7 @@ VENDOR_PTR, OLD_VENDOR = 0xBF0B2450, 0xBF04C2B5
 TRACK_INFO_CASE, TRACK_INFO_LEN = 0xBF012B34, 0x16
 SDP_FEATURES = 0xBF0B00A4
 BSS_END_LITERAL, BSS_END = 0xBF073E14, 0xBFC2B53C
-GCC = ("-mabi=32 -EL -march=mips32r2 -mips16 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
+GCC = ("-mabi=32 -EL -march=mips32r2 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
        "-fno-jump-tables -fno-builtin -fno-tree-loop-distribute-patterns -Os -Wall -Werror").split()
 
 
@@ -172,16 +172,16 @@ def build_aota(raw, parts, code, version_name=None):
     return bytes(out)
 
 
-def compile_patch(source):
-    """(code bytes, {symbol: address}) linked at CODE."""
+def compile_patch(source, address=CODE, entry="vendor", flags=("-mips16",)):
+    """(code bytes, {symbol: address}) linked at an address."""
     with tempfile.TemporaryDirectory() as tmp:
         obj, elf, binary = (str(Path(tmp) / n) for n in ("p.o", "p.elf", "p.bin"))
 
         def run(tool, *args):
             return subprocess.run(["mips64-linux-gnu-" + tool, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
 
-        run("gcc", *GCC, "-c", str(SOURCES / source), "-o", obj)
-        run("ld", "--no-warn-mismatch", "-m", "elf32ltsmip", "-Ttext=%#x" % CODE, "-e", "vendor", obj, "-o", elf)
+        run("gcc", *GCC, *flags, "-c", str(SOURCES / source), "-o", obj)
+        run("ld", "--no-warn-mismatch", "-m", "elf32ltsmip", "-Ttext=%#x" % address, "-e", entry, obj, "-o", elf)
         # Only .text is copied into the image, so constants and variables elsewhere would be lost.
         extra = [w[0] for w in map(str.split, run("size", "-A", elf).splitlines())
                  if len(w) == 3 and w[0].startswith((".rodata", ".data", ".bss", ".sbss", ".sdata")) and int(w[1])]

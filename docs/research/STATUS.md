@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-26 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It has not run on hardware. Next: read the module's original firmware through the board of a spare unit ([module-recovery.md](module-recovery.md)), and the Phase 4 stock reflash test.)
+Last updated: 2026-12-26 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It has not run on hardware. Two read-only backup tools are ready for the spare unit. Next: read the module's original firmware through its board ([module-recovery.md](module-recovery.md)), and the Phase 4 stock reflash test.)
 
 ## Confirmed
 
@@ -37,6 +37,8 @@ Last updated: 2026-12-26 (The AVRCP metadata patch for the ATS2851 module is bui
 - **ATS2851 ecosystem surveyed** ([bluetooth.md](bluetooth.md) §"The ATS2851 in the wild", 2026-12-25): USB dongles use the chip as a radio with the AVRCP stack on the PC. As a companion module it runs its own Zephyr-based stack. A related SDK and the image cipher are public. No public ATS2851 firmware that answers GetElementAttributes as a Target was found.
 
 - **AVRCP module patch built and emulated** ([avrcp-module-patch.md](avrcp-module-patch.md), 2026-12-26): [`tools/module_patch.py`](../../tools/module_patch.py) builds `stock`, `dump` and `meta` update files from the A09/A16 image. In the emulator, `meta` answers GetElementAttributes with title, artist, album, genre and duration and announces track changes; `dump` returns the module's flash. The host's tag strings are UTF-8. Not run on hardware.
+
+- **Module backup tools built and emulated** ([module-recovery.md](module-recovery.md#offline-checks), 2026-12-26): [`tools/module_shell.py`](../../tools/module_shell.py) reads the flash through the debug shell, and the emulated A09/A16 shell code answers its commands. [`tools/module_adfu.py`](../../tools/module_adfu.py) reads it over USB in recovery mode with a read-only RAM program; the boot ROM side is simulated. Not run on hardware. No tool writes the module's flash through the board.
 
 ## Open
 

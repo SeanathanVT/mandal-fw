@@ -70,10 +70,12 @@ Research tooling under [`tools/`](tools/):
 - [`adfu_check.py`](tools/adfu_check.py): human-run ADFU prep integration check, no device needed.
 - [`adfu_dryrun.py`](tools/adfu_dryrun.py): read-only rehearsal of the ADFU flash procedure.
 - [`module_patch.py`](tools/module_patch.py): build Bluetooth module update files, including the untested AVRCP metadata patch.
+- [`module_shell.py`](tools/module_shell.py): read the module's flash or boot ROM through its debug shell, with the case open.
+- [`module_adfu.py`](tools/module_adfu.py): read the module's flash over its own USB lines in recovery mode, with the case open.
 - [`module_dump.py`](tools/module_dump.py): read the module's flash over Bluetooth once the `dump` image runs on it.
-- [`module_check.py`](tools/module_check.py): check that a module flash dump still holds the original firmware, and rebuild it as an update file.
+- [`module_check.py`](tools/module_check.py): check that a module flash dump holds complete firmware, and rebuild the original as an update file.
 
-Bluetooth module flashing guide, untested and for a spare unit only: [docs/module-flash.md](docs/module-flash.md).
+Bluetooth module guides, untested and for a spare unit only: [backup through the board](docs/research/module-recovery.md) first, then [flashing](docs/module-flash.md).
 
 ## Credits
 

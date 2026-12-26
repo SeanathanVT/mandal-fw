@@ -7,14 +7,14 @@ metadata patch. **Untested on hardware.** What the images change, and why:
 **Do not start here.** First try to read the module's original firmware through the board, and prove
 that it can be written back: [module-recovery.md](research/module-recovery.md#order-on-the-spare-unit).
 
-**Risk:** a bad flash can end Bluetooth on that unit for good. No way to recover the module without
-opening the case is known. The images are built from the A09/A16 firmware, not the M3PL's own, so
+**Risk:** a bad flash can end Bluetooth on that unit for good. No known way to recover the module works
+with the case closed. The images are built from the A09/A16 firmware, not the M3PL's own, so
 audio, volume or pairing may break even if the flash works. Do not use a unit you need.
 
 **Rules**
 
 - `dump` is the first flash. The module keeps two firmware slots, and each flash erases the one not in
-  use. The original firmware is expected to survive the first flash, not the second.
+  use. The original firmware should survive the first flash and is gone after the second.
 - Every flash needs a higher `--version-code` than the one before.
 - Copy `BTUPG.HEX` to the player only when you are ready to flash. The player's settings enable a
   Bluetooth upgrade at power-on, so the file alone may start one.
@@ -75,8 +75,8 @@ version can change the hash of the output.
 
 ## 3. Flash `dump`
 
-**This is the first write to the module, with no backup of it.** It needs a deliberate exception to the
-project's backup rule.
+**This is the first write to the module.** Without a [backup through the board](research/module-recovery.md#order-on-the-spare-unit),
+it needs your explicit exception to the project's backup rule.
 
 1. Charge the player fully. Remove the microSD card.
 2. Connect it over USB, copy `work/module/dump.hex` to the root of its internal storage as
@@ -89,7 +89,7 @@ project's backup rule.
 3. Eject it and unplug the cable. If an upgrade starts by itself, continue at item 5.
 4. Open Bluetooth, turn it on, choose **BT Upgrade**, and confirm `BTUPG.HEX`.
 5. Wait for 100% and the result message. If the upgrade failed or was refused, do not restart yet.
-6. Connect USB and look for `BTUPG.HEX`. The player is expected to delete it after a successful upgrade
+6. Connect USB and look for `BTUPG.HEX`. The player should delete it after a successful upgrade
    and keep it after a failed one. If it is still there, delete it so that it cannot start again.
 7. Eject the player, unplug the cable and restart it.
 

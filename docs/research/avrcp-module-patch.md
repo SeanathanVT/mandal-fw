@@ -97,7 +97,7 @@ the module's boot code accepts a rebuilt image, and how real receivers respond.
 This section covers what is possible through the player. Routes through the board, with the case open:
 [module-recovery.md](module-recovery.md).
 
-Static analysis of the A09/A16 image. Every statement about the M3PL's own module is a
+Static analysis of the A09/A16 image. Statements about the M3PL's own module are a
 **Hypothesis** until its version is known.
 
 - **Two firmware slots.** **Confirmed** (`param.bin` partition table): a 2 MiB flash with slots 0
@@ -113,9 +113,10 @@ Static analysis of the A09/A16 image. Every statement about the M3PL's own modul
   matching board name and a higher version code. A patch that breaks the UART service also removes
   the way to replace it.
 - **Recovery mode (ADFU) needs the module's own USB port.** **Confirmed:** no command on the player's
-  UART link starts it. The ways in are listed in [module-recovery.md](module-recovery.md#recovery-mode-adfu). **Hypothesis:** the module's USB lines are not wired to the
-  player's USB socket, so ADFU is unreachable without opening the case; board inspection would
-  confirm it.
+  UART link starts it. The ways in are listed in
+  [module-recovery.md](module-recovery.md#recovery-mode-adfu). **Hypothesis:** the module's USB lines are
+  not wired to the player's USB socket, so you cannot reach ADFU without opening the case; board
+  inspection would confirm it.
 - **The module reports its version on request.** **Confirmed:** command `0x06` sub-type `3` returns
   the full version code (`0xbf0116a2`); the request is `AA 00 02 06 03 F5`. The M3PL host already
   sends `0x06` with a sub-type argument (`btengine.ap` file offset `0x5800`), so a host-side patch
@@ -129,13 +130,14 @@ All five are needed. None is met.
    module names itself `ZS285AH_TARNS` (2026-12-25 capture), and the A09/A16 image was built from an
    Actions project named `zs285ah`. The version code is unread. A host patch that displays the
    `0x06` sub-type `3` reply would give it, and only reads from the module.
-2. **Back up the module, or hold its exact stock image.** **Not met.** To be tried through the board, on
-   a spare unit with the case open ([module-recovery.md](module-recovery.md)). The `dump` image can also
+2. **Back up the module, or hold its exact stock image.** **Not met.** The tools to read it through the
+   board of a spare unit are built and pass their emulator tests
+   ([module-recovery.md](module-recovery.md)). The `dump` image can also
    read the flash, but installing it is itself a flash without a backup. That is an exception to hard
    rule 2, for the human to grant and only for a spare unit.
 3. **Prove a recovery path for the module.** **Not met.** Writing the original back through ADFU would
-   prove one that does not depend on the installed image. `module_check.py --restore`
-   can rebuild the original from a dump. Flashing it proves the way back, but only for a module that still
+   prove one that does not depend on the installed image; that writer does not exist yet.
+   `module_check.py --restore` can rebuild the original from a dump. Flashing it proves the way back, but only for a module that still
    starts and accepts upgrades. The boot code's slot fallback does not catch an image that boots and then
    crashes.
 4. **Show that a modified image is accepted.** No signature check was found in this build's strings.
