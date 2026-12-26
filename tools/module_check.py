@@ -6,9 +6,12 @@ module_dump.py. Without INSTALLED, lists both firmware slots and passes if at
 least one is complete. INSTALLED is the update file that was flashed. With it,
 passes only if one slot holds INSTALLED byte for byte and the other holds a
 complete older image. --restore then writes that older image as an update file,
-with only its version code raised. Talks to no device.
+with only its version code raised. --fits passes only if UPDATE matches the running
+firmware: a higher version code, and the same board, partition table, cipher key and
+boot signing key. Talks to no device.
 
 Usage: module_check.py DUMP [INSTALLED [--restore OUT --version-code 0x70702]]
+       module_check.py DUMP --fits UPDATE
 """
 
 import argparse
@@ -29,6 +32,8 @@ SLOTS = (
 )
 SYSTEM_SIZE, SDFS_SIZE = 0xE8000, 0x12000
 ERASED = b"\xff" * 32
+# RSA-2048 public key in the boot block: -1/n mod 2^32, n, R^2 mod n
+BOOT_KEY = slice(0x3C, 0x240)
 
 
 def word_sum(data):
@@ -106,6 +111,27 @@ def check(dump, installed, matrix):
     return (n, ours), (1 - n, original)
 
 
+def check_fits(dump, update, matrix):
+    """(slot number, Slot) of the running firmware; SystemExit if the update does not match it."""
+    slots = [(n, slot) for n, slot in enumerate(survey(dump, matrix)) if isinstance(slot, Slot)]
+    mp.require(slots, "no complete firmware in the dump")
+    n, running = max(slots, key=lambda item: item[1].code)
+    image = bytearray(b"\xff" * FLASH_SIZE)
+    files = mp.parse_aota(update)
+    for name, at in SLOTS[0].items():
+        image[at:at + len(files[name][2])] = files[name][2]
+    new = Slot(image, SLOTS[0], matrix)
+    mp.require(new.code > running.code, "the update's version code %#x is not above the running %#x" % (new.code, running.code))
+    for what, a, b in (
+        ("board name", new.board, running.board),
+        ("partition table", new.param[:0x180], running.param[:0x180]),
+        ("cipher key", new.cipher.key, running.cipher.key),
+        ("boot signing key", *(s.cipher.decrypt(s.parts["mbrec.bin"])[BOOT_KEY] for s in (new, running))),
+    ):
+        mp.require(a == b, "the update has a different %s, do not flash it" % what)
+    return n, running
+
+
 def restore(installed, original, code):
     """The original firmware as an update file, re-read and compared."""
     param = original.cipher.encrypt(mp.set_version(original.param, code))
@@ -123,10 +149,12 @@ def main():
     ap.add_argument("installed", type=Path, nargs="?")
     ap.add_argument("--restore", type=Path, metavar="OUT")
     ap.add_argument("--version-code", type=lambda s: int(s, 0), help="for --restore: higher than any image flashed so far")
+    ap.add_argument("--fits", type=Path, metavar="UPDATE")
     ap.add_argument("--matrix", type=Path, default=mp.MATRIX)
     args = ap.parse_args()
     mp.require((args.restore is None) == (args.version_code is None), "--restore and --version-code go together")
     mp.require(args.installed or not args.restore, "--restore needs INSTALLED")
+    mp.require(not (args.installed and args.fits), "--fits takes no INSTALLED")
     dump, matrix = args.dump.read_bytes(), json.loads(args.matrix.read_text())["columns"]
     if not args.installed:
         slots = survey(dump, matrix)
@@ -134,6 +162,11 @@ def main():
             print(describe(number, "complete", slot) if isinstance(slot, Slot) else "slot %d  %s" % (number, slot))
         print("dump sha256 %s" % hashlib.sha256(dump).hexdigest())
         mp.require(any(isinstance(slot, Slot) for slot in slots), "no complete firmware in the dump")
+        if args.fits:
+            number, running = check_fits(dump, args.fits.read_bytes(), matrix)
+            print(describe(number, "running", running))
+            print("PASS: the update fits this module")
+            return
         print("PASS: the dump holds complete firmware")
         return
     installed = args.installed.read_bytes()

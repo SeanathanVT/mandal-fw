@@ -14,7 +14,7 @@ void vendor(void *sess, u8 *in, int is_rsp)
 		return;
 	}
 	addr = be32(p + 14);
-	if (addr > FLASH_SIZE - CHUNK || !(dev = get_device("xspi_nor")) || !(d = z_malloc(CHUNK))) return;
+	if (addr > FLASH_SIZE - CHUNK || !(dev = get_device("xspi_nor")) || !(d = try_malloc(CHUNK))) return;
 	((int (*)(u32 *, u32, u8 *, u32))((u32 *)dev[1])[1])(dev, addr, d, CHUNK);
 	if ((b = pdu_new(sess, 1, 12, 0x20))) {
 		add_be16(b + 8, 4 + CHUNK); add_be32(b + 8, addr); add_mem(b + 8, d, CHUNK);

@@ -3,6 +3,8 @@
 
 #define work_init   FN(void,0xbf077844,void*,void*)
 #define work_submit FN(int,0xbf07791c,void*,void*,int)
+/* Inlined into vendor(), these would add their stack frames to every request passed on. */
+#define NOINLINE __attribute__((noinline))
 #define WORK_Q ((void *)0xbfc293f8)
 struct reg { u32 *sess; u32 conn; u8 tid; };
 struct meta {
@@ -59,11 +61,11 @@ static void notify(void *w)
 	}
 }
 
-/* First use allocates; a failed allocation is retried on the next call. */
+/* First use allocates; with too little memory left, the next call tries again. */
 static struct meta *get_meta(void)
 {
 	struct meta *m = META; u32 i;
-	if (!m && (m = z_malloc(sizeof(*m)))) {
+	if (!m && (m = try_malloc(sizeof(*m)))) {
 		for (i = 0; i < sizeof(*m); i++) ((u8 *)m)[i] = 0;
 		work_init(m->work, (void *)notify);
 		META = m;
@@ -107,7 +109,7 @@ static const u8 *attr(struct meta *m, u32 id, u8 *num, u32 *len)
 	*len = n; return s;
 }
 
-static void register_track_change(void *sess)
+static NOINLINE void register_track_change(void *sess)
 {
 	struct meta *m; struct reg *r; u8 *b = track_pdu(sess, 15);
 	if (!b) return;
@@ -120,7 +122,7 @@ static void register_track_change(void *sess)
 }
 
 /* p is the AV/C frame: the attribute count is at 18, the requested IDs follow. */
-static void send_attributes(void *sess, const u8 *p, u32 inlen)
+static NOINLINE void send_attributes(void *sess, const u8 *p, u32 inlen)
 {
 	u8 *b, *head, num[12]; void *sb; const u8 *s; u32 i, id, len, left, plen = 3, cnt = 0, n = p[18];
 	if (inlen < 19 + 4 * n || !(b = pdu_new(sess, 1, 12, 0x20))) return;

@@ -49,6 +49,7 @@ except ImportError:
 READY = Uc and shutil.which("mips64-linux-gnu-gcc") and mp.STOCK.exists() and mp.MATRIX.exists()
 SESSION, RING, STOP = 0xBFC40000, 0xBFC50000, 0xBFC7F800
 WORK_QUEUE = 0xBFC293F8
+FREE_PAGES = 0xBFC2923C  # the heap's count of free 2 KiB pages
 RING_SIZE = 600
 
 
@@ -71,7 +72,8 @@ class Module:
         self.vendor = struct.unpack_from("<I", zephyr, mp.VENDOR_PTR - mp.BASE)[0]
         self.reply_buffer, self.flash = reply_buffer, flash
         self.heap, self.live, self.acks, self.sent = 0xBFC60000, 0, 0, []
-        self.memory = self.buffers = True
+        self.buffers = True
+        self.free_pages(7)
         self.guards = []
         self.app, self.messages = 0xBF099ED8, []  # "main"
         self.uc.hook_add(UC_HOOK_CODE, self._code)
@@ -86,6 +88,9 @@ class Module:
     def word(self, address):
         return struct.unpack("<I", self.read(address, 4))[0]
 
+    def free_pages(self, count):
+        self.write(FREE_PAGES, [count])
+
     def _args(self):
         return [self.uc.reg_read(r) for r in (UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3)]
 
@@ -97,11 +102,11 @@ class Module:
         address = (address | 0xA0000000) & 0xFFFFFFFF
         a0, a1, a2, a3 = self._args()
         if address == 0xBF015384:  # z_malloc
-            self.live += self.memory
-            self._return(self.heap if self.memory else 0)
-            if self.memory:
-                self.write(self.heap, b"\xee" * (a0 + 16))
-                self.guards.append(self.heap + a0)
+            assert self.read(FREE_PAGES, 1)[0] >= 2, "allocation could panic the module"
+            self.live += 1
+            self._return(self.heap)
+            self.write(self.heap, b"\xee" * (a0 + 16))
+            self.guards.append(self.heap + a0)
             self.heap += (a0 + 16 + 7) & ~7
         elif address == 0xBF015394:  # z_free
             self.live -= 1
@@ -201,6 +206,7 @@ class Module:
         """Build the app list and launch the default transmitter app; returns its name."""
         self.call(0xBF073DFC)  # clear .bss
         self.call(0xBF073E18)  # copy .data
+        self.free_pages(7)
         self.write(0xBFC28718, [1])  # transmitter mode
         self.call(0xBF0097B0)
         self.call(0xBF0096A4)
@@ -543,12 +549,13 @@ class TestMetadata(unittest.TestCase):
         self.m.track(b"Three")
         self.assertEqual([r[:2] for r in self.m.run_work()], [(1, 13), (4, 13)])
 
-    def test_no_memory_is_retried(self):
-        self.m.memory = False
-        self.m.track(b"One")
-        self.assertEqual(self.register(), [(5, 15, 0x31, b"\x02" + bytes(8))])
-        self.assertEqual((self.m.run_work(), self.m.attributes(1)), ([], {1: b""}))
-        self.m.memory = True
+    def test_low_memory_is_retried(self):
+        for pages in (0, 1):
+            self.m.free_pages(pages)
+            self.m.track(b"One")
+            self.assertEqual(self.register(), [(5, 15, 0x31, b"\x02" + bytes(8))])
+            self.assertEqual((self.m.run_work(), self.m.attributes(1), self.m.live), ([], {1: b""}, 0))
+        self.m.free_pages(2)
         self.m.track(b"Two")
         self.assertEqual((self.m.attributes(1), self.m.live), ({1: b"Two"}, 1))
 
@@ -719,6 +726,12 @@ class TestDump(unittest.TestCase):
                             module_dump.main()
                         self.assertFalse(out.exists())
 
+    def test_low_memory_gives_no_reply(self):
+        self.m.free_pages(1)
+        self.assertEqual(self.exchange(module_dump.request(1, 0)), [])
+        self.m.free_pages(2)
+        self.assertEqual(len(self.exchange(module_dump.request(1, 0))), 1)
+
     def test_flash_bounds(self):
         last = module_dump.FLASH_SIZE - 256
         self.assertEqual(module_dump.chunk_from(self.exchange(module_dump.request(1, last))[0], 1, last), self.flash[last:])
@@ -803,7 +816,45 @@ class TestCheck(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "not 2 MiB"):
                 check(self.flash(self.stock, self.dump_image)[:-1])
 
-    def test_restore_command_line(self):
+    def test_update_must_fit_the_running_firmware(self):
+        def put(at, value):
+            return lambda plain: plain.__setitem__(slice(at, at + len(value)), value)
+
+        def fits(flash, update=self.dump_image):
+            return module_check.check_fits(flash, update, self.matrix)[0]
+
+        newer = mp.build(self.stock, self.matrix, "stock", 0x70702)[0]
+        files = mp.parse_aota(self.stock)
+        stock = mp.cipher_for(files, self.matrix)
+        other = mp.Cipher(self.matrix, random.Random(3).randbytes(32))
+        rekeyed = mp.build_aota(self.stock, {n: other.encrypt(stock.decrypt(files[n][2])) for n in module_check.SLOTS[0]}, 0x70700)
+
+        self.assertEqual((fits(self.flash(self.stock)), fits(self.flash(None, self.stock))), (0, 1))
+        self.assertEqual(fits(self.flash(self.edited("mbrec.bin", put(0x800, b"\xff")))), 0)
+        self.assertEqual(fits(self.flash(self.stock, self.dump_image), newer), 1)
+        for reason, flash in (
+            ("no complete firmware", self.flash()),
+            ("not above the running 0x70701", self.flash(self.dump_image)),
+            ("not above the running 0x70702", self.flash(self.stock, newer)),
+            ("different board name", self.flash(self.edited("param.bin", put(0x1CC, b"other")))),
+            ("different partition table", self.flash(self.edited("param.bin", put(0x40, b"\xff")))),
+            ("different cipher key", self.flash(rekeyed)),
+            ("different boot signing key", self.flash(self.edited("mbrec.bin", put(0x3C, b"\0")))),
+            ("different boot signing key", self.flash(self.edited("mbrec.bin", put(0x23F, b"\0")))),
+        ):
+            with self.subTest(reason), self.assertRaisesRegex(SystemExit, reason):
+                fits(flash)
+
+    def test_boot_signing_key(self):
+        """An RSA-2048 public key: -1/n mod 2^32, n, then R^2 mod n for R = 2^2048."""
+        files = mp.parse_aota(self.stock)
+        key = mp.cipher_for(files, self.matrix).decrypt(files["mbrec.bin"][2])[module_check.BOOT_KEY]
+        inverse, n, square = (int.from_bytes(key[a:b], "little") for a, b in ((0, 4), (4, 260), (260, 516)))
+        self.assertEqual(n.bit_length(), 2048)
+        self.assertEqual((inverse * n + 1) % 2 ** 32, 0)
+        self.assertEqual(square, 2 ** 4096 % n)
+
+    def test_command_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             dump, installed, out = (Path(tmp) / n for n in ("flash.bin", "dump.hex", "original.hex"))
             dump.write_bytes(self.flash(self.stock, self.dump_image))
@@ -826,6 +877,13 @@ class TestCheck(unittest.TestCase):
                     run(*args)
                 self.assertFalse(out.exists())
             self.assertIn("PASS: the original firmware is in the dump", run(installed))
+            with self.assertRaisesRegex(SystemExit, "takes no INSTALLED"):
+                run(installed, "--fits", installed)
+            with self.assertRaisesRegex(SystemExit, "not above"):
+                run("--fits", installed)
+            dump.write_bytes(self.flash(self.stock))
+            self.assertIn("PASS: the update fits this module", run("--fits", installed))
+            dump.write_bytes(self.flash(self.stock, self.dump_image))
             run(installed, "--restore", out, "--version-code", "0x70702")
             built = out.read_bytes()
             self.assertEqual(built, mp.build(self.stock, self.matrix, "stock", 0x70702)[0])
