@@ -20,7 +20,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 2,700 of its 6,532 bytes free, `trace` has 1,772.
+The module patch has 2,488 of its 6,532 bytes free, `trace` has 1,560.
 
 ## Player list on a browsing channel
 
@@ -36,13 +36,13 @@ The only mandatory feature still missing. It needs a second L2CAP channel in Enh
 
 - Services register at run time for any PSM (`0xbf0455d8`). AVRCP does so at one call (`0xbf04c864`), which can register PSM `0x1b` as well.
 - Each channel has its own table of handlers, so the browsing channel stays apart from the control channel.
-- The Target's service record is a table of five attributes, reached through a pointer and a count (`0xbf0c4aa4`). A longer copy in the
-  patch can add the required Additional Protocol Descriptor List.
+- The Target's service record is a [table in the patch](avrcp-module-patch.md#service-record), which can take the required
+  Additional Protocol Descriptor List.
 - Timers and spare memory are already in use by the patch.
 
 Work: the feature reply, channel configuration, one frame in flight with checksum, acknowledgement and resend, then GetFolderItems for the
-player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. It fits `meta`, with 404 bytes to spare, but not
-`trace`, which is 524 bytes short. **Hypothesis:** the finished code still fits. The draft has not run, and fixes usually add code.
+player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. It fits `meta`, with 192 bytes to spare, but not
+`trace`, which is 736 bytes short. **Hypothesis:** the finished code still fits. The draft has not run, and fixes usually add code.
 
 Risk: once the module announces the mode, a receiver may ask for it on another channel, where the stock code would accept and then fail. The
 patch must refuse it there. This touches the code that sets up every Bluetooth connection, so it belongs in its own image and its own flash.

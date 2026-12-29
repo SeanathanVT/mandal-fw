@@ -34,7 +34,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 3,832 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,044 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist, track number, number of tracks and total time |
@@ -43,6 +43,7 @@ The version code must be higher than the installed one, or the updater skips the
 | `0xbf04cfa2` | The call that reports play, pause and stop goes to `play_state` |
 | `0xbf055f7e` | The settings lookup goes to `get_setting`, which returns `AGPTEK M3PL` for the device name (`BT_NAME`). The name stored in flash does not change |
 | `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0013` (category 1, player, with application settings). **Hypothesis:** some Controllers need it before they ask for metadata |
+| `0xbf045b2e`, `0xbf045b40` | The Target's service record has eight attributes instead of five, [see below](#service-record) |
 | `0xbf073e14` | The startup clear covers 4 more bytes, `0xbfc2b53c`, which hold the patch's pointer |
 
 Every request gets an answer:
@@ -119,6 +120,29 @@ A receiver that registers for `BatteryStatusChanged` gets the player's battery s
 - The player reports only while a song plays or is paused. AVRCP has no percentage.
 
 Emulator tests only.
+
+### Service record
+
+A receiver reads the AVRCP Target record before it uses the profile. The stock record has no names and no browse group. `meta` adds
+three attributes. AVRCP requires none of them:
+
+| Attribute | Value |
+|---|---|
+| Browse group list (`0x0005`) | Public browse root (`0x1002`), so a search for all public services finds the record |
+| Service name (`0x0100`) | `AV Remote Control Target` |
+| Provider name (`0x0102`) | `AGPTEK` |
+
+The reason is in the traces of
+[Koensayr's investigation](https://github.com/SeanathanVT/koensayr/blob/main/docs/INVESTIGATION.md):
+
+- A Kia EV6 registered for no events in one capture, and 143 times in the next, after a provider name was added to the player's
+  record (Trace 78). **Hypothesis:** the name helps. It is not the only factor: the car also registered in an older capture without
+  the name, and did not in a later one with it.
+- That change had replaced the browse group list. A Chevrolet Bolt EV then read the capabilities and sent nothing more (Trace 87).
+  So the record needs both.
+
+The new table is in the patch (`target_record`). The stock code that registers the record (`0xbf045b1c`) gets its address and length.
+Emulator tests only: the module's own SDP server returns all eight attributes, also in several parts to a receiver with a small limit.
 
 ### Compared with the specification
 

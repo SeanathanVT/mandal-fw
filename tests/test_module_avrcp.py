@@ -272,6 +272,28 @@ class Module:
         self.call(0xBF0096A4)
         return self.app_name()
 
+    def service_record(self, uuid, mtu):
+        """Register the AVRCP Target record, then read it as a receiver does: a search by UUID, for all attributes."""
+        self.call(0xBF073DFC)  # clear .bss
+        self.call(0xBF073E18)  # copy .data
+        self.call(0xBF045B1C)
+        channel, request, reply, out, state = 0xBFC7E700, 0xBFC41000, 0xBFC70000, b"", b"\0"
+        self.stubs[0xBF06E0E0] = 0  # send the reply
+        self.write(channel, bytes(256))
+        self.write(channel + 70, struct.pack("<H", mtu))
+        while True:
+            data = bytes.fromhex("3503 19 %04x" % uuid) + b"\xff\xff" + bytes.fromhex("3505 0a 0000ffff") + state
+            self.write(request + 0x100, data)
+            self.write(request, bytes(8) + p32(request + 0x100) + struct.pack("<HH", len(data), 1024) + p32(request + 0x100))
+            self.call(0xBF06ED18, channel, request, 1)
+            answer = self.read(self.word(reply + 8), struct.unpack("<H", self.read(reply + 12, 2))[0])
+            assert len(answer) + 5 <= mtu, "reply is larger than the receiver's limit"
+            size = struct.unpack(">H", answer[:2])[0]
+            out, state = out + answer[2:2 + size], answer[2 + size:]
+            assert len(state) == 1 + state[0]
+            if not state[0]:
+                return out
+
     def next_app(self):
         self.call(0xBF0570B4, 0, 1, 0)
         return self.app_name()
@@ -328,6 +350,22 @@ def parse(reply):
     size = struct.unpack(">H", reply[11:13])[0]
     assert len(reply) == 13 + size
     return reply[0] >> 4, reply[3] & 15, reply[9], reply[13:]
+
+
+def element(data):
+    """One SDP data element: (its value, the bytes after it). Numbers and UUIDs become int."""
+    kind, size = data[0] >> 3, data[0] & 7
+    skip = 1 + max(size - 4, 0)
+    size = 1 << size if size < 5 else int.from_bytes(data[1:skip], "big")
+    value, rest = data[skip:skip + size], data[skip + size:]
+    assert len(value) == size
+    if kind != 6:
+        return value if kind == 4 else int.from_bytes(value, "big"), rest
+    items = []
+    while value:
+        item, value = element(value)
+        items.append(item)
+    return items, rest
 
 
 def player_utf8(text):
@@ -429,6 +467,7 @@ class TestUpdateFiles(unittest.TestCase):
         files = mp.parse_aota(raw)
         stock = mp.cipher_for(files, matrix).decrypt(files["zephyr.bin"][2])
         for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.VENDOR_PTR, mp.PLAY_STATE_CALL, mp.SETTING_CALL, mp.SDP_FEATURES,
+                        mp.SDP_RECORD_PTR, mp.SDP_RECORD_COUNT,
                         mp.BSS_END_LITERAL, *mp.TRACE_CALLS):
             other = bytearray(stock)
             other[address - mp.BASE] ^= 1
@@ -455,7 +494,7 @@ class TestUpdateFiles(unittest.TestCase):
         """Every site outside the new code, with its bytes before and after."""
         stock = mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
         app = {0xBF0096E8: ("3e18cb5c", "00650065"), 0xBF09AC70: ("00000004", "00000000")}
-        meta = {0xBF0B00A4: ("0200", "1300"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf")}
+        meta = {0xBF0B00A4: ("0200", "1300"), 0xBF045B2E: ("056a", "086a"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf")}
         for image, sites in (("dump", app), ("meta", app | meta), ("trace", app | meta)):
             zephyr = mp.build(*stock_and_matrix(), image, 0x70701)[1]
             self.assertEqual(len(zephyr), len(stock))
@@ -464,7 +503,7 @@ class TestUpdateFiles(unittest.TestCase):
                 for case in (0x12B34, 0x12B58):
                     self.assertEqual(zephyr[case + 6:case + 0x16], b"\0\x65" * 8)
             rest = bytearray(zephyr)
-            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x12B58, 0x12B6E), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82)] * (image != "dump")
+            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x12B58, 0x12B6E), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82), (0x45B40, 0x45B44)] * (image != "dump")
             code += [(0x4BF1C, 0x4BF20), (0x12408, 0x1240C), (0x124C0, 0x124C4), (0x10572, 0x10576)] * (image == "trace")
             for start, end in code:
                 rest[start:end] = stock[start:end]
@@ -531,6 +570,15 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(read(name, old, 11), (11, old[:11] + b"\xee" * 5))
         self.assertEqual(read(name, b"", 32), (0, b"\xee" * 16))
         self.assertEqual(read(name + 1, old, 32), (14, old + b"\xee" * 2))
+
+    def test_service_record(self):
+        want = {0: 0x10000, 1: [0x110C], 4: [[0x100, 0x17], [0x17, 0x104]], 5: [0x1002], 9: [[0x110E, 0x106]],
+                0x100: b"AV Remote Control Target", 0x102: b"AGPTEK", 0x311: 0x13}
+        for uuid, mtu in itertools.product((0x110C, 0x1002, 0x0100), (48, 100, 672)):
+            with self.subTest(uuid=hex(uuid), mtu=mtu):
+                (record,), rest = element(self.m.service_record(uuid, mtu))
+                self.assertEqual((rest, record[::2]), (b"", sorted(want)))
+                self.assertEqual(dict(zip(record[::2], record[1::2])), want)
 
     def test_query_before_any_track(self):
         self.assertEqual(self.m.attributes(1, 2), {1: b"", 2: b""})

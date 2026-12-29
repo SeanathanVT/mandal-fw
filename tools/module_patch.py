@@ -51,6 +51,7 @@ VENDOR_PTR, OLD_VENDOR = 0xBF0B2450, 0xBF04C2B5
 UART_CASES, UART_CASE_LEN = {0xBF012B34: "meta_rx", 0xBF012B58: "position_rx"}, 0x16
 PLAY_STATE_CALL, OLD_PLAY_STATE = 0xBF04CFA2, 0xBF04C7AC
 SDP_FEATURES = 0xBF0B00A4
+SDP_RECORD_PTR, OLD_SDP_RECORD, SDP_RECORD_COUNT = 0xBF045B40, 0xBF0B0040, 0xBF045B2E
 SETTING_CALL, READ_SETTING = 0xBF055F7E, 0xBF056150
 # {call address: (original function, its wrapper in trace.c)}
 TRACE_CALLS = {
@@ -234,6 +235,8 @@ def patch_zephyr(stock, image):
         put(PLAY_STATE_CALL, jal(OLD_PLAY_STATE), jal(symbols["play_state"]))
         put(SETTING_CALL, jal(READ_SETTING), jal(symbols["get_setting"]))
         put(SDP_FEATURES, b"\x02\x00", b"\x13\x00")  # AVRCP Target category 1 (player) with player settings
+        put(SDP_RECORD_PTR, struct.pack("<I", OLD_SDP_RECORD), struct.pack("<I", symbols["target_record"]))
+        put(SDP_RECORD_COUNT, bytes.fromhex("056a"), bytes.fromhex("086a"))  # li v0, number of attributes
         put(BSS_END_LITERAL, struct.pack("<I", BSS_END), struct.pack("<I", BSS_END + 4))
     if image == "trace":
         for address, (function, wrapper) in TRACE_CALLS.items():

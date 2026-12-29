@@ -67,6 +67,23 @@ int get_setting(const char *key, char *out, int size)
 	return sizeof(name);
 }
 
+/* The AVRCP Target service record, with the stock image's five attributes and three more: 5, 0x100 and 0x102. */
+struct element { u8 type; u32 size, total; const void *data; };
+enum { UINT16 = 0x09, UINT32 = 0x0a, UUID16 = 0x19, TEXT = 0x25, SEQUENCE = 0x35 };
+static const u16 public_browse_root = 0x1002;
+static const struct element browse_group = { UUID16, 2, 3, &public_browse_root };
+#define TEXT_ELEMENT(s) { TEXT, sizeof(s) - 1, sizeof(s) + 1, s }
+const struct { u16 id; struct element value; } target_record[] = {
+	{ 0x000, { UINT32, 4, 5, (void *)0xbfc27474 } },     /* record handle */
+	{ 0x001, { SEQUENCE, 3, 5, (void *)0xbf0b0150 } },   /* service class */
+	{ 0x004, { SEQUENCE, 16, 18, (void *)0xbf0b00e0 } }, /* protocols */
+	{ 0x005, { SEQUENCE, 3, 5, &browse_group } },
+	{ 0x009, { SEQUENCE, 8, 10, (void *)0xbf0b00a8 } },  /* profile version */
+	{ 0x100, TEXT_ELEMENT("AV Remote Control Target") }, /* service name */
+	{ 0x102, TEXT_ELEMENT("AGPTEK") },                   /* provider name */
+	{ 0x311, { UINT16, 2, 3, (void *)0xbf0b00a4 } },     /* supported features */
+};
+
 /* The value of an AVRCP setting: 1 is off, repeat has 2 for one song and 3 for all, shuffle has 2 for on. */
 static u8 setting(u8 mode, u32 id) { return 1 + (id == REPEAT_ATTRIBUTE ? mode & REPEAT : mode / SHUFFLE); }
 
