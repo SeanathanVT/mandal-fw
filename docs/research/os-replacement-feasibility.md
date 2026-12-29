@@ -209,7 +209,7 @@ The route to metadata is therefore a module firmware patch, scoped in
 [avrcp-module-patch.md](avrcp-module-patch.md). It can be developed offline. Flashing is blocked
 until the M3PL's own module image can be identified, backed up and restored.
 
-AVRCP **absolute volume** is built in but does not link to a Sonos
+AVRCP **absolute volume** works with a Sonos. **Confirmed**
 ([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)).
 
 ---
@@ -253,7 +253,7 @@ project — and it leaves the AVRCP-metadata goal untouched.
    `.ap` modules. The repack round trip is already script-verified
    ([INVESTIGATION.md](../INVESTIGATION.md) §8, [first-patch.md](first-patch.md)). This improves
    the device within its hardware limits and is fully reversible by reflash.
-2. **AVRCP absolute volume**: enabled in the firmware (`BTSTACK_AVRCP_VOLUME_SYNC = 1`), but it does not link to a Sonos.
+2. **AVRCP absolute volume**: works (`BTSTACK_AVRCP_VOLUME_SYNC = 1`). **Confirmed.**
 3. **A custom bare-metal/RTOS replacement OS** — theoretically possible (a02-os precedent), large
    effort, **no AVRCP metadata**, performance capped by the silicon. Only worth it if the goal is
    "a different OS experience," not "AVRCP metadata."

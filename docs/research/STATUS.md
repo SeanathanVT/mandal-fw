@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It runs on the spare unit, and the Sonos app shows title, artist and album. The first song shows no info, and the volume is not linked; a diagnostic image, `trace`, is built to find out why. A player patch for song titles and album order is built and passes its emulator tests ([player-metadata.md](player-metadata.md)). The Phase 4 stock reflash test passed on the spare unit. The player patch runs there. Next: flash `trace`.)
+Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It runs on the spare unit, and the Sonos app shows title, artist and album. Absolute volume works. The first song after connecting shows its info 14 to 18 seconds late, together with its sound; the `trace` image shows that the Sonos has the tags by then. A player patch for song titles and album order is built and passes its emulator tests ([player-metadata.md](player-metadata.md)). The Phase 4 stock reflash test passed on the spare unit. The player patch runs there. Next: track number, track count and position.)
 
 ## Confirmed
 
@@ -40,7 +40,7 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 
 - **Module backup tools built and emulated** ([module-recovery.md](module-recovery.md#offline-checks), 2026-12-26): [`tools/module_shell.py`](../../tools/module_shell.py) reads the flash through the debug shell, and the emulated A09/A16 shell code answers its commands. [`tools/module_adfu.py`](../../tools/module_adfu.py) reads it over USB in recovery mode with a read-only RAM program; the boot ROM side is simulated. Not run on hardware. No tool writes the module's flash through the board.
 
-- **Player tag path mapped, patch built and emulated** ([player-metadata.md](player-metadata.md), 2026-12-29): the player overwrites every song title with the file name, and sorts albums by it when track numbers are UTF-16. [`tools/player_patch.py`](../../tools/player_patch.py) fixes both in four apps. Not run on hardware.
+- **Player tag path mapped, patch built and emulated** ([player-metadata.md](player-metadata.md), 2026-12-29): the player overwrites every song title with the file name, and sorts albums by it when track numbers are UTF-16. [`tools/player_patch.py`](../../tools/player_patch.py) fixes both in four apps. It runs on the spare unit (2026-12-29).
 
 - **The stock package can overwrite the touch controller's firmware** ([firmware-map.md](firmware-map.md#touch-controller-firmware), 2026-12-29): at startup the player writes `ctsxx.bin` to the chip when the versions differ, and the package holds an older version than the units. Images for flashing must be built with `--from-device`. This replaces the 2026-12-24 decision to build from the stock files by default.
 
@@ -69,5 +69,5 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 8. ~~Phase 5 test with a new alarm sound~~ Dropped 2026-12-29 ([first-patch.md](first-patch.md)): the player patch (item 12) is the first patch.
 9. ~~Module identification: capture `btmon`~~ Done 2026-12-25 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 10. Finish the metadata checks on the spare unit with the second version of `meta` (installed 2026-12-29): play status, position, track changes, a resumed track, non-English tags, and long playback. `dump` and `meta` were flashed on 2026-12-29 ([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)). The original module firmware is gone from that unit, because a new image erases the old one at its first start. Any further flash needs its own approval.
-11. Find the causes of the [two open faults](avrcp-module-patch.md#changes-in-meta) with the `trace` image ([module-flash.md](../module-flash.md#9-log-what-a-receiver-asks)).
+11. Compare the [first song's delay](avrcp-module-patch.md#changes-in-meta) on a Sonos with the same test from a phone.
 12. Player patch ([player-metadata.md](player-metadata.md#the-patch)): installed on the spare unit 2026-12-29; titles and album order are right. Still open: confirm the revert, which completes the Phase 5 test.

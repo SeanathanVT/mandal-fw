@@ -1,7 +1,7 @@
 # Flashing the Bluetooth module (spare unit only)
 
 How to install the `dump` image on a spare M3PL, check its Bluetooth module, and then try the track
-metadata patch. **All steps except 7 and 9 have run on one spare unit (2026-12-29).** What the images
+metadata patch. **All steps except 7 have run on one spare unit (2026-12-29).** What the images
 change, and why:
 [avrcp-module-patch.md](research/avrcp-module-patch.md).
 
@@ -220,7 +220,8 @@ A Linux laptop is a poor receiver for this test: BlueZ closed the control channe
 
 ## 9. Log what a receiver asks
 
-The `trace` image is `meta` plus a log in the module's memory. It shows why a receiver misses track info or volume.
+The `trace` image is `meta` plus a log in the module's memory. It shows which track info and volume
+messages a receiver and the module exchange.
 
 1. Build it with a version code above the installed one, then repeat step 3 with `trace.hex`:
 
@@ -240,7 +241,7 @@ The `trace` image is `meta` plus a log in the module's memory. It shows why a re
 
 6. Put the laptop back as in step 5.
 
-The log keeps the last 96 entries. Flash `meta` again, with a higher version code, when you are done.
+The log keeps the last 96 entries, and each volume press takes four. Flash `meta` again, with a higher version code, when you are done.
 
 ## Undo
 

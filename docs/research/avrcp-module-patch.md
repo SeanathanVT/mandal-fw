@@ -133,8 +133,13 @@ within a track makes the position wrong.
   gets the text. Cause, limits and a player patch: [player-metadata.md](player-metadata.md).
 - **The second version of `meta` runs** (version code `0x70704`). The Sonos app shows title, artist and
   album; its web app shows no album. Play status, position and the other new answers have not been checked on hardware.
-- **Two faults are open** (same setup). The first song after connecting shows no track info until the next track change.
-  The player's volume buttons change the loudness, but the volume shown by the Sonos does not follow. `trace` exists to find both causes.
+- **Absolute volume works.** In `trace` logs, a Sonos accepts every level the module sends within about 50 ms, and its iOS app
+  follows the player's volume buttons. Its web app does not.
+- **A Sonos shows the first song late, together with its sound.** After connecting, both start about 14 to 18 seconds into the
+  first song (human timing), also when the player was connected for 88 seconds before it. The log shows the Sonos asking for the
+  tags and getting them within 30 ms of the song's notice. In the second `btmon` capture, the first song's audio leaves the
+  player within 0.5 seconds of its notice. So the delay is in the Sonos. **Hypothesis:** the player's silent stream between
+  connecting and the first song causes it. A phone that starts its first song much faster on the same Sonos would support that.
 
 The two captures are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
 
@@ -151,7 +156,8 @@ that message are not logged. A restart clears it. An entry holds a time, the mes
 bytes. It holds no song text, addresses or keys. Repeated messages raise a counter. A GetElementAttributes request
 with the identifier `MNDT` plus an entry number returns up to 15 entries.
 
-It passes its emulator tests and has not run on hardware.
+**Confirmed** (spare unit, 2026-12-29): it installs with version code `0x70705`, logs a Sonos session, and reports the name
+`AGPTEK M3PL`. The log is read back from a laptop.
 
 ## Changes in `dump`
 
@@ -288,4 +294,4 @@ Each step needs the human's approval and stops the sequence if it fails. Each ne
    spare unit cannot do it.
 3. `meta`: a receiver shows title, artist and album, and follows track changes. **Installed** on the spare unit, second
    version; all three appear in the Sonos app.
-4. `trace`: shows what a receiver and the module exchange for the [open faults](#changes-in-meta).
+4. `trace`: logs what a receiver and the module exchange. **Installed** on the spare unit.

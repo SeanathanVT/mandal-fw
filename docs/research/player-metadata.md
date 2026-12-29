@@ -1,7 +1,7 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its two main faults.
-**The patch is built and passes its emulator tests. It has not run on hardware.**
+**The patch passes its emulator tests and runs on one spare unit (2026-12-29).** Titles and album order are right there.
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:
