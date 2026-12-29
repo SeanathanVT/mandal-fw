@@ -1,7 +1,7 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**, apart from the genre changes and the longer Bluetooth texts, which only pass their emulator tests.
+**It runs on one spare unit (2026-12-29)**, apart from genres from ID3v2.2 files, disc order and long Bluetooth texts, which only pass their emulator tests.
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:
@@ -83,7 +83,7 @@ Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
 **Version text.** System Info shows `MDL-` and the value of `--version` (default `dev`) instead of `AGP-M3-V1.0`. The date stays
 `2025/07/04`, so it still names the stock firmware below the patch. **Confirmed** (static): both texts are entries `0x94` and
 `0x95` of `config.bin`, and among the `.ap` apps only the About screens of `setting.ap` read them (`0x180a15c6`, `0x182612fc`). The new
-text stays inside the 12 bytes of the old one, so it holds at most 11 characters. **Hypothesis:** the screen shows it; would confirm: a flash.
+text stays inside the 12 bytes of the old one, so it holds at most 11 characters. **Confirmed** (spare unit, 2026-12-29): the screen shows `MDL-dev`.
 
 - A song without a track number uses the digits that start its file name. Without those, it sorts after the others by title.
 - The sort number is one byte. Discs mix if one before the last has more than 36 tracks, and numbers above 254 count as 254.
@@ -111,7 +111,7 @@ patched module takes the first 20 bytes of the genre and no track numbers from t
 **Memory.** The raw texts are read into 460 bytes of the sender's own bank (`0x1a171abc`), where the stock converter kept its output.
 **Confirmed** (bank tables of all apps, emulator): during playback only `mengine.ap` puts code in that area, and the reader does not switch
 that bank. The packet buffer grows by 32 bytes, to `0x304efb`. **Hypothesis:** those bytes are free. No app or driver refers to them, and
-`video.ap` uses the area only from `0x304f00`. Playing songs and a video on the unit would confirm it.
+`video.ap` uses the area only from `0x304f00`. Songs play and their tags arrive intact on the spare unit (2026-12-29). Playing a video there, then a song, would test the rest.
 
 Seven bytes of variables are at `0x200a88`-`0x200a8e`, between two variables of the stock app that the code refers to.
 No reference to them exists in `mengine.ap`. **Confirmed** (spare unit, 2026-12-29): with the patch, songs play, pause, skip, seek and

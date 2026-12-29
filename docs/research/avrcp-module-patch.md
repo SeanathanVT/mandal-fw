@@ -73,8 +73,13 @@ never returns a blank or mixed track. `TrackChanged` reports `0xffffffffffffffff
 new track, and when the player reports a seek of more than 2 seconds. The player and the list of players never change, so their two
 events only get the first (interim) answer.
 
-**Not on hardware yet:** SetAddressedPlayer, the position notices, the two player events and the 52-byte genre packet pass their
-emulator tests only.
+**Confirmed** (spare unit, 2026-12-29, version code `0x70707`): with all events offered, a Sonos registers for `PlaybackStatusChanged`,
+`TrackChanged` and `AddressedPlayerChanged`, and gets the interim answer to each. It does not register for the position or the list of players, and does not
+send SetAddressedPlayer. Those three pass their emulator tests only. Pause, play, next and previous in the Sonos app control the
+player (human test).
+
+**Known fault:** a new connection starts with play status "stopped", as in the stock image, also when the song is paused. It is right after
+the next play or pause.
 
 ### Compared with the specification
 
@@ -91,9 +96,8 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 | `PlaybackPositionChanged` | Optional | Yes |
 | Player settings, group navigation, browsing, cover art | Optional | No |
 
-So `meta` is not fully compliant: the player list is missing. It needs a second L2CAP channel in Enhanced Retransmission Mode. **Hypothesis:** the module's stack cannot
-open one without new code. Its log strings name a handler for one channel option, the MTU (`l2cap_br_conf_opt_mtu`),
-and none for retransmission modes. Disassembly of the channel setup would confirm it.
+So `meta` is not fully compliant: the player list is missing. It needs a second L2CAP channel in Enhanced Retransmission Mode, which the
+module does not support without new code. What each missing item would take: [avrcp-gaps.md](avrcp-gaps.md).
 
 **The position is the module's own clock.** It starts at each track change and stops on pause. The stock player never sends
 the elapsed time (`0x32`), so with it the position is wrong after a seek. The patched player sends it after a seek and when a
@@ -101,7 +105,7 @@ receiver connects, in whole seconds.
 
 **Track numbers arrive inside the genre packet.** Its last three bytes are a zero, the track number and the number of tracks. The
 patched player sends 52 bytes, with at most 40 of genre. Its first version sent 20, the size of the stock packet, with at most
-17 of genre. The module accepts both, and reads the numbers only after that zero, so a long genre from an unpatched player is not taken for a number. **Confirmed** on the spare unit (2026-12-29, version code `0x70706`): the module serves the numbers and
+17 of genre. The module accepts both (**Confirmed** for 52 bytes on the spare unit: genre `Punk`, track 3 of 15), and reads the numbers only after that zero, so a long genre from an unpatched player is not taken for a number. **Confirmed** on the spare unit (2026-12-29, version code `0x70706`): the module serves the numbers and
 the position to a laptop. The Sonos asks for the numbers, and never asked for the position in the logs.
 
 **Confirmed** (static analysis of this image):
@@ -147,7 +151,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
 - **The title is always the file name, and the player cuts long text.** Both happen in the player, before the module
   gets the text. Cause, limits and a player patch: [player-metadata.md](player-metadata.md).
 - **The second version of `meta` runs** (version code `0x70704`). The Sonos app shows title, artist and
-  album; its web app shows no album. Play status, position and the other new answers have not been checked on hardware.
+  album; its web app shows no album. A laptop reads the play status and position from version code `0x70707`.
 - **Absolute volume works.** In `trace` logs, a Sonos accepts every level the module sends within about 50 ms, and its iOS app
   follows the player's volume buttons. Its web app does not.
 - **A Sonos shows the first song late, together with its sound.** After connecting, both start about 14 to 18 seconds into the
@@ -164,7 +168,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
 
 The two captures are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
 
-Cover art is not possible with this patch: the player's commands carry only text, numbers and times.
+Cover art is not possible with this patch: the player's commands carry only text, numbers and times ([details](avrcp-gaps.md#cover-art)).
 
 ## Changes in `trace`
 

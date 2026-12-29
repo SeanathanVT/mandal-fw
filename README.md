@@ -33,8 +33,8 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Song length and position | Sent, and right after you skip within a song | Works |
 | Connecting during a song | The current song is shown, not the one before it | Works |
 | Bluetooth name | `AGPTEK M3PL` instead of `ZS285AH_TARNS` | Works |
-| Genre | Sent, up to 40 characters | Untested |
-| Long names | Up to 72 characters of the title and 52 of the artist and album. Some file types and non-English letters fit fewer | Untested |
+| Genre | Sent | Works |
+| Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Untested |
 | Progress display | Regular position updates for devices that ask for them | Untested |
 
 ### Not possible yet
