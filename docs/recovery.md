@@ -15,9 +15,8 @@ against the device by the agent; the human executes and reports.
 - **Vendor path (Windows only):** long-press **Play ~10 s while connected** → Windows finds new
   hardware → install the tool's driver → in the tool keep **烧写固件 (uploading the firmware)**
   checked and **FLASH擦除 (FLASH erase) UNCHECKED** → click 下载 (download) when it turns green.
-- **On-device self-update (no USB tool):** stock firmware's Tools → Firmware upgrade reads
-  `UPGRADE.HEX` from the root of its internal disk. We can build it (`tools/repack.py`) and it
-  passes every check the updater performs. Untested on M3PL (Phase 5).
+- **On-device self-update:** not reachable. The updater is in the firmware, but the player's menus do not offer it
+  ([section 2](#2-on-device-self-update-upgradehex)).
 - **Linux/macOS rewrite (proven on sibling A02):** ADFU protocol via `actions_flash` + Rockbox
   `atjboottool`; a02-os rewrote A02 stock with all 115,196 sectors read back identical. Needs a
   M3PL port (flash driver `fwscf644.bin`, NAND-ID record) before use on this device.
@@ -57,17 +56,17 @@ Caveats:
   (2026-12-18). The software switch
   gives `10d6:10d6` (§6); the hold-Play forced-update mode is untested.
 
-## 2. On-device self-update (UPGRADE.HEX) — Phase 5 path
+## 2. On-device self-update (UPGRADE.HEX)
 
-The stock firmware reflashes itself: Tools → Firmware upgrade looks for `UPGRADE.HEX` in the
-root of the internal disk, decrypts it (`FWDec.al`), checks the NAND ID, writes the LFI
-(`FWIMAGE.FW`), then reads everything back and verifies header + every per-file checksum before
-reporting success. **Confirmed for the A02** (a02-os reversal of `fwupdate.AP` + `FWDec.al`);
-the M3PL carries the same module pair (`FWIM/fwupdate.AP`, `FWIM/FWDec.al`) — **Hypothesis**
-that the flow is identical; would confirm: disassembly (REA) or a device test.
+**Not reachable on the M3PL.** **Confirmed** (firmware 20250704, the spare unit's backup, and a human check of the Tools menu,
+2026-12-29):
 
-We build the file with [`tools/repack.py`](../tools/repack.py) and `--from-device`; it passes the replayed updater
-checks. **Untested on M3PL.** The first use is the [stock reflash test](#5-stock-reflash-test).
+- `tools.ap` has a "Firmware upgrade" item (`0x181a10a4`) that looks for `UPGRADE.HEX` on the internal storage only.
+- `tools.mcg` lists that item in its table of items, but in none of its 12 menus. The stock package and the unit are the same here.
+- The Bluetooth menu starts the same updater, `fwupdate.AP`, in a mode that installs `BTUPG.HEX` only (`0x18021000`).
+
+[`tools/repack.py`](../tools/repack.py) still builds `UPGRADE.HEX`. The `FWIMAGE.FW` it writes next to it is the image a USB
+write needs.
 
 ## 3. Linux/macOS ADFU rewrite (proven on sibling A02)
 
@@ -121,8 +120,8 @@ hence the PDF's warning).
 
 ## 5. Stock reflash test
 
-The test writes a unit's own firmware back to it through the player's upgrade menu. The content does not change, so a
-pass shows that the upgrade route works. It is the Phase 4 exit. Use a spare unit.
+The test writes a unit's own firmware back to it. The content does not change, so a pass shows that the write route
+works. It is the Phase 4 exit. Use a spare unit.
 
 **Risk:** an interrupted or bad write could leave the player unable to start. No tool in this repo can write it back over
 USB, and the vendor tool on Windows is untested on this player and flashes the stock package.
@@ -150,22 +149,15 @@ Settings → About Player → System Info.
 
 ### Step 4: flash (each flash needs its own approval)
 
-1. Charge the player fully. Copy your music off it if you have no other copy.
-2. Connect it by USB. Copy `work/reflash/UPGRADE.HEX` to the root of its **internal** storage, not to the SD card.
-3. Check that the hash of the copy matches the original, then eject the player and unplug it.
-4. Take the SD card out. Turn Bluetooth off.
-5. Open Tools → Firmware upgrade and confirm. Do not press anything or turn the player off until it reports a result.
-
-**If the upgrade is refused or fails:** leave the player on, write down the message, and stop.
-
-**If it seems stuck:** leave it on and report what the screen shows before you turn anything off.
+**Blocked: there is no tested way to write the image.** The player's menus do not offer the upgrade
+([section 2](#2-on-device-self-update-upgradehex)). The planned route is a USB write from Linux (section 3), which needs a writer for
+the M3PL.
 
 ### Step 5: check
 
 1. Restart the player and repeat step 3. All results must be the same.
-2. If `UPGRADE.HEX` is still on the player, delete it.
-3. Back up again as in step 1, and compare the two `lfi_full.bin` hashes. Equal hashes prove the write.
-4. Record the result in section 6.
+2. Back up again as in step 1, and compare the two `lfi_full.bin` hashes. Equal hashes prove the write.
+3. Record the result in section 6.
 
 ## 6. Result of the human test
 

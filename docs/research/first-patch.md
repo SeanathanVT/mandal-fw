@@ -45,8 +45,8 @@ would confirm: the flash test.
    — prints replaced names, verifies the LFI and replays the updater checks, writes
    `UPGRADE.HEX` (exits nonzero on any failure).
 2. Copy `UPGRADE.HEX` to the root of the player's internal disk (MSC mode).
-3. On the player: Tools → Firmware upgrade. It decrypts, checks the NAND ID, writes, reads
-   back and verifies before reporting success.
+3. Write it to the player. **Blocked:** the menu for this is hidden on the M3PL
+   ([recovery.md](../recovery.md#2-on-device-self-update-upgradehex)).
 4. Set an alarm and listen for the new sound. Revert: repeat 1–3 without `--replace`.
 
 ## Verification already done (script, not device)
