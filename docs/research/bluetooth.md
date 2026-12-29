@@ -320,6 +320,11 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
   - **Hypothesis (strong):** its firmware is from the same Actions project as the A09/A16 image.
     That image's `zephyr.bin` contains build paths under `project/zs285ah/`, but not the full name
     `ZS285AH_TARNS`. Reading the module's version code (`0x06` sub-type `3`) would test it.
+  - **Confirmed** (SDP query of the spare unit, 2026-12-29): the module's eight service records match the
+    A09/A16 image's apart from the record handles, which were not compared. Six are stored there as they
+    are. The other two contain four values that the image writes at startup (`0xbf05b67c`, `0xbf05b6f8`):
+    HID subclass `0xc0` and Device ID `10D6:B009`, source 2. The AVRCP Target record has SupportedFeatures
+    `0x0002`. This does not show that the two builds are the same.
 
 ---
 
@@ -464,8 +469,8 @@ pieces needed to build one (cipher, disassembler, related SDK, reference handler
 
 - **Module firmware version on the actual unit:** unknown. The module's name is `ZS285AH_TARNS`
   (2026-12-25 capture). Its `0x06` sub-type `3` reply would give the version code.
-- **AVRCP version on the actual unit:** vendor spec says 1.6.2, the A09/A16 image advertises 1.6,
-  and the M3PL is unverified. The Linux host did not query the module's SDP records in the capture.
+- ~~AVRCP version on the actual unit~~ **Resolved 2026-12-29:** its SDP records advertise 1.6, like the A09/A16
+  image. The vendor spec says 1.6.2.
 - **Does the module answer `0x20`?** Unknown. No Controller has been seen sending it.
 - **Whether `BTUPG.HEX` is obtainable** — open; web survey 2026-12-19 found no public M3PL
   copy (see Public references above). Would need AGPTEK/community contact (requires the

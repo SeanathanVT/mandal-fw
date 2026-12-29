@@ -156,11 +156,13 @@ Static analysis of the A09/A16 image. Statements about the M3PL's own module are
 
 ## Gates before any flash
 
-All five are needed. None is met.
+All five are needed. With the case closed, `dump` can only go ahead as an exception to gates 2 and 3. The human
+granted one for a single flash of `dump` on the spare unit (2026-12-29). It does not cover later flashes.
 
 1. **Identify the M3PL's module firmware.** **Partly met:** the
    module names itself `ZS285AH_TARNS` (2026-12-25 capture), and the A09/A16 image was built from an
-   Actions project named `zs285ah`. The version code is unread. A host patch that displays the
+   Actions project named `zs285ah`. Its service records match that image
+   ([bluetooth.md](bluetooth.md#avrcp-analysis)). The version code is unread. A host patch that displays the
    `0x06` sub-type `3` reply would give it, and only reads from the module.
 2. **Back up the module, or hold its exact stock image.** **Not met.** The tools to read it through the
    board of a spare unit are built and pass their emulator tests

@@ -4,8 +4,10 @@ How to install the `dump` image on a spare M3PL, back up its Bluetooth module, a
 metadata patch. **Untested on hardware.** What the images change, and why:
 [avrcp-module-patch.md](research/avrcp-module-patch.md).
 
-**Do not start here.** First try to read the module's original firmware through the board, and prove
-that it can be written back: [module-recovery.md](research/module-recovery.md#order-on-the-spare-unit).
+**If you can open the case, do not start here.** First read the module's original firmware through the board, and
+prove that it can be written back: [module-recovery.md](research/module-recovery.md#order-on-the-spare-unit).
+
+**If the case stays closed,** no backup is possible before the first flash. `dump` is then the only way to get one.
 
 **Risk:** a bad flash can end Bluetooth on that unit for good. No known way to recover the module works
 with the case closed. The images are built from the A09/A16 firmware, not the M3PL's own, so
