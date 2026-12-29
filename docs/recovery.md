@@ -18,8 +18,8 @@ against the device by the agent; the human executes and reports.
 - **On-device self-update:** not reachable. The updater is in the firmware, but the player's menus do not offer it
   ([section 2](#2-on-device-self-update-upgradehex)).
 - **Linux/macOS rewrite (proven on sibling A02):** ADFU protocol via `actions_flash` + Rockbox
-  `atjboottool`; a02-os rewrote A02 stock with all 115,196 sectors read back identical. Needs a
-  M3PL port (flash driver `fwscf644.bin`, NAND-ID record) before use on this device.
+  `atjboottool`; a02-os rewrote A02 stock with all 115,196 sectors read back identical. The M3PL port is
+  [`tools/adfu_flash.py`](../tools/adfu_flash.py). It has only run against a simulated player.
 - **The image we would write is provably stock:** `tools/repack.py` rebuilds the stock `.fw`
   byte-identically (sha256 `2fb58b38…` = manifest pin), so a verified reflash can't drift from stock.
 
@@ -65,8 +65,8 @@ Caveats:
 - `tools.mcg` lists that item in its table of items, but in none of its 12 menus. The stock package and the unit are the same here.
 - The Bluetooth menu starts the same updater, `fwupdate.AP`, in a mode that installs `BTUPG.HEX` only (`0x18021000`).
 
-[`tools/repack.py`](../tools/repack.py) still builds `UPGRADE.HEX`. The `FWIMAGE.FW` it writes next to it is the image a USB
-write needs.
+[`tools/repack.py`](../tools/repack.py) still builds `UPGRADE.HEX`. The `FWIMAGE.FW` it writes next to it is the image that
+[`tools/adfu_flash.py`](../tools/adfu_flash.py) writes over USB.
 
 ## 3. Linux/macOS ADFU rewrite (proven on sibling A02)
 
@@ -77,15 +77,16 @@ a02-os documents a verified stock rewrite on the AGPTEK A02 (2026-09-28): recove
 selected by flash ID; storage writes (`0xC0…` image, `0xFF…` finalize). Result: "stock rewrite
 with all 115,196 sectors read back identical." **Confirmed for A02.**
 
-For M3PL the protocol knowledge transfers but the artifacts don't: flash driver family is
-`fwscf644.bin` (A02: `fwscf651.bin`), NAND part unknown, and a02-os's scripts pin A02 hashes.
+The M3PL units have the same NAND ID as the A02 (`89 84 64 3c a5`) and use the same flash driver, `fwscf651.bin`, byte for
+byte. **Confirmed** (hardware scan in the backup sessions; SHA-256 `93c46862…` in both projects).
 **The ADFU entry itself does not transfer:** the M3PL has no button recovery mode — ADFU is
 software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` (corrected 2026-12-20, see
 [adfu-dump-design.md](research/adfu-dump-design.md)). **The switch protocol is now known from
 community tools:** `atj2127decrypt` and `actions_flash` both send a USBC-wrapped CDB `0xcc` then
 `0xcb` pair to `10d6:1101` to reboot into ADFU. **Confirmed 2026-12-20: the M3PL accepts it** (`10d6:1101` → `10d6:10d6` → `10d6:1101`, §6).
-A M3PL port is **Hypothesis**-grade until run; would confirm: human executes a
-ported dry-run (read-only) then a write on a healthy unit. Note the a02-os warning: skipping the
+The read-only session works on the M3PL (below). That [`tools/adfu_flash.py`](../tools/adfu_flash.py) can write is a
+**Hypothesis**; would confirm: the test in section 5. What the driver does during a write is in
+[adfu-dump-design.md](research/adfu-dump-design.md#what-a-write-does). Note the a02-os warning: skipping the
 flash-ID record makes the flash driver hang — the same trap applies here.
 
 Read-only backup option (hard rule 2): a02-os's `adfu_dryrun.py` runs the whole vendor sequence
@@ -114,7 +115,10 @@ the stock copy. BREC rejects an LFI whose total size differs from its header val
 (`MBREC/nandmbrc.bin`, `BREC/brecf644..649.bin`) — dual-copy fallback on M3PL is
 **Hypothesis**; would confirm: read-only dump / board inspection.
 
-Practical bricking risks, all recoverable by section 1 or 3: wrong-size LFI (rejected at boot,
+The fallback does not cover a USB write, which invalidates both copies until it ends
+([details](research/adfu-dump-design.md#what-a-write-does)).
+
+Practical bricking risks, by the A02 notes all recoverable by section 1 or 3: wrong-size LFI (rejected at boot,
 falls back), wrong NAND ID record (driver hang, no write), FLASH擦除 misuse (erases flash —
 hence the PDF's warning).
 
@@ -123,8 +127,13 @@ hence the PDF's warning).
 The test writes a unit's own firmware back to it. The content does not change, so a pass shows that the write route
 works. It is the Phase 4 exit. Use a spare unit.
 
-**Risk:** an interrupted or bad write could leave the player unable to start. No tool in this repo can write it back over
-USB, and the vendor tool on Windows is untested on this player and flashes the stock package.
+**Risk:** an interrupted write leaves the player without a complete firmware copy, because the driver also invalidates the
+second one ([details](research/adfu-dump-design.md#what-a-write-does)). As long as the player stays on and connected, the tool can write
+again. If the power is lost first, a repair needs USB recovery mode. Whether a player that does not start can enter it is not
+known, and the vendor tool on Windows is untested on this player.
+
+**The test resets the player's settings and Bluetooth pairings.** Music on the internal storage is not in the area that is written.
+**Hypothesis** for both; would confirm: step 5.
 
 ### Step 1: back up the unit (read-only)
 
@@ -145,17 +154,28 @@ sha256sum work/<session>/lfi_full.bin work/reflash/FWIMAGE.FW
 ### Step 3: record how the player works now
 
 Check the touch controls and buttons, playback, Bluetooth, the SD card, and the version and date under
-Settings → About Player → System Info.
+Settings → About Player → System Info. Write down any settings you want to keep, and copy music you have nowhere else.
 
 ### Step 4: flash (each flash needs its own approval)
 
-**Blocked: there is no tested way to write the image.** The player's menus do not offer the upgrade
-([section 2](#2-on-device-self-update-upgradehex)). The planned route is a USB write from Linux (section 3), which needs a writer for
-the M3PL.
+Charge the player fully, and use a laptop that will not go to sleep. Put the player in USB recovery as in the
+[quick start](../README.md#quick-start-the-read-only-adfu-dry-run), from a cold boot. Then:
+
+```bash
+python3 tools/adfu_flash.py '<stock.fw>' work/reflash/FWIMAGE.FW work/<session>/lfi_full.bin work/ --write
+```
+
+The tool first reads the player and stops if it does not match the backup. Do not unplug the player or switch it off until
+the tool prints `DONE`.
+
+If it stops with `THE PLAYER IS NOT FINISHED`, leave the player on and connected, and run the same command with
+`--retry session`. Use `--retry restart` only if the player has already lost power and is back in USB recovery.
+
+**To undo a patched image**, run the same command with the `FWIMAGE.FW` built in step 2.
 
 ### Step 5: check
 
-1. Restart the player and repeat step 3. All results must be the same.
+1. Restart the player and repeat step 3. All results must be the same, apart from the settings and pairings.
 2. Back up again as in step 1, and compare the two `lfi_full.bin` hashes. Equal hashes prove the write.
 3. Record the result in section 6.
 

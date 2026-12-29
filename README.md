@@ -69,6 +69,7 @@ Research tooling under [`tools/`](tools/):
 - [`adfu_prep.py`](tools/adfu_prep.py): ADFU session-file prep, chip-record search and image helpers.
 - [`adfu_check.py`](tools/adfu_check.py): human-run ADFU prep integration check, no device needed.
 - [`adfu_dryrun.py`](tools/adfu_dryrun.py): read-only rehearsal of the ADFU flash procedure.
+- [`adfu_flash.py`](tools/adfu_flash.py): **writes** a firmware image to the player over USB and verifies it (not tested on a device). Read [recovery](docs/recovery.md#5-stock-reflash-test) first.
 - [`player_patch.py`](tools/player_patch.py): build a firmware image that shows song titles from tags and plays albums in track order, from the stock firmware and a backup of the unit (not tested on a device).
 - [`module_patch.py`](tools/module_patch.py): build Bluetooth module update files, including the AVRCP metadata patch (tested on one unit).
 - [`module_shell.py`](tools/module_shell.py): read the module's flash or boot ROM through its debug shell, with the case open.

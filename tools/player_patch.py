@@ -8,7 +8,7 @@ Usage: player_patch.py <stock.fw> <outdir> --from-device LFI
 LFI is the lfi_full.bin backup of the unit to flash (adfu_dryrun.py). The image keeps
 that unit's own touch controller firmware, see docs/recovery.md.
 Writes the four patched apps to <outdir>/apps, then runs repack.py, which
-builds and checks <outdir>/UPGRADE.HEX. Only firmware 20250704 is supported.
+builds and checks <outdir>/FWIMAGE.FW and UPGRADE.HEX. Only firmware 20250704 is supported.
 """
 
 import argparse
