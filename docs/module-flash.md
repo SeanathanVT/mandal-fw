@@ -35,7 +35,8 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 ## 1. Check the new unit (changes no firmware)
 
 1. Settings → About Player → System Info shows `Ver: AGP-M3-V1.0`, `Date: 2025-07-04`. **Stop** if it
-   differs; the notes here are for that version.
+   differs; the notes here are for that version. A player with the [player patch](research/player-metadata.md#the-patch) shows
+   `MDL-` and a version instead, with the same date.
 2. Record how Bluetooth behaves with a receiver you know: pairing, audio, volume from both ends,
    pause and skip, reconnecting after a restart. Step 4 compares against this.
 3. Connect it to the laptop once while `sudo btmon` runs

@@ -4,7 +4,7 @@ Firmware research toolkit and patcher for the AGPTEK M3PL digital audio player.
 
 Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 
-Status: research. Firmware decoded + repack-verified (Phase 3), ADFU entry confirmed on hardware, first patch vetted, read-only ADFU backup verified. The next step is a human-tested stock reflash (Phase 4). Nothing has been flash-tested on a device yet. See [docs/research/STATUS.md](docs/research/STATUS.md).
+Status: research. Firmware decoded + repack-verified (Phase 3), ADFU entry confirmed on hardware, first patch vetted, read-only ADFU backup verified. A stock reflash over USB passed on one unit (Phase 4). The next step is the player patch. No player patch has been flashed yet. See [docs/research/STATUS.md](docs/research/STATUS.md).
 
 ## Quick start: the read-only ADFU dry-run
 
@@ -69,6 +69,7 @@ Research tooling under [`tools/`](tools/):
 - [`adfu_prep.py`](tools/adfu_prep.py): ADFU session-file prep, chip-record search and image helpers.
 - [`adfu_check.py`](tools/adfu_check.py): human-run ADFU prep integration check, no device needed.
 - [`adfu_dryrun.py`](tools/adfu_dryrun.py): read-only rehearsal of the ADFU flash procedure.
+- [`adfu_flash.py`](tools/adfu_flash.py): **writes** a firmware image to the player over USB and verifies it (tested on one unit, with its own firmware). Read [recovery](docs/recovery.md#5-stock-reflash-test) first.
 - [`player_patch.py`](tools/player_patch.py): build a firmware image that shows song titles from tags and plays albums in track order, from the stock firmware and a backup of the unit (not tested on a device).
 - [`module_patch.py`](tools/module_patch.py): build Bluetooth module update files, including the AVRCP metadata patch (tested on one unit).
 - [`module_shell.py`](tools/module_shell.py): read the module's flash or boot ROM through its debug shell, with the case open.

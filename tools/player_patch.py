@@ -4,16 +4,18 @@
 Design and evidence: docs/research/player-metadata.md. Talks to no device.
 Needs the arm-none-eabi binutils.
 
-Usage: player_patch.py <stock.fw> <outdir> --from-device LFI
+Usage: player_patch.py <stock.fw> <outdir> --from-device LFI [--version 0.5.0]
 LFI is the lfi_full.bin backup of the unit to flash (adfu_dryrun.py). The image keeps
 that unit's own touch controller firmware, see docs/recovery.md.
-Writes the four patched apps to <outdir>/apps, then runs repack.py, which
-builds and checks <outdir>/UPGRADE.HEX. Only firmware 20250704 is supported.
+Settings > About Player > System Info shows the version as MDL-<version>.
+Writes the four patched apps and config.bin to <outdir>/apps, then runs repack.py, which
+builds and checks <outdir>/FWIMAGE.FW and UPGRADE.HEX. Only firmware 20250704 is supported.
 """
 
 import argparse
 import hashlib
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -33,6 +35,11 @@ APPS = {
     "mainmenu.AP": ("bc8622e062b93103b17dfe14e23293580aa1b6380ae993e9d2066834ef00c1a0", 0x175D4, 0x2410C),
 }
 TITLE_LEN = 14
+# config.bin starts with 16 bytes, then (offset, size) pairs; setting.ap shows entry 0x94 as the version
+CONFIG = "config.bin"
+VERSION_ENTRY = 0x94
+STOCK_VERSION = b"AGP-M3-V1.0\0"
+VERSION_PREFIX = "MDL-"
 # A one-character UTF-8 tag makes the stock reader write to address 1. Always skip that code: bne to b.
 UTF8_BRANCH = (b"\x02\xd1", b"\x02\xe0")
 # {section in playlist.s: (file offset, bytes available)}
@@ -115,15 +122,34 @@ def check_device(lfi, stock):
         require(files.get(name.upper(), b"").rstrip(b"\0") == data.rstrip(b"\0"), "%s in the backup is not from firmware 20250704" % name)
 
 
+def version_span(config):
+    """(start, end) of the version text in config.bin, including its terminator."""
+    offset, size = struct.unpack_from("<II", config, 16 + VERSION_ENTRY * 8)
+    require(size == len(STOCK_VERSION) and offset + size <= len(config), "unexpected version entry in config.bin")
+    return offset, offset + size
+
+
+def patch_version(config, version):
+    """The unit's config.bin with the version text replaced in place."""
+    start, end = version_span(config)
+    require(config[start:end] == STOCK_VERSION, "config.bin in the backup does not hold the stock version")
+    text = VERSION_PREFIX + version
+    require(re.fullmatch(r"[0-9A-Za-z.+-]+", version) and len(text) < end - start, "version %r does not fit" % version)
+    return config[:start] + text.encode().ljust(end - start, b"\0") + config[end:]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("fw", type=Path)
     ap.add_argument("outdir", type=Path)
     ap.add_argument("--from-device", type=Path, required=True, metavar="LFI")
+    ap.add_argument("--version", default="dev", help="shown as MDL-<version>, at most 7 characters (default: dev)")
     args = ap.parse_args()
     apps = args.outdir / "apps"
     stock = stock_apps(args.fw.read_bytes())
-    check_device(args.from_device.read_bytes(), stock)
+    lfi = args.from_device.read_bytes()
+    check_device(lfi, stock)
+    config = patch_version(dict(repack.lfi_device_files(lfi))[CONFIG.upper()], args.version)
     apps.mkdir(parents=True, exist_ok=True)
     replace = ["--from-device", str(args.from_device)]
     for name, data in stock.items():
@@ -131,6 +157,9 @@ def main():
         (apps / name).write_bytes(new)
         print("%-12s %s  %d bytes changed" % (name, hashlib.sha256(new).hexdigest(), sum(a != b for a, b in zip(data, new))))
         replace += ["--replace", "%s=%s" % (name, apps / name)]
+    (apps / CONFIG).write_bytes(config)
+    print("%-12s version %s%s" % (CONFIG, VERSION_PREFIX, args.version))
+    replace += ["--replace", "%s=%s" % (CONFIG, apps / CONFIG)]
     sys.stdout.flush()
     return subprocess.run([sys.executable, str(ROOT / "tools" / "repack.py"), str(args.fw), str(args.outdir), *replace]).returncode
 

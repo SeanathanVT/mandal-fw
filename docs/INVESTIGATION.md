@@ -156,7 +156,8 @@ UPGRADE.HEX (Phase 4/5, human flash).
    The dry-run's hardware scan reported the fitted NAND ID `8984643ca5000000`, which matches
    exactly one `flash_id.bin` record (slot 0x8080).
 3. **Phase 5 first patch** ([research/first-patch.md](research/first-patch.md)): `alarm1.mp3`
-   vetted and build-verified; awaiting the human flash (after the dry-run backup).
+   vetted and build-verified, then dropped (2026-12-29). The first patch to flash is the
+   [player patch](research/player-metadata.md#the-patch), after the stock reflash test.
 4. ~~Human items~~ all resolved or declined: `lsusb` `10d6:1101` (2026-12-18); ADFU PID `10d6:10d6`
    (2026-12-20); board photos declined (2026-12-19); firmware version `20250704` confirmed; REA
    installed (2026-12-19). ~~A second M3PL firmware version for key-derivation cross-validation~~

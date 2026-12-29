@@ -398,5 +398,21 @@ class TestPatch(unittest.TestCase):
             self.assertTrue(all(any(o <= i < o + n for o, n in spans) for i in changed))
 
 
+class TestVersion(unittest.TestCase):
+    def test_version_is_replaced_in_place(self):
+        config = bytearray(1536)
+        struct.pack_into("<II", config, 16 + 0x94 * 8, 1300, 12)
+        config[1300:1312] = b"AGP-M3-V1.0\0"
+        new = pp.patch_version(bytes(config), "0.5.0")
+        self.assertEqual(new[1300:1312], b"MDL-0.5.0\0\0\0")
+        self.assertEqual((new[:1300], new[1312:]), (config[:1300], config[1312:]))
+        self.assertEqual(pp.patch_version(bytes(config), "0.10.12")[1300:1312], b"MDL-0.10.12\0")
+        for version in ("0.100.12", "", "a b"):
+            with self.assertRaises(SystemExit):
+                pp.patch_version(bytes(config), version)
+        with self.assertRaises(SystemExit):
+            pp.patch_version(new, "0.5.1")
+
+
 if __name__ == "__main__":
     unittest.main()

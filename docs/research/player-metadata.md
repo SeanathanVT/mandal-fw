@@ -55,7 +55,7 @@ The order of faults 1 and 2 matters: with only the title fixed, those albums wou
 
 ## The patch
 
-[`tools/player_patch.py`](../../tools/player_patch.py) builds an `UPGRADE.HEX` from the stock `.fw` and the backup
+[`tools/player_patch.py`](../../tools/player_patch.py) builds a firmware image (`FWIMAGE.FW`) from the stock `.fw` and the backup
 of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-controller-firmware)). Sources are in
 [`patches/player_tags/`](../../patches/player_tags/). No file changes size.
 
@@ -70,6 +70,11 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 
 Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
 
+**Version text.** System Info shows `MDL-` and the value of `--version` (default `dev`) instead of `AGP-M3-V1.0`. The date stays
+`2025/07/04`, so it still names the stock firmware below the patch. **Confirmed** (static): both texts are entries `0x94` and
+`0x95` of `config.bin`, and among the `.ap` apps only the About screens of `setting.ap` read them (`0x180a15c6`, `0x182612fc`). The new
+text stays inside the 12 bytes of the old one, so it holds at most 11 characters. **Hypothesis:** the screen shows it; would confirm: a flash.
+
 - A song without a track number uses the digits that start its file name. Without those, it sorts after the others by title.
 - The sort number is one byte. Discs mix if one before the last has more than 36 tracks, and numbers above 254 count as 254.
 - The AVRCP specification asks a player without a title to identify the track in another way (1.6.3, Appendix E). The
@@ -80,10 +85,10 @@ Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
 the scan and sort of `playlist.ap`, on generated files. System calls and storage helpers are replaced, so real file
 access, screens and timing are not covered.
 
-**Revert:** flash the unpatched `UPGRADE.HEX` built from the same backup ([recovery.md](../recovery.md#5-stock-reflash-test)).
+**Revert:** flash the unpatched `FWIMAGE.FW` built from the same backup ([recovery.md](../recovery.md#5-stock-reflash-test)).
 
-**Gate:** no main-firmware image has been flashed yet. The stock reflash test comes first
-([recovery.md](../recovery.md#5-stock-reflash-test)), then a flash of this image with its own approval.
+**Gate:** the stock reflash test passed on the spare unit ([recovery.md](../recovery.md#6-result-of-the-human-test)). This image
+has not been flashed; its flash needs its own approval.
 
 ## Formats
 

@@ -1,7 +1,7 @@
 # First patch — candidate vetting (Phase 5 prep)
 
-Status: **vetted, awaiting human flash** (2026-12-18). Recommendation below; the flash test is
-the Phase 5 exit (with [recovery.md](../recovery.md) as the revert path).
+Status: **dropped 2026-12-29.** The [player patch](player-metadata.md#the-patch) is the first patch to flash. The candidates
+below are kept for reference.
 
 ## Constraint that shapes every candidate
 
@@ -44,10 +44,11 @@ would confirm: the flash test.
    with the backup of the unit to flash ([why](firmware-map.md#touch-controller-firmware))
    — prints replaced names, verifies the LFI and replays the updater checks, writes
    `UPGRADE.HEX` (exits nonzero on any failure).
-2. Copy `UPGRADE.HEX` to the root of the player's internal disk (MSC mode).
-3. Write it to the player. **Blocked:** the menu for this is hidden on the M3PL
-   ([recovery.md](../recovery.md#2-on-device-self-update-upgradehex)).
-4. Set an alarm and listen for the new sound. Revert: repeat 1–3 without `--replace`.
+   `UPGRADE.HEX` is of no use here, because its menu is hidden on the M3PL
+   ([recovery.md](../recovery.md#2-on-device-self-update-upgradehex)); the USB writer takes the `FWIMAGE.FW` next to it.
+2. Write it to the player. **Not possible as is:** [`tools/adfu_flash.py`](../../tools/adfu_flash.py) refuses changes outside the
+   four player apps and the version text, and an image with a different size.
+3. Set an alarm and listen for the new sound. Revert: repeat 1–2 without `--replace`.
 
 ## Verification already done (script, not device)
 
@@ -57,12 +58,3 @@ would confirm: the flash test.
 - Delta: 1-byte change in the MP3 → all updater checks still pass, dir sum moves
   `0x6eaec5ff` → `0x6eaec6be`, UPGRADE.HEX sha256 `f1610249…` — checksums are recomputed, not
   cached.
-
-## Open before the flash
-
-- ~~The read-only ADFU dry-run backup (hard rule 2) is the current prerequisite~~ **Done
-  2026-12-23:** the complete backup is verified (`work/2026-12-23T20-32-36/lfi_full.bin`,
-  sha256 `7bd8be19…908`; [firmware-manifest.md](../firmware-manifest.md)). The prerequisite
-  is satisfied for that unit. The [stock reflash test](../recovery.md#5-stock-reflash-test) comes first.
-- Otherwise nothing agent-side. The human runs steps 1–4; outcome recorded in
-  [recovery.md](../recovery.md) §6 and STATUS.md.

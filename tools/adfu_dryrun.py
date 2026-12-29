@@ -71,31 +71,32 @@ def hexdump_bytes(out: str) -> bytes:
     return bytes(data)
 
 
-def run(args: list[str], what: str, chip_id: str) -> str:
+def run(
+    args: list[str],
+    what: str,
+    chip_id: str,
+    limit: int | None = 900,
+    advice: str = " Power-cycle the player (switch OFF, unplug, replug, ON).",
+) -> str:
     ad = os.environ.get("ACTIONS_DUMP_DIR")
     if not ad or not (Path(ad) / "actions_dump").exists():
         _stop("set ACTIONS_DUMP_DIR to a built actions_dump checkout (got %r)" % ad)
     cmd = ["./actions_dump", "--wait", "20", "chip", chip_id, "timeout", "60000"] + args
     print("\n== %s\n   %s" % (what, " ".join(cmd)))
-    r = subprocess.run(cmd, cwd=ad, capture_output=True, text=True, timeout=900)
+    r = subprocess.run(cmd, cwd=ad, capture_output=True, text=True, timeout=limit)
     out = r.stdout + r.stderr
     print("   " + "\n   ".join(out.strip().splitlines()[-12:]))
     if r.returncode or "failed" in out or "unexpected" in out:
-        _stop(
-            "%s did not complete. Power-cycle the player (switch OFF, unplug, replug, ON)."
-            % what
-        )
+        _stop("%s did not complete.%s" % (what, advice))
     return out
 
 
-def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> dict:
-    """The scan-first session; returns {"backup", "sectors_differ", "lfi_sha256"}."""
+def open_session(runner, db, files: dict[str, bytes], workdir: Path, lfi_sectors, steps):
+    """Loader and hardware scan; builds the driver and chip record for the fitted NAND.
+    Returns (call, session directory, driver file name)."""
     # the loader is executed on the device; refuse anything but the proven bytes
     if repack.sha256(files["ADFUS.BIN"]) != ADFUS_SHA256:
         _stop("ADFUS.BIN is not the proven loader (sha256 %s)" % ADFUS_SHA256)
-    print(
-        "ADFU dry-run: chip %s, %d session file(s), read-only" % (chip_id, len(files))
-    )
     # absolute: actions_dump runs with cwd=ACTIONS_DUMP_DIR, so a relative
     # session path would resolve against that checkout, not the repo
     session = (Path(workdir) / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")).resolve()
@@ -112,7 +113,7 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     # loader: the M3PL DB's own ADFUS.BIN, not the checkout's generic adfus.bin
     call(
         ["simple_switch", hex(ADFU_LOAD_ADDR), str(session / "ADFUS.BIN")],
-        "1/5 loader (adfus)",
+        "1/%d loader (adfus)" % steps,
     )
 
     # hardware scan: the fitted NAND ID and chip-record slot are only known now
@@ -127,7 +128,7 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
             hex(adfu_prep.FWSC_ADDR),
             "-1",
         ],
-        "2/5 hardware scan (nandhwsc)",
+        "2/%d hardware scan (nandhwsc)" % steps,
     )
     hw = hexdump_bytes(out)
     if len(hw) < 0x20 or hw[0:2] != b"HW":
@@ -144,8 +145,6 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     (session / "nandinfo.bin").write_bytes(rec)
 
     # images: brec first, its size feeds the FWSC header's brec_cap
-    exp = repack.build_lfi(db)
-    lfi_sectors = len(exp) // 512
     if not [
         r for r in db.db.execute("select FileName, NumberD from BREC") if r[1] == ftype
     ]:
@@ -153,7 +152,7 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     brec, res = adfu_prep.brec_image(db, lfi_sectors, ftype)
     brec_cap = (len(brec) + len(res)) // 512
 
-    # driver: FWSC row for the scanned flash type, patched, then proven read-only
+    # driver: FWSC row for the scanned flash type, with the vendor script's header fields
     names = [
         r[0]
         for r in db.db.execute("select FileName, NumberD from FWSC")
@@ -165,24 +164,20 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
         _stop("%s is not a known stock driver" % names[0])
     drv = adfu_prep.fwsc_image(db, files[names[0]], brec_cap, lfi_sectors)
     (session / "fwsc-built.bin").write_bytes(drv)
-    ro = session / "fwsc-ro.bin"
-    nand_gate.patch_driver(str(session / "fwsc-built.bin"), str(ro))
-    try:
-        nand_gate.scan_nand_gate(str(ro), adfu_prep.FWSC_ADDR, quiet=True)
-    except nand_gate.GateFailedError as e:
-        _stop("driver failed the read-only gate: %s" % e)
-    print("   read-only gate: PASS (driver cannot erase or program)")
+    return call, session, names[0]
 
-    # load driver + chip record
+
+def load_driver(call, session: Path, driver: Path, what: str) -> bytes:
+    """Load the flash driver and chip record, start the driver, return its status."""
     out = call(
         [
             "write_mem",
             hex(adfu_prep.FWSC_ADDR),
             "0",
             "0",
-            str(ro),
+            str(driver),
             "write_mem",
-            hex(param),
+            hex(adfu_prep.NAF_PARAM_ADDR),
             "0",
             "0",
             str(session / "nandinfo.bin"),
@@ -191,11 +186,31 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
             "0x11e200",
             "-1",
         ],
-        "3/5 read-only flash driver + chip record",
+        what,
     )
     st = hexdump_bytes(out)
     print("   driver status (%d bytes): %s" % (len(st), st[:32].hex()))
     (session / "fwsc_status.bin").write_bytes(st)
+    return st
+
+
+def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> dict:
+    """The scan-first session; returns {"backup", "sectors_differ", "lfi_sha256"}."""
+    print(
+        "ADFU dry-run: chip %s, %d session file(s), read-only" % (chip_id, len(files))
+    )
+    exp = repack.build_lfi(db)
+    call, session, _ = open_session(runner, db, files, workdir, len(exp) // 512, 5)
+
+    ro = session / "fwsc-ro.bin"
+    nand_gate.patch_driver(str(session / "fwsc-built.bin"), str(ro))
+    try:
+        nand_gate.scan_nand_gate(str(ro), adfu_prep.FWSC_ADDR, quiet=True)
+    except nand_gate.GateFailedError as e:
+        _stop("driver failed the read-only gate: %s" % e)
+    print("   read-only gate: PASS (driver cannot erase or program)")
+
+    load_driver(call, session, ro, "3/5 read-only flash driver + chip record")
 
     # read the LFI head; differences are informational, never a stop
     call(
@@ -242,6 +257,23 @@ def dryrun(runner, db, files: dict[str, bytes], workdir: Path, chip_id: str) -> 
     return {"backup": backup, "sectors_differ": diff, "lfi_sha256": repack.sha256(full)}
 
 
+def load_stock(path):
+    """Session database and files from a stock .fw; exits if the file is not one."""
+    stock = Path(path).read_bytes()
+    if stock[:16] != fwu.FWU_SIG or stock[0x1A:0x2A] != fwu.SIG2_V3:
+        raise SystemExit("not an FWU v3 file")
+    keybuf, _, _, checks = fwu.get_key(stock)
+    failed = [k for k, v in checks.items() if v is False]
+    if failed:
+        raise SystemExit("envelope self-checks failed: %s" % ", ".join(failed))
+    plain, _, _ = fwu.decrypt_body(stock, keybuf)
+    db = repack.FirmwareDB(plain)
+    files = {}
+    for keyword in (ADFUS_DB_KEYWORD, "HWSC", "NAND_ID", "FWSC"):
+        files.update(dict(db.files(keyword)))
+    return db, files
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Read-only ADFU dry-run (see module docstring)."
@@ -254,21 +286,7 @@ def main():
     ap.add_argument("--adfus", help="override the loader (default: the DB's ADFUS.BIN)")
     a = ap.parse_args()
 
-    stock = Path(a.fw).read_bytes()
-    if stock[:16] != fwu.FWU_SIG or stock[0x1A:0x2A] != fwu.SIG2_V3:
-        print("not an FWU v3 file")
-        return 1
-    keybuf, _, _, checks = fwu.get_key(stock)
-    failed = [k for k, v in checks.items() if v is False]
-    if failed:
-        print("envelope self-checks failed: %s" % ", ".join(failed))
-        return 1
-    plain, _, _ = fwu.decrypt_body(stock, keybuf)
-    db = repack.FirmwareDB(plain)
-
-    files = {}
-    for keyword in (ADFUS_DB_KEYWORD, "HWSC", "NAND_ID", "FWSC"):
-        files.update(dict(db.files(keyword)))
+    db, files = load_stock(a.fw)
     if a.adfus:
         files["ADFUS.BIN"] = Path(a.adfus).read_bytes()
 
