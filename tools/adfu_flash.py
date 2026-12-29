@@ -23,6 +23,7 @@ Usage: adfu_flash.py <stock.fw> <image> <backup> <workdir> --write
 
 import argparse
 import functools
+import signal
 import struct
 import subprocess
 import sys
@@ -161,16 +162,19 @@ def prepare(runner, db, files, image: bytes, backup: bytes, workdir: Path, retry
 
 def flash(runner, db, files, image: bytes, backup: bytes, workdir: Path, retry=None) -> Path:
     """The whole session; returns its directory. `retry` is None, "session" or "restart"."""
-    try:
-        changed = check_image(image, backup)
-    except ValueError as e:
-        adfu_dryrun._stop("refusing this image: %s" % e)
-    print("image sha256 %s" % repack.sha256(image))
-    print("changed apps: %s" % (", ".join(changed) or "none"))
     advice = KEEP_ON if retry else NOT_WRITTEN
     try:
+        try:
+            changed = check_image(image, backup)
+        except ValueError as e:
+            adfu_dryrun._stop("refusing this image: %s" % e)
+        print("image sha256 %s" % repack.sha256(image))
+        print("changed apps: %s" % (", ".join(changed) or "none"))
         call, session = prepare(runner, db, files, image, backup, workdir, retry)
         advice = KEEP_ON
+        # actions_dump inherits this, so Ctrl-C cannot cut a transfer short
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        print("\nWriting. No progress is shown. Do not unplug the player or switch it off.")
         write_verified(call, image, session)
     except (SystemExit, KeyboardInterrupt, OSError, ValueError, subprocess.SubprocessError) as e:
         raise SystemExit("%s\n%s" % (e or "STOP: interrupted", advice)) from e
@@ -197,10 +201,14 @@ def main():
     if not a.write:
         raise SystemExit("refusing without --write (tools/adfu_dryrun.py is the read-only session)")
 
-    db, files = adfu_dryrun.load_stock(a.fw)
+    try:
+        db, files = adfu_dryrun.load_stock(a.fw)
+        image, backup = Path(a.image).read_bytes(), Path(a.backup).read_bytes()
+    except (Exception, SystemExit, KeyboardInterrupt) as e:
+        advice = KEEP_ON if a.retry else NOT_WRITTEN
+        raise SystemExit("STOP: %s\n%s" % (e or "interrupted", advice)) from e
     # no overall limit: killing actions_dump would interrupt a write, and it has its own timeout
     runner = functools.partial(adfu_dryrun.run, chip_id=a.chip_id, limit=None, advice="")
-    image, backup = Path(a.image).read_bytes(), Path(a.backup).read_bytes()
     flash(runner, db, files, image, backup, Path(a.workdir), a.retry)
     return 0
 

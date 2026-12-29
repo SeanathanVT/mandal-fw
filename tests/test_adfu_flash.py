@@ -1,3 +1,4 @@
+import signal
 import struct
 import sys
 import tempfile
@@ -36,14 +37,20 @@ class FakePlayer:
         self.status = status or _status()
         self.ram = {}
         self.calls = []
+        self.no_interrupt = []  # steps that Ctrl-C cannot stop
         self.finalized = []  # flash content at each finalize
         self.bad_writes = 0  # writes that store one wrong byte
         self.fail_on = None  # step text that makes actions_dump fail
 
-    def __call__(self, args, what):
+    def _start(self, what):
         self.calls.append(what)
+        if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+            self.no_interrupt.append(what.split()[0])
         if self.fail_on and self.fail_on in what:
             adfu_dryrun._stop("%s did not complete." % what)
+
+    def __call__(self, args, what):
+        self._start(what)
         out, args = "", list(args)
         while args:
             cmd = args.pop(0)
@@ -91,6 +98,7 @@ class TestFlash(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(signal.signal, signal.SIGINT, signal.getsignal(signal.SIGINT))
         self.files = _files()
         for p in (
             mock.patch.multiple(
@@ -125,6 +133,7 @@ class TestFlash(unittest.TestCase):
         self.assertEqual((session / "before.bin").read_bytes(), self.backup)
         self.assertEqual([c.split()[0] for c in player.calls],
                          ["1/7", "2/7", "3/7", "4/7", "4/7", "5/7", "6/7", "7/7"])
+        self.assertEqual(player.no_interrupt, ["5/7", "6/7", "7/7"])
         # the driver header carries the size of this image
         built = (session / "fwsc-built.bin").read_bytes()
         self.assertEqual(struct.unpack_from("<I", built, 8)[0], len(self.patched) // 512)
@@ -198,6 +207,14 @@ class TestFlash(unittest.TestCase):
                 self.assertTrue(player.calls[0].startswith(first))
                 self.assertEqual(player.finalized, [self.patched])
         self.stops(FakePlayer(damaged), "does not match the backup")
+
+    def test_a_failed_retry_still_says_to_keep_the_player_on(self):
+        player = FakePlayer(self.backup)
+        self.stops(player, "(?s)CTSXX.BIN.*Leave it plugged in",
+                   image=_lfi(CTSXX_BIN=b"\x03" * 512), retry="session")
+        argv = ["adfu_flash.py", self.tmp.name + "/none", "i", "b", "w", "--write", "--retry", "session"]
+        with mock.patch.object(sys, "argv", argv), self.assertRaisesRegex(SystemExit, "Leave it plugged in"):
+            adfu_flash.main()
 
     def test_nothing_happens_without_write(self):
         argv = ["adfu_flash.py", "fw", "image", "backup", self.tmp.name]
