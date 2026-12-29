@@ -93,7 +93,8 @@ receiver connects, in whole seconds.
 
 **Track numbers arrive inside the genre packet**, which has 20 bytes for text. The patched player ends the genre after at most
 17 bytes, then sends a zero, the track number and the number of tracks. The module reads the last two only after that
-zero, so a long genre from an unpatched player is not taken for a number. **Confirmed** in the emulator, not on hardware.
+zero, so a long genre from an unpatched player is not taken for a number. **Confirmed** on the spare unit (2026-12-29, version code `0x70706`): the module serves the numbers and
+the position to a laptop. The Sonos asks for the numbers, and never asked for the position in the logs.
 
 **Confirmed** (static analysis of this image):
 
@@ -151,7 +152,7 @@ zero, so a long genre from an unpatched player is not taken for a number. **Conf
   itself looks normal in three `btmon` captures: SBC at 44.1 kHz, bitpool 48, in real time from the first second. The cause is unknown.
 - **A song that started before the receiver connected shows the previous song's tags.** The player sends tags only when a song
   starts while Bluetooth audio is connected, and the module keeps the last tags it got across a reconnect. The
-  [player patch](player-metadata.md#bluetooth-messages) sends them on connecting; not yet tested on hardware.
+  [player patch](player-metadata.md#bluetooth-messages) sends them on connecting, and the Sonos then shows the right song (human test, 2026-12-29).
 
 The two captures are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
 

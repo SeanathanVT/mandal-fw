@@ -1,8 +1,7 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**The title and album order changes run on one spare unit (2026-12-29).** The [Bluetooth changes](#bluetooth-messages) pass their
-emulator tests and have not been flashed.
+**It runs on one spare unit (2026-12-29)**, apart from the genre changes, which only pass their emulator tests.
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:
@@ -64,6 +63,8 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 |---|---|---|
 | all four | `0xc5d4`, `0x2add4`, `0x185d4`, `0x175d4` | The file name is used only when the title is empty |
 | all four | `0x15d0c`, `0x3890c`, `0x1c90c`, `0x2410c` | A one-character UTF-8 tag no longer writes to address 1 |
+| all four | `0x1312c`, `0x35d2c`, `0x19d2c`, `0x2152c` | The reader's ID3v2.2 table names the genre tag (`TCO`) |
+| `mengine.ap` | `0xc731` | A receiver shows `Unknown` for a missing genre, not `Unknown Ge` |
 | `playlist.ap` | `0x4004` | The same title rule in the scan |
 | `playlist.ap` | `0x4270`, `0x19d16`-`0x1b340` | The reader's spare field (`TENC`, `TEN`) reads the disc number: `TPOS`, `TPA`, `DISC`, `DISCNUMBER` |
 | `playlist.ap` | `0x40a4` | New sort number: track number, plus 36 for each disc after the first |
@@ -95,13 +96,15 @@ The stock sender (`0x1a171600`) runs only when a song starts from its beginning 
   `0x1a031950` stores it at `0x200808` for the decoder).
 - sends the elapsed time after the tags, and when it differs by more than 2 seconds from the last check, as after a seek.
 - ends the genre after 17 bytes to make room for the numbers ([format](avrcp-module-patch.md#compared-with-the-specification)).
-  Each number has one byte; above 255 none is sent.
+  Each number has one byte; above 255 none is sent. The stock sender cuts the genre at 8 to 10 characters.
 
 `btengine.ap` needs no change. Its handler for the position message (`0x332c`) builds UART command `0x32` with the same routines
 as the commands the stock player uses (**Confirmed**, code read). An unpatched module ignores all of this.
 
 Seven bytes of variables are at `0x200a88`-`0x200a8e`, between two variables of the stock app that the code refers to.
-**Hypothesis:** nothing else uses them. No reference to them exists in `mengine.ap`; correct tags after connecting on the unit would confirm it.
+No reference to them exists in `mengine.ap`. **Confirmed** (spare unit, 2026-12-29): with the patch, songs play, pause, skip, seek and
+resume normally without Bluetooth, and a Sonos that connects during a song shows its tags. Read from a laptop, the module serves
+track 1 to 4 of 24 for four songs in a row, and a position that starts near 0 at each song (human test).
 
 [`tests/test_player_tags.py`](../../tests/test_player_tags.py) runs the stock and patched readers of all four apps, and
 the scan and sort of `playlist.ap`, on generated files. It also runs the Bluetooth sender and the periodic check of `mengine.ap`. System calls and storage helpers are replaced, so real file
@@ -119,7 +122,7 @@ image needs its own approval.
 | Format | Title, artist, album | Genre | Track number |
 |---|---|---|---|
 | MP3, ID3v2.3 and v2.4 | Yes | Yes; a bare number such as `17` stays a number | Yes |
-| MP3, ID3v2.2 | Yes | No, the table has `XXX` in place of `TCO` | Yes |
+| MP3, ID3v2.2 | Yes | No, the table has `XXX` in place of `TCO`. Fixed by the patch | Yes |
 | MP3, ID3v1 | Yes | Yes | Yes |
 | MP3, APEv2 tag only | No | No | No |
 | FLAC | Yes | Yes | Yes |
@@ -140,7 +143,7 @@ ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropp
 |---|---|---|---|
 | Library | 56 bytes | 28 bytes | 28 bytes |
 | Now playing | 92 bytes | 52 bytes | not read |
-| Bluetooth | 92 bytes | 52 bytes | 20 bytes |
+| Bluetooth | 92 bytes | 52 bytes | 20 bytes, 40 with the patch |
 
 UTF-16 text takes two bytes per character, plus four for the byte-order mark and the end. The track number field holds
 two UTF-16 digits in the library, so track 103 is read as 10. The Bluetooth sender has room for `100/120`.
@@ -167,8 +170,8 @@ Attribute numbers are from the AVRCP specification 1.6.3, Appendix E. Only the t
 |---|---|---|
 | 1 title | File name in stock, tag with this patch | - |
 | 2 artist, 3 album, 6 genre, 7 playing time | Sent | - |
-| 4 track number | Sent with this patch and the matching [module patch](avrcp-module-patch.md) | A flash of both |
-| 5 total tracks | The same, where the tag has the form `3/12`. M4A, WMA, ID3v1 and separate total tags give none | A flash of both |
+| 4 track number | Sent with this patch and the matching [module patch](avrcp-module-patch.md) | - |
+| 5 total tracks | The same, where the tag has the form `3/12`. M4A, WMA, ID3v1 and separate total tags give none | - |
 | 8 cover art | Not sent | An image path from the player over the 115200 baud UART, and an image server in the module. Neither exists |
 
 ## Overlays

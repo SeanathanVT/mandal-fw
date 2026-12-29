@@ -61,7 +61,7 @@ def synchsafe(n):
 
 
 def id3(version, encoding, tags):
-    ids = {"title": "TT2 TIT2", "artist": "TP1 TPE1", "album": "TAL TALB", "track": "TRK TRCK", "disc": "TPA TPOS"}
+    ids = {"title": "TT2 TIT2", "artist": "TP1 TPE1", "album": "TAL TALB", "track": "TRK TRCK", "disc": "TPA TPOS", "genre": "TCO TCON"}
     codec = ("latin1", "utf-16", "utf-16-be", "utf-8")[encoding]
     body = b""
     for key, text in tags.items():
@@ -374,6 +374,13 @@ class TestLibrary(unittest.TestCase):
                 self.assertEqual([decode(r[:56]) for r in records], ["T " + n for n in self.NAMES])
                 self.assertEqual(order, (0, 1, 2, 3))
 
+    def test_genre_in_every_id3_version(self):
+        for version in (2, 3, 4):
+            files = [("x", "MP3", id3(version, 0, dict(TAGS, genre="Punk Rock")))]
+            self.assertEqual(decode(self.scan(files)[0][0][0x70:0x8C]), "Punk Rock")
+        files = [("x", "MP3", id3(2, 0, dict(TAGS, genre="Punk Rock")))]
+        self.assertEqual(decode(self.scan(files, STOCK_APPS)[0][0][0x70:0x8C]), "Unknown Genre")
+
     def test_disc_numbers(self):
         for make, extension in self.FORMATS:
             with self.subTest(extension=extension):
@@ -453,7 +460,7 @@ class Engine(Player):
 
 @unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
 class TestBluetooth(unittest.TestCase):
-    INFO = ("Stupid Little Things", "Mi6", "Alcoholiday", "Unknown Ge")  # the reader's text for a missing genre, cut to fit
+    INFO = ("Stupid Little Things", "Mi6", "Alcoholiday", "Unknown")
 
     def setUp(self):
         self.engine = Engine(PATCHED_APPS)
@@ -467,7 +474,7 @@ class TestBluetooth(unittest.TestCase):
         engine = Engine(STOCK_APPS)
         engine.connect()
         ((_, _, info),) = engine.start(id3(3, 0, TAGS))
-        self.assertEqual(info[1:], (*self.INFO[1:], 0, 0))
+        self.assertEqual(info[1:], ("Mi6", "Alcoholiday", "Unknown Ge", 0, 0))
         engine = Engine(STOCK_APPS)
         engine.start(id3(3, 0, TAGS))
         engine.connect()
@@ -542,10 +549,22 @@ class TestBluetooth(unittest.TestCase):
         tags = {k: v for k, v in TAGS.items() if k != "track"}
         self.assertEqual(self.numbers(id3(3, 1, tags)), (0, 0), "left over from the song before")
 
+    def test_genres(self):
+        def genre(data, extension="MP3"):
+            return self.engine.start(data, extension)[0][2][3:]
+
+        self.engine.connect()
+        for version, encoding in ((2, 0), (2, 1), (3, 0), (3, 1), (4, 0), (4, 1), (4, 3)):
+            for text in ("Punk", "Café", "Alternative Rock", "Drum & Bass / Jungle"):
+                with self.subTest(version=version, encoding=encoding, text=text):
+                    self.assertEqual(genre(id3(version, encoding, dict(TAGS, genre=text))), (text[:17], 3, 12))
+        self.assertEqual(genre(id3(3, 0, TAGS)), ("Unknown", 3, 12), "left over from the song before")
+        self.assertEqual(genre(flac(dict(TAGS, genre="Punk Rock")), "FLA"), ("Punk Rock", 3, 0))
+
     def test_long_text_stays_in_its_packet(self):
         self.engine.connect()
         ((_, _, info), _) = self.engine.start(id3(3, 0, dict.fromkeys(("title", "artist", "album"), "x" * 200) | {"track": "9"}))
-        self.assertEqual([len(x) for x in info[:4]] + list(info[4:]), [46, 26, 26, 10, 9, 0])
+        self.assertEqual([len(x) for x in info[:4]] + list(info[4:]), [46, 26, 26, 7, 9, 0])
 
     def test_poll_otherwise_behaves_like_the_stock_code(self):
         for case in itertools.product(range(5), range(4), (0, 3), range(3), (1, 2), (0, 1), (0, 1)):
@@ -580,7 +599,9 @@ class TestPatch(unittest.TestCase):
 
     def test_only_the_listed_places_change(self):
         for name, stock in STOCK_APPS.items():
-            spans = [(pp.APPS[name][1], pp.TITLE_LEN), (pp.APPS[name][2], 2)]
+            spans = [(pp.APPS[name][1], pp.TITLE_LEN), (pp.APPS[name][2], 2), (pp.GENRE_TAG[name], 3)]
+            if name == "mengine.ap":
+                spans.append((pp.UNKNOWN_GENRE, 13))
             spans += pp.CODE.get(name, ("", {}))[1].values()
             if name == "playlist.ap":
                 spans += [*((o, len(old)) for o, (old, _) in pp.SCAN_DATA.items())]

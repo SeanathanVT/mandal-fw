@@ -43,9 +43,12 @@ STOCK_VERSION = b"AGP-M3-V1.0\0"
 VERSION_PREFIX = "MDL-"
 # A one-character UTF-8 tag makes the stock reader write to address 1. Always skip that code: bne to b.
 UTF8_BRANCH = (b"\x02\xd1", b"\x02\xe0")
+# The tag table for ID3v2.2 has no genre: {app: file offset of the blank entry}
+GENRE_TAG = {"mengine.ap": 0x1312C, "music.ap": 0x35D2C, "playlist.ap": 0x19D2C, "mainmenu.AP": 0x2152C}
+UNKNOWN_GENRE = 0xC731  # in mengine.ap
 # {app: (source, {section: (file offset, bytes available)})}
 CODE = {
-    "mengine.ap": ("mengine.s", {".p00110ba4": (0x2BA4, 100), ".p1a0b1890": (0x5A90, 120), ".p1a171600": (0x7800, 428)}),
+    "mengine.ap": ("mengine.s", {".p00110ba4": (0x2BA4, 100), ".p1a0b1890": (0x5A90, 120), ".p1a171600": (0x7800, 544)}),
     "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE)}),
 }
 # {file offset: (stock bytes, new bytes)} in playlist.ap
@@ -101,10 +104,13 @@ def patch(name, stock):
 
     put(APPS[name][1], assemble("title.s")[".text"], TITLE_LEN)
     replace(APPS[name][2], *UTF8_BRANCH)
+    replace(GENRE_TAG[name], b"XXX", b"TCO")
     if name in CODE:
         source, places = CODE[name]
         for section, code in assemble(source).items():
             put(places[section][0], code, places[section][1])
+    if name == "mengine.ap":
+        replace(UNKNOWN_GENRE, b"Unknown Genre", b"Unknown".ljust(13, b"\0"))
     if name == "playlist.ap":
         for offset, (old, new) in SCAN_DATA.items():
             replace(offset, old, new)

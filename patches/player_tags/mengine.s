@@ -21,9 +21,14 @@
 	.equ TEXT, 0x1a171abc		@ output of CONVERT
 	@ The tag reader's fields, which end at 0x24. The patch keeps its variables in the unused bytes after them.
 	.equ FIELDS, 0x200a64
+	.equ GENRE, 0x0c
 	.equ TRACK_TEXT, 0x14
+	.equ GENRE_LEN, 0x1b
 	.equ TRACK_TEXT_LEN, 0x1d
 	.equ TRACK_NUMBER, 0x22		@ set when the tag holds a number (M4A, WMA, ID3v1), else 0 or 0xffff
+	.equ BUFFERS, 0x200b1c		@ stock text buffers: title 92 bytes, artist and album 52, genre 20
+	.equ BUFFERS_LEN, 216
+	.equ GENRE_TEXT, 0x200be0
 	.equ LAST, 0x24			@ elapsed time at the last check
 	.equ TRACK, 0x28
 	.equ TRACKS, 0x29
@@ -126,7 +131,6 @@ decoder:
 	.equ READ, sender + 0x45a
 	.equ RESTORE, sender + 0x464
 	.equ MEMORY, sender + 0x46e	@ r3: 0 copy, 1 fill
-	.equ CLEAR_FIELDS, sender + 0x1ac
 	.equ FORMAT_OF, sender + 0x220
 	.equ CONVERT, sender + 0x2a0	@ to UTF-8
 	.equ POST, sender + 0x1a551760 - 0x1a171600
@@ -188,6 +192,11 @@ send_tags:
 	cmp	r0, #4
 	bne	1b
 	@ The genre has 20 bytes: 17 of text, a zero, the track number and the number of tracks.
+	add	r0, r7, #0x8d
+	ldr	r1, =GENRE_TEXT
+	movs	r2, #17
+	movs	r3, #0
+	bl	MEMORY
 	ldrh	r0, [r5, #TRACK]
 	strh	r0, [r7, #0x8d + 18]
 	movs	r0, #1
@@ -216,29 +225,41 @@ post:
 	.balign	4
 texts:	.byte	0, 0, 0x05, 72		@ title
 	.byte	8, 1, 0x53, 52		@ album
-	.byte	12, 2, 0x8d, 17		@ genre
 	.byte	4, 3, 0xa7, 52		@ artist
 
 @ Runs at every song start, with or without a receiver: the file cannot be read again while it plays.
 read_tags:
 	push	{r4, r5, r6, r7, lr}
-	sub	sp, #28
+	sub	sp, #52
 	ldr	r4, =SONG + PATH
 	ldrb	r1, [r4, #FORMAT - PATH]
 	mov	r0, r4
 	bl	LOCATE
-	bl	CLEAR_FIELDS
 	mov	r0, sp
 	movs	r1, #0
-	movs	r2, #28
+	movs	r2, #52
+	movs	r3, #1
+	bl	MEMORY
+	ldr	r6, =BUFFERS
+	mov	r0, r6
+	movs	r1, #0
+	movs	r2, #BUFFERS_LEN
 	movs	r3, #1
 	bl	MEMORY
 	ldr	r5, =FIELDS
-	mov	r0, sp
-	str	r0, [r5, #TRACK_TEXT]
-	movs	r0, #20
-	strb	r0, [r5, #TRACK_TEXT_LEN]
+	add	r1, r6, #92		@ artist
+	add	r2, r6, #144		@ album
+	mov	r3, sp			@ the genre goes to the stack: its own buffer holds only 10 characters
 	movs	r7, #0
+	mov	r0, r5
+	stmia	r0!, {r6}
+	stmia	r0!, {r1, r2, r3, r7}
+	adds	r6, #GENRE_TEXT - BUFFERS
+	str	r6, [r0]		@ TRACK_TEXT
+	ldr	r0, =92 | 52 << 8 | 52 << 16 | 40 << 24
+	str	r0, [r5, #0x18]
+	mov	r0, #18 << 8
+	strh	r0, [r5, #TRACK_TEXT_LEN - 1]
 	strh	r7, [r5, #TRACK_NUMBER]
 	strb	r7, [r5, #SENT]
 	adds	r0, r4, #EXTENSION - PATH
@@ -259,7 +280,7 @@ read_tags:
 	movw	r2, #0xfffe
 	cmp	r1, r2
 	blo	3f
-	mov	r1, sp			@ "3" or "3/12", in one-byte text or UTF-16 with a byte-order mark
+	ldr	r1, =GENRE_TEXT		@ "3" or "3/12", in one-byte text or UTF-16 with a byte-order mark
 	movs	r2, #1
 	ldrh	r0, [r1]
 	movw	r3, #0xfeff
@@ -284,7 +305,15 @@ read_tags:
 	movhi	r7, #0
 	strb	r0, [r5, #TRACK]
 	strb	r7, [r5, #TRACKS]
-	add	sp, #16			@ update's frame
+	mov	r0, sp
+	movs	r1, #1			@ converts up to 52 bytes
+	bl	CONVERT
+	ldr	r0, =GENRE_TEXT
+	ldr	r1, =TEXT
+	movs	r2, #20
+	movs	r3, #0
+	bl	MEMORY
+	add	sp, #40			@ update's frame
 	b	check
 
 @ r1: digits, r2: bytes per character. Returns the value, with r1 at the next character and r3 its distance from '0'.
