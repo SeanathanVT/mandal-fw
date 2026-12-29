@@ -3,6 +3,7 @@
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 #define FN(r,a,...) ((r(*)(__VA_ARGS__))(a|1))
 #define rx_byte  FN(u8,0xbf00fd54,int,void*)
+#define send_key FN(int,0xbf00ffc4,int,int) /* AVRCP key number to the player */
 #define z_malloc FN(void*,0xbf015384,u32)
 #define pdu_new  FN(u8*,0xbf04bd60,void*,int,int,int)
 #define pdu_send FN(int,0xbf04befc,void*,u8*)

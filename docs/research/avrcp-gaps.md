@@ -1,7 +1,8 @@
 # Remaining AVRCP gaps
 
 What the [module patch](avrcp-module-patch.md) and the [player patch](player-metadata.md) do not do yet, and whether they can.
-This is a code reading. Nothing here is built.
+This is a code reading. The first two gaps found, the play status after connecting while paused and
+[shuffle and repeat](avrcp-module-patch.md#shuffle-and-repeat), are built since.
 
 Date: 2026-12-29. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
 Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
@@ -12,8 +13,6 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 
 | Gap | Specification | Possible | Work | Plan |
 |---|---|---|---|---|
-| Play status after connecting while paused | Mandatory data, wrong value | Yes | Small, module only | Build |
-| Shuffle and repeat | Optional | Yes | Medium, module and player | Build |
 | Player list on a browsing channel | **Mandatory** | Yes | Large, module only | Build |
 | Track reached start or end, system status | Optional | Yes | Small, module only | On request |
 | Battery status | Optional | Probably | Small, source in the player not traced | On request |
@@ -22,29 +21,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 3,564 of its 6,532 bytes free, `trace` has 2,636.
-
-## Play status after connecting
-
-**Confirmed** (code read): the status sits in the connection (`session + 148`) and is only set by a play state change
-(`play_state` in `meta.c`). A new connection starts at 0, "stopped".
-
-Fix: keep the last status in the patch's own memory and report that. After a restart of the module, the status is "stopped" until the first change.
-
-## Shuffle and repeat
-
-**Confirmed** (code read):
-
-- The playback engine has a command that changes both during playback: message `0x304`, handler `0x1a091a3c` in `mengine.ap`. One
-  byte holds shuffle (`0x10`) and repeat (0 off, 1 one song, 2 all, 3 "view playing"). The settings menu sends it (`0x180c1244` in `setting.ap`).
-- The values are at `0x20093b` (shuffle) and `0x20093c` (repeat), inside the block the engine saves when it stops (`0x1a031918`).
-- A path from the module to the player exists: key presses arrive as UART command `0x01` with the AVRCP key number, and `btengine.ap`
-  (`0x10ee12`) maps five of them. It stores "no key" for any other number.
-
-Work: serve the settings requests (`0x11` to `0x14`) and the `PlayerApplicationSettingChanged` event in the module, send the choice as an
-unused key number, pass it from `btengine.ap` to the engine, and send the current values with the position message. Repeat mode 3 has no AVRCP value.
-
-**Hypothesis:** the settings menu and the now-playing icon follow a change made this way. They can ask the engine for the value (`0x32b`, `0x1a0716c0`), but an open screen may not redraw. A test on the unit would show it.
+The module patch has 2,828 of its 6,532 bytes free, `trace` has 1,884.
 
 ## Player list on a browsing channel
 
@@ -65,8 +42,8 @@ The only mandatory feature still missing. It needs a second L2CAP channel in Enh
 - Timers and spare memory are already in use by the patch.
 
 Work: the feature reply, channel configuration, one frame in flight with checksum, acknowledgement and resend, then GetFolderItems for the
-player list, GetTotalNumberOfItems and General Reject. **Hypothesis:** this takes about 2 KiB of code, so it fits `meta` and is tight
-in `trace`. Compiling it would tell.
+player list, GetTotalNumberOfItems and General Reject. **Hypothesis:** this takes about 2 KiB of code, so it fits `meta` but may not
+fit `trace`. Compiling it would tell.
 
 Risk: once the module announces the mode, a receiver may ask for it on another channel, where the stock code would accept and then fail. The
 patch must refuse it there. This touches the code that sets up every Bluetooth connection, so it belongs in its own image and its own flash.
@@ -111,7 +88,6 @@ It needs all of the following, and none exists:
 
 ## Order
 
-1. Play status, shuffle and repeat, in one round.
-2. The player list, alone, with the previous module image ready as the way back.
+Next is the player list, alone, with the previous module image ready as the way back.
 
-After these two, every mandatory item for a category 1 Target is served. In the logs so far, a Sonos asks for none of them. A laptop with BlueZ can test them.
+After that, every mandatory item for a category 1 Target is served. In the logs so far, a Sonos does not ask for it. A laptop with BlueZ can test it.

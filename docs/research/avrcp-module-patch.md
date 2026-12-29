@@ -34,15 +34,15 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 2,968 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 3,704 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist, track number, number of tracks and total time |
-| `0xbf012b58` | The log-only `0x32` handler calls `position_rx`, which stores the play position |
+| `0xbf012b58` | The log-only `0x32` handler calls `position_rx`, which stores the play position and the player's settings |
 | `0xbf0b2450` | The AVRCP vendor-command pointer goes to the new handler, which passes on anything it does not serve |
 | `0xbf04cfa2` | The call that reports play, pause and stop goes to `play_state` |
 | `0xbf055f7e` | The settings lookup goes to `get_setting`, which returns `AGPTEK M3PL` for the device name (`BT_NAME`). The name stored in flash does not change |
-| `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0003` (category 1, player). **Hypothesis:** some Controllers need it before they ask for metadata |
+| `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0013` (category 1, player, with application settings). **Hypothesis:** some Controllers need it before they ask for metadata |
 | `0xbf073e14` | The startup clear covers 4 more bytes, `0xbfc2b53c`, which hold the patch's pointer |
 
 Every request gets an answer:
@@ -51,8 +51,9 @@ Every request gets an answer:
 |---|---|
 | GetElementAttributes (`0x20`) | Title, artist, album, track number, number of tracks, genre and total time. The title is always present, empty if unknown |
 | GetPlayStatus (`0x30`) | Length, position and play state. Length and position are `0xffffffff` while the length is unknown |
-| GetCapabilities (`0x10`) | The original handler, with the four events below that it does not know added |
-| RegisterNotification (`0x31`) | `PlaybackStatusChanged` and `VolumeChanged`, plus `TrackChanged` (`0x02`), `PlaybackPositionChanged` (`0x05`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected |
+| GetCapabilities (`0x10`) | The original handler, with the five events below that it does not know added |
+| RegisterNotification (`0x31`) | `PlaybackStatusChanged` and `VolumeChanged`, plus `TrackChanged` (`0x02`), `PlaybackPositionChanged` (`0x05`), `PlayerApplicationSettingChanged` (`0x08`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected |
+| Player settings (`0x11` to `0x14`) | Repeat (off, one song, all) and shuffle (off, on), [see below](#shuffle-and-repeat). Other settings and values are rejected, invalid parameter |
 | SetAddressedPlayer (`0x60`) | Accepted for player 1, the only one. Other IDs are rejected, invalid player ID |
 | Character sets (`0x17`), battery level (`0x18`) | Accepted, no effect. Text is always UTF-8 |
 | Continue and abort (`0x40`, `0x41`) | Rejected, invalid parameter: no reply is ever split |
@@ -78,8 +79,27 @@ events only get the first (interim) answer.
 send SetAddressedPlayer. Those three pass their emulator tests only. Pause, play, next and previous in the Sonos app control the
 player (human test).
 
-**Known fault:** a new connection starts with play status "stopped", as in the stock image, also when the song is paused. It is right after
-the next play or pause.
+**Play status of a new connection.** The firmware takes the play state from the audio channel (`0xbf03ac38`) and drops it while no
+receiver is connected (`0xbf04cf94`), so every connection starts as "stopped", also with a paused song. The patch reports "paused"
+whenever a song is loaded and no sound is sent. The player also reports a pause, so the position stops if the connection was lost
+during a song. Emulator tests only.
+
+### Shuffle and repeat
+
+1. The player reports its settings with the tags and after each change: a position message (`0x32`) from `0xff00` on, a time that no
+   song reaches. The low byte is `0x80`, plus `0x20` while paused, `0x10` for shuffle, and repeat (0 off, 1 one song, 2 all).
+2. A receiver's choice goes to the player as a key message (UART command `0x01`) with the same byte as its key number. The
+   [player patch](player-metadata.md#bluetooth-messages) stores it, and the engine uses it for the next song.
+3. The module answers with the settings that the player reported last, and sends `PlayerApplicationSettingChanged` when they differ
+   from the report before.
+
+- Until the first report, the module answers with the player's defaults: repeat all, shuffle off.
+- The player's fourth repeat mode plays the start of each song. AVRCP has no repeat value for it, so it is reported as off. Any change
+  by a receiver ends it.
+- The player takes a choice only while a song plays or is paused.
+- Both images are needed. With the older player image, a receiver's choice is accepted but has no effect.
+
+Emulator tests only. **Hypothesis:** the player's own menu and icon follow a change by a receiver. An open screen may not redraw.
 
 ### Compared with the specification
 
@@ -94,7 +114,8 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 | SetAddressedPlayer, `AddressedPlayerChanged`, `AvailablePlayersChanged` | Mandatory | Yes, for one player |
 | Player list: GetFolderItems, GetTotalNumberOfItems, on a browsing channel | Mandatory | **No** |
 | `PlaybackPositionChanged` | Optional | Yes |
-| Player settings, group navigation, browsing, cover art | Optional | No |
+| Player settings: repeat and shuffle, `PlayerApplicationSettingChanged` | Optional | Yes |
+| Group navigation, browsing, cover art | Optional | No |
 
 So `meta` is not fully compliant: the player list is missing. It needs a second L2CAP channel in Enhanced Retransmission Mode, which the
 module does not support without new code. What each missing item would take: [avrcp-gaps.md](avrcp-gaps.md).
@@ -123,7 +144,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
-- **Memory use is one allocation of 660 bytes**, kept until a restart, from the module's heap of 7 pages of
+- **Memory use is one allocation of 696 bytes**, kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
   the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.

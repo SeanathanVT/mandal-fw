@@ -412,6 +412,7 @@ class Engine(Player):
         self.patched = apps is PATCHED_APPS
         self.uc.mem_map(0x304000, 0x1000)
         self.uc.mem_write(self.PACKETS, b"\xee" * 0x100)
+        self.settings(0, 2)
         self.log, self.status, self.status_2, self.elapsed, self.opens = [], 1, 0, 0, 0
         for pointer, value in ((0x200804, 0x99), (0x200840, self.STATE), (0x200844, self.STATE + 4), (0x20083C, self.SONG)):
             self.uc.mem_write(pointer, struct.pack("<I", value))
@@ -434,10 +435,16 @@ class Engine(Player):
     def packets(self):
         """The text and numbers in the packets that btengine.ap sends to the module."""
         raw = bytes(self.uc.mem_read(self.PACKETS, 0x100))
-        assert raw[0xFC:] == b"\xee" * 4
+        assert raw[0xFD:] == b"\xee" * 3
         artist, genre = (0xC7, raw[0x8D:0xC1]) if self.patched else (0xA7, raw[0x8D:0xA1])
         texts = [x.split(b"\0")[0].decode() for x in (raw[5:77], raw[artist:artist + 52], raw[0x53:0x87], genre[:-2])]
         return (*texts, *genre[-2:])
+
+    def settings(self, *values):
+        """Set or return shuffle (0 or 16) and repeat (0 off, 1 one song, 2 all)."""
+        if values:
+            self.uc.mem_write(self.STATE + 0x2F, bytes(values))
+        return tuple(self.uc.mem_read(self.STATE + 0x2F, 2))
 
     def connect(self, on=True):
         self.uc.mem_write(self.TASKS + 0x24, b"\1")
@@ -468,7 +475,7 @@ class TestBluetooth(unittest.TestCase):
         self.engine = Engine(PATCHED_APPS)
 
     def numbers(self, data, extension="MP3"):
-        ((_, _, info), _) = self.engine.start(data, extension)
+        (_, _, info), *_ = self.engine.start(data, extension)
         self.assertEqual(info[0], TAGS["title"])
         return info[4:]
 
@@ -484,7 +491,7 @@ class TestBluetooth(unittest.TestCase):
 
     def test_song_start_while_connected(self):
         self.engine.connect()
-        self.assertEqual(self.engine.start(id3(3, 1, TAGS)), [(0x332B, 200, (*self.INFO, 3, 12)), (0x332C, 0)])
+        self.assertEqual(self.engine.start(id3(3, 1, TAGS)), [(0x332B, 200, (*self.INFO, 3, 12)), (0x332C, 0xFF82), (0x332C, 0)])
         self.assertEqual([self.engine.poll(ms) for ms in range(250, 9000, 250)], [[]] * 35)
 
     def test_receiver_connects_during_a_song(self):
@@ -493,7 +500,7 @@ class TestBluetooth(unittest.TestCase):
         self.engine.connect()
         opens = self.engine.opens
         for _ in range(2):
-            self.assertEqual(self.engine.poll(61700), [(0x332B, 200, (*self.INFO, 3, 12)), (0x332C, 61)])
+            self.assertEqual(self.engine.poll(61700), [(0x332B, 200, (*self.INFO, 3, 12)), (0x332C, 0xFF82), (0x332C, 61)])
             self.assertEqual(self.engine.poll(61950), [])
             self.engine.connect(False)
             self.assertEqual(self.engine.poll(62200), [])
@@ -505,7 +512,7 @@ class TestBluetooth(unittest.TestCase):
         self.engine.connect()
         for state in (0, 1):
             self.assertEqual(self.engine.poll(0, state), [])
-        self.assertEqual([m[0] for m in self.engine.poll(30000, 4)], [0x332B, 0x332C])
+        self.assertEqual(self.engine.poll(30000, 4)[1:], [(0x332C, 0xFFA2), (0x332C, 30)])
         self.assertEqual(self.engine.poll(30000, 4), [])
 
     def test_bluetooth_engine_not_running(self):
@@ -519,6 +526,53 @@ class TestBluetooth(unittest.TestCase):
         self.engine.start(id3(3, 1, TAGS))
         for ms, want in ((1000, []), (90500, [(0x332C, 90)]), (90750, []), (20000, [(0x332C, 20)]), (20250, [])):
             self.assertEqual(self.engine.poll(ms), want, ms)
+
+    def test_changed_settings_and_pauses_are_reported(self):
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        for shuffle, repeat, state, want in ((16, 2, 2, 0xFF92), (16, 0, 2, 0xFF90), (0, 3, 2, 0xFF83), (0, 3, 4, 0xFFA3), (0, 3, 3, 0xFF83)):
+            self.engine.settings(shuffle, repeat)
+            self.assertEqual(self.engine.poll(1000, state), [(0x332C, want), (0x332C, 1)])
+            self.assertEqual(self.engine.poll(1250, state), [])
+
+    def test_a_receiver_changes_the_settings(self):
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        for key in (0x80, 0x91, 0x82, 0x90, 0x81, 0x92):
+            self.engine.uc.mem_write(self.engine.PACKETS + 0xFC, bytes([key]))
+            self.assertEqual(self.engine.poll(1000), [(0x332C, 0xFF00 | key), (0x332C, 1)])
+            self.assertEqual(self.engine.settings(), (key & 16, key & 3))
+            self.engine.settings(0, 3)
+            self.assertEqual(self.engine.poll(1000), [(0x332C, 0xFF83), (0x332C, 1)], "each request is applied once")
+        for key in set(range(256)) - {0x80, 0x81, 0x82, 0x90, 0x91, 0x92}:
+            self.engine.uc.mem_write(self.engine.PACKETS + 0xFC, bytes([key]))
+            self.assertEqual((self.engine.poll(1000), self.engine.settings()), ([], (0, 3)), key)
+
+    def test_the_choice_is_used_when_the_song_ends(self):
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        self.engine.uc.mem_write(self.engine.PACKETS + 0xFC, b"\x91")
+        self.engine.poll(1000)
+        modes = []
+        self.engine.hooks[0x1D031E88] = lambda: (modes.append(self.engine.args()[0]), self.engine.ret())
+        self.engine.hooks[0x1A11175C] = self.engine.hooks[0x1A5B1600] = self.engine.ret
+        self.engine.call(0x1A0B1A10, 0)
+        self.assertEqual(modes, [0x11])
+
+    def test_keys_in_the_bluetooth_engine(self):
+        """The five keys work as in the stock code, any other number goes to the playback engine."""
+        for key in range(256):
+            engine = Player("btengine.ap", PATCHED_APPS["btengine.ap"])
+            engine.uc.mem_map(0x304000, 0x1000)
+            engine.uc.mem_write(0x10E50C, struct.pack("<I", 0x209000))
+            engine.uc.mem_write(0x209000, b"\xff")
+            engine.uc.mem_write(0x20A000, bytes(8) + bytes([key]))
+            engine.uc.reg_write(UC_ARM_REG_R4, 0x20A000)
+            engine.hooks = {0x10F46A: lambda e=engine: e.uc.reg_write(UC_ARM_REG_PC, STOP | 1)}
+            engine.call(0x10EE12)
+            keys = {0x44: 1, 0x45: 0, 0x46: 2, 0x4B: 3, 0x4C: 4}
+            got = engine.uc.mem_read(0x209000, 1)[0], engine.uc.mem_read(0x304EFC, 1)[0]
+            self.assertEqual(got, (keys[key], 0) if key in keys else (0xFF, key), key)
 
     def test_every_way_to_start_a_song(self):
         """The decoder gets the same commands as from the stock code, and the new song's tags are sent."""

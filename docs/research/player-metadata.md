@@ -70,12 +70,13 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x40a4` | New sort number: track number, plus 36 for each disc after the first |
 | `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
 | `mengine.ap` | `0x5a90` | Every way to start a song reads its tags, also resuming at a position |
-| `mengine.ap` | `0x7800` | New sender: tags, track number, number of tracks and play position |
-| `mengine.ap` | `0x7aa0` | New text converter with [higher limits](#text-limits), which sends only whole characters |
+| `mengine.ap` | `0x7800` | New sender: tags, track number, number of tracks, play position, and the shuffle and repeat settings |
+| `mengine.ap` | `0x7aa0` | New text converter with [higher limits](#text-limits), which sends only whole characters, and the code that takes over a receiver's shuffle and repeat choice |
 | `mengine.ap` | `0xbd26` | The reader copies more than 64 bytes into the sender's buffers |
 | `mengine.ap` | `0xbc50`, `0xbc84`, `0xbc9a` | A FLAC, Ogg or APE line over 64 bytes ends there, without stray bytes |
 | `mengine.ap` | `0x124da`, `0x1250e`, `0x12542` | A full ID3v1 field (30 characters) no longer runs on into the next one |
 | `btengine.ap` | `0x7392`, `0x7444` | The genre packet holds 52 bytes, not 20, and the artist packet moves up behind it |
+| `btengine.ap` | `0x2e5c` | A key number without a meaning goes to `0x304efc` for `mengine.ap`. Stock drops it |
 | `mengine.ap` | `0x2ba4` | The check that runs four times a second also calls the sender while a receiver is connected |
 
 Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
@@ -102,15 +103,18 @@ The stock sender (`0x1a171600`) runs only when a song starts from its beginning 
 - sends the elapsed time after the tags, and when it differs by more than 2 seconds from the last check, as after a seek.
 - sends up to 40 bytes of genre, then the numbers ([format](avrcp-module-patch.md#compared-with-the-specification)).
   Each number has one byte; above 255 none is sent. The stock sender cuts the genre at 8 to 10 characters.
+- sends shuffle, repeat and pause with the tags and after each change ([format](avrcp-module-patch.md#shuffle-and-repeat)).
+- stores a receiver's shuffle and repeat choice where the settings menu's own message does (`0x20093b`, `0x20093c`, handler `0x1a091a3c`). The
+  engine reads both when a song ends (`0x1a0b1ae8`).
 - keeps the texts as UTF-8, so sending them again needs no conversion.
 
-`btengine.ap` needs no other change. Its handler for the position message (`0x332c`) builds UART command `0x32` with the same routines
+Apart from the changes in the table, `btengine.ap` stays as it is. Its handler for the position message (`0x332c`) builds UART command `0x32` with the same routines
 as the commands the stock player uses (**Confirmed**, code read). An unpatched module ignores all of this. The first version of the
 patched module takes the first 20 bytes of the genre and no track numbers from this player, so both need the update.
 
 **Memory.** The raw texts are read into 460 bytes of the sender's own bank (`0x1a171abc`), where the stock converter kept its output.
 **Confirmed** (bank tables of all apps, emulator): during playback only `mengine.ap` puts code in that area, and the reader does not switch
-that bank. The packet buffer grows by 32 bytes, to `0x304efb`. **Hypothesis:** those bytes are free. No app or driver refers to them, and
+that bank. The packet buffer grows by 32 bytes, to `0x304efb`, and the next byte holds a receiver's choice. **Hypothesis:** those bytes are free. No app or driver refers to them, and
 `video.ap` uses the area only from `0x304f00`. Songs play and their tags arrive intact on the spare unit (2026-12-29). Playing a video there, then a song, would test the rest.
 
 Seven bytes of variables are at `0x200a88`-`0x200a8e`, between two variables of the stock app that the code refers to.

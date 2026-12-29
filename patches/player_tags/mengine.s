@@ -7,6 +7,8 @@
 	.equ STATE, 0x20090c		@ 0 and 1 stopped, 2 playing, 3 seeking, 4 paused
 	.equ ELAPSED, 0x04		@ milliseconds, from STATE
 	.equ TOTAL_TIME, 0x14
+	.equ SHUFFLE, 0x2f		@ 0 or 0x10
+	.equ REPEAT, 0x30		@ 0 off, 1 one song, 2 all, 3 the start of each song
 	.equ START_ARGS, 0xfc
 	.equ DECODER, 0x200804
 	.equ SONG, 0x200938
@@ -18,6 +20,7 @@
 	.equ LINK, 0x202fbc		@ bit 1 of byte 0x12: a receiver is connected
 	.equ PACKETS, 0x304e00		@ shared with btengine.ap, which adds the packet headers
 	.equ PACKETS_LEN, 0xfc
+	.equ REQUEST, 0xfc		@ from btengine.ap: a receiver's choice as 0x80 | shuffle | repeat
 	.equ RAW, 0x1a171abc		@ this bank's own buffers: the file's title, artist, album and genre
 	.equ RAW_LEN, 460
 	@ The tag reader's fields, which end at 0x24. The patch keeps its variables in the unused bytes after them.
@@ -29,7 +32,7 @@
 	.equ LAST, 0x24			@ elapsed time at the last check
 	.equ TRACK, 0x28
 	.equ TRACKS, 0x29
-	.equ SENT, 0x2a			@ the receiver has the tags of this song
+	.equ SENT, 0x2a			@ 0 until the receiver has the tags of this song, then the settings it has
 
 @ End of the check that runs four times a second. The stock code only sets the byte at LINK + 1.
 	.section .p00110ba4, "ax"
@@ -130,6 +133,7 @@ decoder:
 	.equ MEMORY, sender + 0x46e	@ r3: 0 copy, 1 fill
 	.equ FORMAT_OF, sender + 0x220
 	.equ CONVERT, sender + 0x2a0
+	.equ SETTINGS, sender + 0x340
 	.equ POST, sender + 0x1a551760 - 0x1a171600
 sender:
 	b.w	read_tags
@@ -145,8 +149,12 @@ check:
 	ldrb	r1, [r0, #LINK - TASKS + 0x12]
 	lsls	r1, r1, #30
 	bpl	offline
-	ldrb	r0, [r5, #SENT]
-	cbz	r0, send_tags
+	bl	SETTINGS
+	str	r0, [sp]
+	ldrb	r1, [r5, #SENT]
+	cbz	r1, send_tags
+	cmp	r0, r1
+	bne	send_settings
 	ldr	r0, [r6, #ELAPSED]
 	ldr	r1, [r5, #LAST]
 	str	r0, [r5, #LAST]
@@ -186,21 +194,26 @@ send_tags:
 	@ The genre has 52 bytes: 40 of text, zeros, the track number and the number of tracks.
 	ldrh	r0, [r5, #TRACK]
 	strh	r0, [r7, #0x8d + 50]
-	movs	r0, #1
-	strb	r0, [r5, #SENT]
 	ldr	r0, [r6, #TOTAL_TIME]
 	movw	r1, #0x332b
 	bl	post
+send_settings:				@ as a position that no song reaches
+	ldr	r0, [sp]
+	strb	r0, [r5, #SENT]
+	orr	r0, #0xff00
+	movw	r1, #0x332c
+	bl	post_number
 	ldr	r0, [r6, #ELAPSED]
 	str	r0, [r5, #LAST]
 	b	send_position
 
 @ Send message r1 with r0 in seconds to btengine.ap.
 post:
+	mov	r2, #1000
+	udiv	r0, r0, r2
+post_number:
 	push	{r2, r3, r4, lr}
 	str	r1, [sp]
-	mov	r1, #1000
-	udiv	r0, r0, r1
 	rev16	r0, r0
 	strh	r0, [sp, #4]
 	mov	r1, sp
@@ -395,6 +408,33 @@ utf8:	adds	r4, #3			@ the module drops a character that is cut here
 	bne	1b
 9:	add	sp, #148
 	pop	{r4, r5, r6, pc}
+
+@ r6: STATE. Takes over a receiver's choice, which the engine uses for the next song like one from its own menu.
+@ Returns 0x80 | paused << 5 | shuffle | repeat.
+	.org	0x340 - 0x2a0
+settings:
+	ldr	r1, =PACKETS
+	ldrb	r0, [r1, #REQUEST]
+	bic	r2, r0, #0x13
+	cmp	r2, #0x80
+	bne	1f
+	and	r2, r0, #3
+	cmp	r2, #3
+	beq	1f
+	and	r0, #0x10
+	strb	r0, [r6, #SHUFFLE]
+	strb	r2, [r6, #REPEAT]
+	movs	r0, #0
+	strb	r0, [r1, #REQUEST]
+1:	ldrb	r0, [r6, #SHUFFLE]
+	ldrb	r1, [r6, #REPEAT]
+	orrs	r0, r1
+	ldrb	r1, [r6]
+	and	r1, #4			@ paused
+	orr	r0, r0, r1, lsl #3
+	orr	r0, #0x80
+	bx	lr
+	.pool
 
 @ The tag reader's helper that copies r4 bytes from the file to r7. Stock stops after 64, the size of the reader's own
 @ buffers (0x1d......). The text buffers here (0x1a......) are larger, and the caller checks their size.

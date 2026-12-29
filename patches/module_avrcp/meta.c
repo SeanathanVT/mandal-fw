@@ -10,16 +10,20 @@ struct reg { u32 *sess; u32 conn, due; u8 tid; };
 struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[53], track, tracks; };
 /* The player fills one tags entry while replies use the other, so they never mix two tracks. */
 struct meta {
-	u32 work[10], tick[10]; struct reg track[2], status[2], position[2]; u32 pos, since;
-	u8 playing, known, cur, filling; struct tags tags[2];
+	u32 work[10], tick[10]; struct reg track[2], status[2], position[2], settings[2]; u32 pos, since;
+	u8 playing, known, cur, filling, mode, want, changed; struct tags tags[2];
 #ifdef TRACE
 	struct trace *trace;
 #endif
 };
-enum { PLAYBACK_STATUS = 1, TRACK_CHANGED = 2, POSITION_CHANGED = 5, PLAYERS_CHANGED = 10, ADDRESSED_PLAYER = 11 };
+enum { PLAYBACK_STATUS = 1, TRACK_CHANGED = 2, POSITION_CHANGED = 5, SETTINGS_CHANGED = 8, PLAYERS_CHANGED = 10, ADDRESSED_PLAYER = 11 };
 enum { ACCEPTED = 9, REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15 };
 enum { NO_PARAMETER = -1, INVALID_COMMAND = 0, INVALID_PARAMETER = 1, SUCCESS = 4, INVALID_PLAYER = 17 };
+enum { STOPPED, PLAYING, PAUSED };
 #define PLAYER_ID 1 /* the only player */
+/* The player's own settings byte. Bit 7 marks it as a key number. */
+enum { REPEAT_ALL = 2, REPEAT = 3, SHUFFLE = 0x10, IS_PAUSED = 0x20, IS_SETTINGS = 0x80 };
+enum { REPEAT_ATTRIBUTE = 2, SHUFFLE_ATTRIBUTE = 3 };
 #define NEVER 0x7fffffff
 /* A 4-byte alignment gap after .bss; module_patch.py extends the startup clear over it. */
 #define META (*(struct meta *volatile *)0xbfc2b53c)
@@ -61,6 +65,25 @@ int get_setting(const char *key, char *out, int size)
 	return sizeof(name);
 }
 
+/* The value of an AVRCP setting: 1 is off, repeat has 2 for one song and 3 for all, shuffle has 2 for on. */
+static u8 setting(u8 mode, u32 id) { return 1 + (id == REPEAT_ATTRIBUTE ? mode & REPEAT : mode / SHUFFLE); }
+
+/* A connection starts as stopped. With a song loaded and no sound, it is paused. */
+static u8 play_status(u8 *sess)
+{
+	struct meta *m = META;
+	if (sess[148] == STOPPED && m && m->known) sess[148] = PAUSED;
+	return sess[148];
+}
+
+static void run_clock(struct meta *m, int on)
+{
+	u32 now = uptime();
+	if (on == m->playing) return;
+	if (m->playing) m->pos += now - m->since;
+	m->since = now; m->playing = on;
+}
+
 static u32 elapsed(struct meta *m) { return m->pos + (m->playing ? uptime() - m->since : 0); }
 
 /* Milliseconds, 0xffffffff while the length is unknown. */
@@ -74,13 +97,19 @@ static NOINLINE u32 position(struct meta *m)
 
 static NOINLINE u8 *event_pdu(u8 *sess, int ctype, int event)
 {
-	struct meta *m = META; u32 id = m && m->known ? 0 : 0xffffffff; u8 *b = pdu_new(sess, 1, ctype, 0x31);
+	struct meta *m = META; u32 id = m && m->known ? 0 : 0xffffffff; u8 mode, *b = pdu_new(sess, 1, ctype, 0x31);
 	if (!b) return b;
-	add_be16(b + 8, event == TRACK_CHANGED ? 9 : event == PLAYBACK_STATUS ? 2 : event == PLAYERS_CHANGED ? 1 : 5);
+	add_be16(b + 8, event == TRACK_CHANGED ? 9 : event == PLAYBACK_STATUS ? 2 : event == PLAYERS_CHANGED ? 1 : event == SETTINGS_CHANGED ? 6 : 5);
 	add_u8(b + 8, event);
 	if (event == TRACK_CHANGED) { add_be32(b + 8, id); add_be32(b + 8, id); }
-	else if (event == PLAYBACK_STATUS) add_u8(b + 8, sess[148]);
+	else if (event == PLAYBACK_STATUS) add_u8(b + 8, play_status(sess));
 	else if (event == POSITION_CHANGED) add_be32(b + 8, position(m));
+	else if (event == SETTINGS_CHANGED) {
+		mode = m ? m->mode : REPEAT_ALL;
+		add_u8(b + 8, 2);
+		add_u8(b + 8, REPEAT_ATTRIBUTE); add_u8(b + 8, setting(mode, REPEAT_ATTRIBUTE));
+		add_u8(b + 8, SHUFFLE_ATTRIBUTE); add_u8(b + 8, setting(mode, SHUFFLE_ATTRIBUTE));
+	}
 	else if (event == ADDRESSED_PLAYER) add_be32(b + 8, PLAYER_ID << 16); /* and a UID counter of 0: no browsing */
 	return b;
 }
@@ -113,10 +142,15 @@ static void notify(void *w)
 	send_change(&META->position[1], POSITION_CHANGED);
 }
 
-/* Sends the position notices that are due, then waits for the next one. */
+/* Sends new settings and the position notices that are due, then waits for the next one. */
 static void tick(void *w)
 {
 	struct meta *m = META; u32 i, left, next = NEVER;
+	if (m->changed) {
+		m->changed = 0;
+		send_change(&m->settings[0], SETTINGS_CHANGED);
+		send_change(&m->settings[1], SETTINGS_CHANGED);
+	}
 	for (i = 0; i < 2; i++) {
 		if (!m->position[i].sess) continue;
 		left = m->position[i].due - uptime();
@@ -133,6 +167,7 @@ static struct meta *get_meta(void)
 	if (!m && (m = try_malloc(sizeof(*m)))) {
 		for (i = 0; i < sizeof(*m); i++) ((u8 *)m)[i] = 0;
 		work_init(m->work, (void *)notify); work_init(m->tick, (void *)tick);
+		m->mode = REPEAT_ALL;
 		META = m;
 	}
 	return m;
@@ -166,13 +201,27 @@ void meta_rx(void *pkt)
 	clean_utf8(d, n);
 }
 
-/* Called for each UART command 0x32 (play position in seconds), sent when a receiver connects and after a seek. */
+static NOINLINE void settings_rx(struct meta *m, u8 v)
+{
+	u8 mode = v & (SHUFFLE | REPEAT);
+	run_clock(m, !(v & IS_PAUSED));
+	/* AVRCP has no value for the player's repeat 3, which plays the start of each song. */
+	if ((v & REPEAT) == REPEAT) mode = v & SHUFFLE;
+	m->want = 0;
+	if (mode == m->mode) return;
+	m->mode = mode; m->changed = 1;
+	work_submit(WORK_Q, m->tick, 0);
+}
+
+/* Called for each UART command 0x32 (play position in seconds), sent when a receiver connects and after a seek.
+ * The player's settings come as a position from 0xff00 on, over 18 hours. */
 void position_rx(void *pkt)
 {
-	struct meta *m = META; u32 old;
+	struct meta *m = get_meta(); u32 old, secs = rx_byte(4, pkt) << 8 | rx_byte(5, pkt);
 	if (!m) return;
+	if (secs >= 0xff00) { settings_rx(m, secs); return; }
 	old = elapsed(m);
-	m->pos = (rx_byte(4, pkt) << 8 | rx_byte(5, pkt)) * 1000u; m->since = uptime();
+	m->pos = secs * 1000u; m->since = uptime();
 	if (m->pos - old + 2000 <= 4000) return;
 	m->position[0].due = m->position[1].due = m->since; /* a seek is reported at once */
 	work_submit(WORK_Q, m->tick, 0);
@@ -198,13 +247,10 @@ static const u8 *attr(struct tags *t, u32 id, u8 *num, u32 *len)
 /* Replaces the firmware's sender (0xbf04c7ac), which labels every notice like the latest registration of any event. */
 int play_state(u8 *sess, int state)
 {
-	struct meta *m = get_meta(); struct reg *r; u32 now; u8 status = state == 7 ? 1 : state == 9 ? 2 : 0;
+	struct meta *m = get_meta(); struct reg *r; u8 status;
 	if (!m) return old_play_state(sess, state);
-	if ((status == 1) != m->playing) {
-		now = uptime();
-		if (m->playing) m->pos += now - m->since;
-		m->since = now; m->playing = status == 1;
-	}
+	status = state == 7 ? PLAYING : state == 9 || m->known ? PAUSED : STOPPED;
+	run_clock(m, status == PLAYING);
 	if (sess[148] == status) return 0;
 	sess[148] = status;
 	r = m->status;
@@ -221,7 +267,7 @@ static NOINLINE void send_play_status(u8 *sess)
 	struct meta *m = META; u32 pos = position(m), len = pos; u8 *b = pdu_new(sess, 1, STABLE, 0x30);
 	if (!b) return;
 	if (pos != 0xffffffff) len = m->tags[m->cur].secs * 1000u;
-	add_be16(b + 8, 9); add_be32(b + 8, len); add_be32(b + 8, pos); add_u8(b + 8, sess[148]);
+	add_be16(b + 8, 9); add_be32(b + 8, len); add_be32(b + 8, pos); add_u8(b + 8, play_status(sess));
 	pdu_send(sess, b);
 }
 
@@ -263,8 +309,56 @@ static NOINLINE void register_player_event(void *sess, int event)
 static NOINLINE void register_play_status(void *sess, u8 *in)
 {
 	struct meta *m = get_meta();
+	play_status(sess);
 	old_vendor(sess, in, 0);
 	if (m) remember(m->status, sess, 0);
+}
+
+static NOINLINE void register_settings(void *sess)
+{
+	struct meta *m = get_meta(); u8 *b = event_pdu(sess, INTERIM, SETTINGS_CHANGED);
+	if (!b) return;
+	if (m) remember(m->settings, sess, 0);
+	pdu_send(sess, b);
+}
+
+/* Shuffle and repeat, the PDUs 0x11 to 0x14. A change goes to the player, which reports what it made of it. */
+static NOINLINE void serve_settings(void *sess, const u8 *p, u32 inlen)
+{
+	static const u8 attributes[] = { 2, REPEAT_ATTRIBUTE, SHUFFLE_ATTRIBUTE }, repeats[] = { 3, 1, 2, 3 }, shuffles[] = { 2, 1, 2 };
+	struct meta *m = get_meta(); const u8 *out = 0; u8 *b, values[5], mode = m ? m->mode : REPEAT_ALL;
+	u32 i, id, v, pdu = p[6], n = inlen < 11 ? 0 : p[10];
+	if (pdu == 0x11) out = attributes;
+	else if (pdu == 0x12) out = n == REPEAT_ATTRIBUTE ? repeats : n == SHUFFLE_ATTRIBUTE ? shuffles : 0;
+	else if (pdu == 0x13 && n && n <= 2 && inlen >= 11 + n) {
+		for (i = 0; i < n; i++) {
+			id = p[11 + i];
+			if (id != REPEAT_ATTRIBUTE && id != SHUFFLE_ATTRIBUTE) break;
+			values[1 + 2 * i] = id; values[2 + 2 * i] = setting(mode, id);
+		}
+		values[0] = n;
+		if (i == n) out = values;
+	} else if (pdu == 0x14 && n && inlen >= 11 + 2 * n) {
+		if (m && m->want) mode = m->want;
+		for (i = 0; i < n; i++) {
+			id = p[11 + 2 * i]; v = p[12 + 2 * i] - 1;
+			if (id == REPEAT_ATTRIBUTE && v <= REPEAT_ALL) mode = (mode & ~REPEAT) | v;
+			else if (id == SHUFFLE_ATTRIBUTE && v <= 1) mode = (mode & ~SHUFFLE) | v * SHUFFLE;
+			else break;
+		}
+		if (i == n) {
+			mode |= IS_SETTINGS;
+			if (m) m->want = mode;
+			send_key(mode, 0);
+			answer(sess, pdu, ACCEPTED, NO_PARAMETER);
+			return;
+		}
+	}
+	if (!out) { answer(sess, pdu, REJECTED, INVALID_PARAMETER); return; }
+	if (!(b = pdu_new(sess, 1, STABLE, pdu))) return;
+	n = pdu == 0x13 ? 1 + 2 * out[0] : 1 + out[0];
+	add_be16(b + 8, n); add_mem(b + 8, out, n);
+	pdu_send(sess, b);
 }
 
 /* p is the AV/C frame: the attribute count is at 18, the requested IDs follow. */
@@ -304,16 +398,18 @@ void vendor(void *sess, u8 *in, int is_rsp)
 	u8 *p = *(u8 **)(in + 8); u32 inlen = *(u16 *)(in + 12);
 	if (!is_rsp && inlen >= 10) {
 		switch (p[6]) {
-		case 0x10: *(u16 *)((u8 *)sess + 128) |= 1 << TRACK_CHANGED | 1 << POSITION_CHANGED | 1 << PLAYERS_CHANGED | 1 << ADDRESSED_PLAYER; break;
+		case 0x10: *(u16 *)((u8 *)sess + 128) |= 1 << TRACK_CHANGED | 1 << POSITION_CHANGED | 1 << SETTINGS_CHANGED | 1 << PLAYERS_CHANGED | 1 << ADDRESSED_PLAYER; break;
 		case 0x31:
 			if (inlen < 11) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
 			if (p[10] == TRACK_CHANGED) { register_track_change(sess); return; }
 			if (p[10] == PLAYBACK_STATUS) { register_play_status(sess, in); return; }
 			if (p[10] == POSITION_CHANGED && inlen >= 15) { register_position(sess, be32(p + 11)); return; }
+			if (p[10] == SETTINGS_CHANGED) { register_settings(sess); return; }
 			if (p[10] == PLAYERS_CHANGED || p[10] == ADDRESSED_PLAYER) { register_player_event(sess, p[10]); return; }
 			if (p[10] == POSITION_CHANGED) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
 			break;
 		case 0x50: break;
+		case 0x11: case 0x12: case 0x13: case 0x14: serve_settings(sess, p, inlen); return;
 		case 0x20: send_attributes(sess, p, inlen); return;
 		case 0x30: send_play_status(sess); return;
 		case 0x17: case 0x18: answer(sess, p[6], ACCEPTED, NO_PARAMETER); return; /* character sets, battery level */

@@ -73,8 +73,8 @@ class Module:
         self.uc.mem_map(0x1FC20000, 0x60000)
         self.vendor = struct.unpack_from("<I", zephyr, mp.VENDOR_PTR - mp.BASE)[0]
         self.reply_buffer, self.flash, self.send = reply_buffer, flash, send
-        self.heap, self.live, self.acks, self.sent = 0xBFC60000, 0, 0, []
-        self.buffers, self.settings = True, b""
+        self.heap, self.live, self.acks, self.sent, self.uart = 0xBFC60000, 0, 0, [], []
+        self.buffers, self.stored_name = True, b""
         self.free_pages(7)
         self.guards, self.stubs = [], {}
         self.app, self.messages = 0xBF099ED8, []  # "main"
@@ -143,8 +143,9 @@ class Module:
             self._return()
         elif address in (0xBFC23774, 0xBFC23788):  # interrupt lock and unlock
             self._return(0x700)
-        elif address == 0xBF00C598:  # UART acknowledge
+        elif address == 0xBF00C598:  # UART send, used for acknowledgements and keys
             self.acks += 1
+            self.uart.append(self.read(a1, a0))
             self._return()
         elif address == 0xBF011640:  # the dispatcher finished one command
             uc.reg_write(UC_MIPS_REG_PC, STOP | 1)
@@ -165,7 +166,7 @@ class Module:
         elif address in self.stubs:
             self._return(self.stubs[address])
         elif address == 0xBF056150:  # settings store
-            value = self.settings[:a2]
+            value = self.stored_name[:a2]
             self.write(a1, value)
             self._return(len(value))
         elif address == 0xBF024B2C:  # printk
@@ -206,6 +207,10 @@ class Module:
 
     def seconds(self, position, at=0):
         self.host(struct.pack(">H", position), at, command=0x32)
+
+    def settings(self, shuffle=0, repeat=2, paused=False, at=0):
+        """The player's report of its settings, a position that no song reaches."""
+        self.seconds(0xFF80 | paused << 5 | shuffle << 4 | repeat, at)
 
     def run_work(self):
         """One pass of the firmware's work queue thread (0xbf077790) over the first item."""
@@ -450,7 +455,7 @@ class TestUpdateFiles(unittest.TestCase):
         """Every site outside the new code, with its bytes before and after."""
         stock = mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
         app = {0xBF0096E8: ("3e18cb5c", "00650065"), 0xBF09AC70: ("00000004", "00000000")}
-        meta = {0xBF0B00A4: ("0200", "0300"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf")}
+        meta = {0xBF0B00A4: ("0200", "1300"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf")}
         for image, sites in (("dump", app), ("meta", app | meta), ("trace", app | meta)):
             zephyr = mp.build(*stock_and_matrix(), image, 0x70701)[1]
             self.assertEqual(len(zephyr), len(stock))
@@ -516,7 +521,7 @@ class TestMetadata(unittest.TestCase):
         """The firmware's settings reader (0xbf055f7c) with a stubbed store."""
         def read(key, stored, size):
             self.m.write(0xBFC7E700, b"\xee" * 40)
-            self.m.settings = stored
+            self.m.stored_name = stored
             self.m.call(0xBF055F7C, key, 0xBFC7E700, size)
             return self.m.uc.reg_read(UC_MIPS_REG_V0), self.m.read(0xBFC7E700, 16)
         name, old = 0xBF0AB9F8, b"ZS285AH_TARNS\0"
@@ -684,7 +689,7 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.run_work(), [])
 
     def test_capabilities_list_every_event(self):
-        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 6, 1, 2, 5, 10, 11, 13]))])
+        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 7, 1, 2, 5, 8, 10, 11, 13]))])
 
     def test_the_only_player(self):
         """Formats: AVRCP 1.6.3, sections 24.11 to 24.13."""
@@ -764,11 +769,14 @@ class TestMetadata(unittest.TestCase):
         self.m.write(SESSION, p32(0))
         self.assertEqual(self.m.wait(4010), [], "disconnected")
 
+    def volume_callbacks(self):
+        self.m.write(0xBFC28718, [1])  # transmitter mode
+        self.m.write(0xBFC7E700, p32(0xBFC7E301) * 7)
+        self.m.write(0xBFC27624, p32(0xBFC7E700))
+
     def test_play_state_changes_keep_their_own_label(self):
         """The firmware's own sender would use the label of the volume registration."""
-        self.m.write(0xBFC28718, [1])  # transmitter mode
-        self.m.write(0xBFC7E700, p32(0xBFC7E301) * 7)  # stand-ins for the volume callbacks
-        self.m.write(0xBFC27624, p32(0xBFC7E700))
+        self.volume_callbacks()
         self.assertEqual(self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3, label=4), [(4, 15, 0x31, b"\1\0")])
         self.assertEqual([r[:3] for r in self.m.avrcp(0x31, b"\x0d" + bytes(4), ctype=3, label=6)], [(6, 15, 0x31)])
         self.assertEqual(self.m.play_state(7), [(4, 13, 0x31, b"\1\1")])
@@ -780,6 +788,103 @@ class TestMetadata(unittest.TestCase):
         self.m.free_pages(1)
         self.m.write(SESSION + 140, p32(1 << 1) + bytes([0, 0, 0, 3, 0]))
         self.assertEqual(self.m.play_state(7), [(3, 13, 0x31, b"\1\1")])
+
+    def test_play_status_of_a_new_connection(self):
+        """The firmware starts every connection as stopped, also with a paused song."""
+        def register():
+            return [r[3] for r in self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3)]
+        self.volume_callbacks()
+        self.assertEqual((register(), self.m.play_status()[2]), ([b"\1\0"], 0))
+        self.m.track(b"One", seconds=100)
+        self.m.work()
+        self.assertEqual((self.m.play_status()[2], register()), (2, [b"\1\2"]))
+        for state in (6, 9):  # the audio channel opens, or stays paused: still the same status
+            self.assertEqual(self.m.play_state(state), [])
+        self.assertEqual(self.m.play_state(7), [(5, 13, 0x31, b"\1\1")])
+
+    def test_the_clock_follows_the_player(self):
+        """A lost connection hides the pause from the module, but the player reports it on the next one."""
+        self.m.track(b"One", seconds=100)
+        self.m.play_state(7)
+        self.m.settings(paused=True)
+        self.m.seconds(30)
+        self.m.clock(20000)
+        self.assertEqual(self.m.play_status()[1:], (30000, 2))
+        self.m.settings()
+        self.m.clock(25000)
+        self.assertEqual(self.m.play_status()[1], 35000)
+
+    def current(self):
+        ((*head, params),) = self.m.avrcp(0x13, b"\2\2\3")
+        self.assertEqual((head, params[0]), ([5, 12, 0x13], 2))
+        return dict(zip(params[1::2], params[2::2]))
+
+    def change(self, *pairs):
+        """SetPlayerApplicationSettingValue; returns the keys that the player receives."""
+        self.m.uart = []
+        self.assertEqual(self.m.avrcp(0x14, bytes([len(pairs) // 2, *pairs]), ctype=0), [(5, 9, 0x14, b"")])
+        for packet in self.m.uart:
+            self.assertEqual((packet[:4], len(packet), sum(packet[1:]) & 255), (b"\xaa\0\3\1", 7, 0))
+        return [packet[4] for packet in self.m.uart]
+
+    def test_shuffle_and_repeat_are_listed(self):
+        """Attributes and values: AVRCP 1.6.3, appendix F."""
+        self.assertEqual(self.m.avrcp(0x11, b""), [(5, 12, 0x11, b"\2\2\3")])
+        self.assertEqual(self.m.avrcp(0x12, b"\2"), [(5, 12, 0x12, b"\3\1\2\3")])
+        self.assertEqual(self.m.avrcp(0x12, b"\3"), [(5, 12, 0x12, b"\2\1\2")])
+        for params in (b"", b"\1", b"\4", b"\x80"):
+            self.assertEqual(self.m.avrcp(0x12, params), [(5, 10, 0x12, b"\1")], params)
+
+    def test_current_shuffle_and_repeat(self):
+        self.assertEqual(self.current(), {2: 3, 3: 1})  # the player's defaults
+        for repeat, value in enumerate((1, 2, 3, 1)):  # repeat 3 plays the start of each song
+            for shuffle in (0, 1):
+                self.m.settings(shuffle, repeat, at=RING_SIZE - 5)
+                self.assertEqual(self.current(), {2: value, 3: shuffle + 1})
+        self.assertEqual(self.m.avrcp(0x13, b"\1\3"), [(5, 12, 0x13, b"\1\3\2")])
+        for params in (b"", b"\0", b"\1", b"\2\2", b"\1\1", b"\2\2\4", b"\xff" + b"\2" * 40):
+            self.assertEqual(self.m.avrcp(0x13, params), [(5, 10, 0x13, b"\1")], params)
+
+    def test_a_receiver_changes_shuffle_and_repeat(self):
+        self.assertEqual(self.change(2, 1), [0x80])
+        self.assertEqual(self.change(3, 2), [0x90], "keeps a change that the player has not reported yet")
+        self.assertEqual(self.current(), {2: 3, 3: 1}, "the player decides what is current")
+        self.m.settings(1, 1)
+        self.assertEqual(self.change(2, 3, 3, 1), [0x82])
+        self.m.settings(0, 3)
+        self.assertEqual(self.change(3, 2), [0x90])
+        self.m.uart = []
+        for params in (b"", b"\0", b"\1\2", b"\1\2\0", b"\1\2\4", b"\1\3\3", b"\1\1\1", b"\2\2\1\3\0", b"\2\2\1", b"\xff" + b"\2\1" * 20):
+            self.assertEqual(self.m.avrcp(0x14, params, ctype=0), [(5, 10, 0x14, b"\1")], params)
+        self.assertEqual(self.m.uart, [])
+
+    def test_changed_settings_are_announced_once_per_registration(self):
+        def register(label, session=SESSION):
+            return self.m.avrcp(0x31, b"\x08" + bytes(4), ctype=3, label=label, session=session)
+        other = SESSION + 0x400
+        for session, label in ((SESSION, 4), (other, 6)):
+            self.assertEqual(register(label, session), [(label, 15, 0x31, b"\x08\2\2\3\3\1")])
+        self.m.settings()
+        self.m.settings(paused=True)
+        self.assertEqual(self.m.work(), [], "nothing changed")
+        self.m.settings(1, 1)
+        want = b"\x08\2\2\2\3\2"
+        self.assertEqual(self.m.work(), [(4, 13, 0x31, want), (6, 13, 0x31, want)])
+        self.m.settings(0, 1)
+        self.assertEqual(self.m.work(), [])
+
+    def test_settings_do_not_move_the_position(self):
+        self.m.play_state(7)
+        self.m.track(b"One", seconds=100)
+        self.m.seconds(40)
+        self.m.settings(1, 1)
+        self.assertEqual(self.m.play_status()[:2], (100000, 40000))
+
+    def test_settings_with_low_memory(self):
+        self.m.free_pages(1)
+        self.assertEqual([r[:3] for r in self.m.avrcp(0x31, b"\x08" + bytes(4), ctype=3)], [(5, 15, 0x31)])
+        self.assertEqual(self.current(), {2: 3, 3: 1})
+        self.assertEqual(self.change(3, 2), [0x92])
 
     def test_position(self):
         self.m.clock(1000)
@@ -820,14 +925,14 @@ class TestMetadata(unittest.TestCase):
     def test_every_request_is_answered(self):
         self.m.track(b"One")
         for pdu, want in ((0x17, (9, b"")), (0x18, (9, b"")), (0x40, (10, b"\1")), (0x41, (10, b"\1")),
-                          (0x11, (10, b"\0")), (0x15, (10, b"\0")), (0xFF, (10, b"\0"))):
+                          (0x15, (10, b"\0")), (0xFF, (10, b"\0"))):
             for params in (b"", bytes(3)):
                 self.assertEqual(self.m.avrcp(pdu, params), [(5, want[0], pdu, want[1])], hex(pdu))
         self.assertEqual(self.m.avrcp(0x31, b"", ctype=3), [(5, 10, 0x31, b"\1")])
         self.assertEqual(self.m.avrcp(0x31, b"\5" + bytes(3), ctype=3), [(5, 10, 0x31, b"\1")])
         for size in range(2):
             self.assertEqual(self.m.avrcp(0x60, bytes(size), ctype=0), [(5, 10, 0x60, b"\1")])
-        for event in (0, 3, 4, 6, 7, 8, 9, 12, 14):
+        for event in (0, 3, 4, 6, 7, 9, 12, 14):
             self.assertEqual(self.m.avrcp(0x31, bytes([event]) + bytes(4), ctype=3), [(5, 10, 0x31, b"\1")], event)
 
     def test_title_is_always_sent(self):
@@ -857,7 +962,7 @@ class TestMetadata(unittest.TestCase):
 
     def test_reply_stays_consistent_if_the_title_changes_while_it_is_built(self):
         self.m.track(b"Short", b"Album", b"Genre", b"Artist", 9)
-        title = self.m.word(mp.BSS_END) + 188 + 236 + 2  # the second tags entry
+        title = self.m.word(mp.BSS_END) + 224 + 236 + 2  # the second tags entry
         self.assertEqual(self.m.read(title, 6), b"Short\0")
         titles = itertools.cycle((b"A much longer title\0", b"Short\0"))
 
@@ -1088,7 +1193,7 @@ class TestTrace(unittest.TestCase):
 
     def test_low_memory(self):
         self.m.free_pages(1)
-        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 6, 1, 2, 5, 10, 11, 13]))])
+        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 7, 1, 2, 5, 8, 10, 11, 13]))])
         self.assertEqual((self.exchange(module_dump.request(1, 0, module_trace.MAGIC)), self.m.live), ([], 0))
 
     def test_malformed_requests(self):

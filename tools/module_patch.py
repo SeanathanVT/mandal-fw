@@ -233,7 +233,7 @@ def patch_zephyr(stock, image):
             put(address, None, hook + bytes.fromhex("0065") * ((UART_CASE_LEN - len(hook)) // 2))
         put(PLAY_STATE_CALL, jal(OLD_PLAY_STATE), jal(symbols["play_state"]))
         put(SETTING_CALL, jal(READ_SETTING), jal(symbols["get_setting"]))
-        put(SDP_FEATURES, b"\x02\x00", b"\x03\x00")  # AVRCP Target category 1 (player)
+        put(SDP_FEATURES, b"\x02\x00", b"\x13\x00")  # AVRCP Target category 1 (player) with player settings
         put(BSS_END_LITERAL, struct.pack("<I", BSS_END), struct.pack("<I", BSS_END + 4))
     if image == "trace":
         for address, (function, wrapper) in TRACE_CALLS.items():

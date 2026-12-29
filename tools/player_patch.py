@@ -66,7 +66,8 @@ DATA = {
         **dict.fromkeys((0x124DA, 0x1250E, 0x12542), (b"\x8a\x1e", b"\x1e\x22")),
     },
     # The genre packet grows from 20 to 52 bytes of text, and the artist packet moves up behind it.
-    "btengine.ap": {0x7392: (b"\x16\x25", b"\x36\x25"), 0x7444: (struct.pack("<I", 0x304EA2), struct.pack("<I", 0x304EC2))},
+    # A key number without a meaning goes to the playback engine (REQUEST in mengine.s). Stock drops it.
+    "btengine.ap": {0x2E5C: (bytes.fromhex("ff20f0490968087000bf"), bytes.fromhex("44f6fc61c0f230010d70")), 0x7392: (b"\x16\x25", b"\x36\x25"), 0x7444: (struct.pack("<I", 0x304EA2), struct.pack("<I", 0x304EC2))},
     "playlist.ap": {
         # The reader's spare field becomes the disc number.
         0x19D16: (b"TENC", b"TPOS"),
