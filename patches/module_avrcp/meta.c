@@ -171,8 +171,8 @@ static void notify(void *w)
 {
 	struct meta *m = META;
 	if (m->ended == END_DUE) { m->ended = NOT_ENDED; send_changes(m->end, TRACK_END); }
-	send_changes(m->track, TRACK_CHANGED);
 	send_changes(m->position, POSITION_CHANGED);
+	send_changes(m->track, TRACK_CHANGED);
 	send_changes(m->start, TRACK_START);
 	/* The list of songs being played is only the current one, which 5.10 allows for a player that shares no list. */
 	send_changes(m->list, LIST_CHANGED);
@@ -446,7 +446,7 @@ void vendor(void *sess, u8 *in, int is_rsp)
 		case 0x11: case 0x12: case 0x13: case 0x14: serve_settings(sess, p, inlen); return;
 		case 0x20: send_attributes(sess, p, inlen); return;
 		case 0x30: send_play_status(sess); return;
-		case 0x17: case 0x18: answer(sess, p[6], ACCEPTED, NO_PARAMETER); return; /* character sets, the receiver's battery */
+		case 0x18: answer(sess, p[6], ACCEPTED, NO_PARAMETER); return; /* the receiver's battery */
 		case 0x60: set_player(sess, p, inlen); return;
 		case 0x40: case 0x41: answer(sess, p[6], REJECTED, INVALID_PARAMETER); return; /* no reply is ever split */
 		default: answer(sess, p[6], REJECTED, INVALID_COMMAND); return;

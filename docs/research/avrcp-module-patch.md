@@ -56,8 +56,9 @@ Every request gets an answer:
 | RegisterNotification (`0x31`) | `PlaybackStatusChanged` and `VolumeChanged`, plus `TrackChanged` (`0x02`), `TrackReachedEnd` (`0x03`), `TrackReachedStart` (`0x04`), `PlaybackPositionChanged` (`0x05`), `BatteryStatusChanged` (`0x06`), `SystemStatusChanged` (`0x07`), `PlayerApplicationSettingChanged` (`0x08`), `NowPlayingContentChanged` (`0x09`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected |
 | Player settings (`0x11` to `0x14`) | Repeat (off, one song, all) and shuffle (off, on), [see below](#shuffle-and-repeat). Other settings and values are rejected, invalid parameter |
 | SetAddressedPlayer (`0x60`) | Accepted for player 1, the only one. Other IDs are rejected, invalid player ID |
-| Character sets (`0x17`), the receiver's battery (`0x18`) | Accepted, no effect. Text is always UTF-8 |
+| The receiver's battery (`0x18`) | Accepted, no effect |
 | Continue and abort (`0x40`, `0x41`) | Rejected, invalid parameter: no reply is ever split |
+| Character sets (`0x17`) | Rejected, invalid command, as on a Pixel 4 (Koensayr, Trace 33). Support is optional, and text is always UTF-8 |
 | Anything else | Rejected, invalid command |
 
 Three faults of the stock image are fixed (**Confirmed** in its code):
@@ -123,8 +124,9 @@ Emulator tests only.
 
 ### Notices at a new song
 
-A new song completes up to five registrations, in this order: `TrackReachedEnd`, `TrackChanged`, `PlaybackPositionChanged`,
-`TrackReachedStart`, `NowPlayingContentChanged`.
+A new song completes up to five registrations, in this order: `TrackReachedEnd`, `PlaybackPositionChanged`, `TrackChanged`,
+`TrackReachedStart`, `NowPlayingContentChanged`. The position comes before the new song, as on a Pixel 4
+(Koensayr, Trace 82).
 
 - **End of a song.** The module compares its own clock with the song's length. A song that is skipped earlier gives no notice. A skip or a
   pause in the last 2 seconds counts as the end. After the last song, the notice comes when the sound stops. A song of

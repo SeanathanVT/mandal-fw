@@ -764,7 +764,7 @@ class TestMetadata(unittest.TestCase):
         self.m.play_state(7)
         self.m.track(b"One", seconds=100)
         self.assertEqual(self.m.work(), [(5, 13, 0x31, b"\4"), (5, 13, 0x31, b"\x09")])
-        for clock, want in ((97000, [2, 5, 4, 9]), (99000, [3, 2, 5, 4, 9]), (101500, [3, 2, 5, 4, 9])):
+        for clock, want in ((97000, [5, 2, 4, 9]), (99000, [3, 5, 2, 4, 9]), (101500, [3, 5, 2, 4, 9])):
             self.register_all(2, 3, 4, 5, 9)
             self.m.work()
             self.m.now += clock
@@ -1083,7 +1083,7 @@ class TestMetadata(unittest.TestCase):
 
     def test_every_request_is_answered(self):
         self.m.track(b"One")
-        for pdu, want in ((0x17, (9, b"")), (0x18, (9, b"")), (0x40, (10, b"\1")), (0x41, (10, b"\1")),
+        for pdu, want in ((0x17, (10, b"\0")), (0x18, (9, b"")), (0x40, (10, b"\1")), (0x41, (10, b"\1")),
                           (0x15, (10, b"\0")), (0xFF, (10, b"\0"))):
             for params in (b"", bytes(3)):
                 self.assertEqual(self.m.avrcp(pdu, params), [(5, want[0], pdu, want[1])], hex(pdu))
