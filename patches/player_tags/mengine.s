@@ -18,7 +18,9 @@
 	.equ TASKS, 0x202f8c
 	.equ BLUETOOTH_TASK, 0x24
 	.equ LINK, 0x202fbc		@ bit 1 of byte 0x12: a receiver is connected
-	.equ IN_FOLDER, 0x17		@ from LINK, set by the file browser
+	.equ CHARGER, 0x0d		@ from LINK, kept by the open app: 0 not charging, 1 charging, 2 full
+	.equ LEVEL, 0x0e		@ of the battery, 0 to 5
+	.equ IN_FOLDER, 0x17		@ set by the file browser
 	.equ APP_SETTINGS, 0x202f88	@ pointer to the open app's copy of the stored settings
 	.equ MUSIC_SETTINGS, 0x200488	@ where music.ap and setting.ap keep it, repeat at 0x2d and shuffle at 0x2e
 	.equ PACKETS, 0x304e00		@ shared with btengine.ap, which adds the packet headers
@@ -414,7 +416,8 @@ utf8:	adds	r4, #3			@ the module drops a character that is cut here
 	pop	{r4, r5, r6, pc}
 
 @ r5: FIELDS, r6: STATE. Takes over a receiver's choice, which the engine uses for the next song like one from its
-@ own menu. Returns 0x80 | paused << 5 | shuffle | repeat.
+@ own menu. Returns 0x80 | paused << 5 | shuffle | repeat, and in the bits 2, 3 and 6 the battery as AVRCP counts it:
+@ 0 normal, 1 warning, 2 critical, 3 external power, 4 full.
 	.org	0x340 - 0x2a0
 settings:
 	ldr	r1, =REQUEST
@@ -477,6 +480,19 @@ report:
 	ldrb	r1, [r6]
 	and	r1, #4			@ paused
 	orr	r0, r0, r1, lsl #3
+	ldr	r2, =LINK
+	ldrb	r1, [r2, #CHARGER]
+	cbz	r1, 3f
+	adds	r1, #2
+	b	4f
+3:	ldrb	r1, [r2, #LEVEL]
+	rsbs	r1, r1, #2
+	it	mi
+	movmi	r1, #0
+4:	and	r2, r1, #3
+	orr	r0, r0, r2, lsl #2
+	and	r1, #4
+	orr	r0, r0, r1, lsl #4
 	orr	r0, #0x80
 	bx	lr
 	.pool

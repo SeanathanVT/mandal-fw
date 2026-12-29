@@ -70,7 +70,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x40a4` | New sort number: track number, plus 36 for each disc after the first |
 | `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
 | `mengine.ap` | `0x5a90` | Every way to start a song reads its tags, also resuming at a position |
-| `mengine.ap` | `0x7800` | New sender: tags, track number, number of tracks, play position, and the shuffle and repeat settings |
+| `mengine.ap` | `0x7800` | New sender: tags, track number, number of tracks, play position, the shuffle and repeat settings, and the battery status |
 | `mengine.ap` | `0x7aa0` | New text converter with [higher limits](#text-limits), which sends only whole characters, and the code that takes over a receiver's shuffle and repeat choice |
 | `mengine.ap` | `0xbd26` | The reader copies more than 64 bytes into the sender's buffers |
 | `mengine.ap` | `0xbc50`, `0xbc84`, `0xbc9a` | A FLAC, Ogg or APE line over 64 bytes ends there, without stray bytes |
@@ -104,7 +104,7 @@ The stock sender (`0x1a171600`) runs only when a song starts from its beginning 
 - sends the elapsed time after the tags, and when it differs by more than 2 seconds from the last check, as after a seek.
 - sends up to 40 bytes of genre, then the numbers ([format](avrcp-module-patch.md#compared-with-the-specification)).
   Each number has one byte; above 255 none is sent. The stock sender cuts the genre at 8 to 10 characters.
-- sends shuffle, repeat and pause with the tags and after each change ([format](avrcp-module-patch.md#shuffle-and-repeat)).
+- sends shuffle, repeat, pause and the battery status with the tags and after each change ([format](avrcp-module-patch.md#shuffle-and-repeat)).
 - stores a receiver's shuffle and repeat choice where the settings menu's own message does (`0x20093b`, `0x20093c`, handler `0x1a091a3c`). The
   engine reads both when a song ends (`0x1a0b1ae8`).
 - passes that choice on to the player's own screens, [see below](#shuffle-and-repeat-on-the-players-screens).
@@ -147,7 +147,8 @@ Emulator tests only. The stock drawing code, run in the emulator, picks the matc
 ### Battery level
 
 **Confirmed** (code read): every app with a screen measures the battery voltage (`0xc001003c`, 10 bits, average of 7) and keeps the result in shared memory,
-right beside the flag that says whether a receiver is connected. The patch does not use it yet.
+right beside the flag that says whether a receiver is connected. The engine
+sends it to the module with the settings ([values](avrcp-module-patch.md#battery-status)).
 
 | Address | Value |
 |---|---|

@@ -208,9 +208,9 @@ class Module:
     def seconds(self, position, at=0):
         self.host(struct.pack(">H", position), at, command=0x32)
 
-    def settings(self, shuffle=0, repeat=2, paused=False, at=0):
+    def settings(self, shuffle=0, repeat=2, paused=False, at=0, battery=0):
         """The player's report of its settings, a position that no song reaches."""
-        self.seconds(0xFF80 | paused << 5 | shuffle << 4 | repeat, at)
+        self.seconds(0xFF80 | (battery & 4) << 4 | paused << 5 | shuffle << 4 | (battery & 3) << 2 | repeat, at)
 
     def run_work(self):
         """One pass of the firmware's work queue thread (0xbf077790) over the first item."""
@@ -689,7 +689,7 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.run_work(), [])
 
     def test_capabilities_list_every_event(self):
-        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 7, 1, 2, 5, 8, 10, 11, 13]))])
+        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 8, 1, 2, 5, 6, 8, 10, 11, 13]))])
 
     def test_the_only_player(self):
         """Formats: AVRCP 1.6.3, sections 24.11 to 24.13."""
@@ -873,6 +873,40 @@ class TestMetadata(unittest.TestCase):
         self.m.settings(0, 1)
         self.assertEqual(self.m.work(), [])
 
+    def test_battery_status(self):
+        """0 normal, 1 warning, 2 critical, 3 external power, 4 full. Each change is announced once per registration."""
+        def register(label, session=SESSION):
+            return self.m.avrcp(0x31, b"\x06" + bytes(4), ctype=3, label=label, session=session)
+        other = SESSION + 0x400
+        self.assertEqual(register(4), [(4, 15, 0x31, b"\6\0")])
+        self.assertEqual(register(6, other), [(6, 15, 0x31, b"\6\0")])
+        self.m.settings()
+        self.m.settings(paused=True)
+        self.assertEqual(self.m.work(), [], "nothing changed")
+        for battery in (3, 4, 0, 1, 2):
+            self.m.settings(battery=battery, at=RING_SIZE - 5)
+            want = bytes([6, battery])
+            self.assertEqual(self.m.work(), [(4, 13, 0x31, want), (6, 13, 0x31, want)])
+            self.m.settings(battery=(battery + 1) % 5)
+            self.assertEqual(self.m.work(), [], "not registered again")
+            self.m.settings(battery=battery)
+            self.assertEqual(self.m.work(), [], "not registered again")
+            self.assertEqual(register(4) + register(6, other), [(4, 15, 0x31, want), (6, 15, 0x31, want)])
+
+    def test_battery_and_settings_are_announced_apart(self):
+        for event in (6, 8):
+            self.m.avrcp(0x31, bytes([event]) + bytes(4), ctype=3)
+        self.m.settings(battery=1)
+        self.assertEqual([r[3][0] for r in self.m.work()], [6])
+        self.assertEqual(self.current(), {2: 3, 3: 1})
+        self.m.settings(1, 1, battery=1)
+        self.assertEqual([r[3][0] for r in self.m.work()], [8])
+        self.assertEqual(self.current(), {2: 2, 3: 2})
+        for event in (6, 8):
+            self.m.avrcp(0x31, bytes([event]) + bytes(4), ctype=3)
+        self.m.settings(battery=4)
+        self.assertEqual(sorted(r[3][0] for r in self.m.work()), [6, 8])
+
     def test_settings_do_not_move_the_position(self):
         self.m.play_state(7)
         self.m.track(b"One", seconds=100)
@@ -882,7 +916,8 @@ class TestMetadata(unittest.TestCase):
 
     def test_settings_with_low_memory(self):
         self.m.free_pages(1)
-        self.assertEqual([r[:3] for r in self.m.avrcp(0x31, b"\x08" + bytes(4), ctype=3)], [(5, 15, 0x31)])
+        for event in (6, 8):
+            self.assertEqual([r[:3] for r in self.m.avrcp(0x31, bytes([event]) + bytes(4), ctype=3)], [(5, 15, 0x31)])
         self.assertEqual(self.current(), {2: 3, 3: 1})
         self.assertEqual(self.change(3, 2), [0x92])
 
@@ -932,7 +967,7 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.avrcp(0x31, b"\5" + bytes(3), ctype=3), [(5, 10, 0x31, b"\1")])
         for size in range(2):
             self.assertEqual(self.m.avrcp(0x60, bytes(size), ctype=0), [(5, 10, 0x60, b"\1")])
-        for event in (0, 3, 4, 6, 7, 9, 12, 14):
+        for event in (0, 3, 4, 7, 9, 12, 14):
             self.assertEqual(self.m.avrcp(0x31, bytes([event]) + bytes(4), ctype=3), [(5, 10, 0x31, b"\1")], event)
 
     def test_title_is_always_sent(self):
@@ -962,7 +997,7 @@ class TestMetadata(unittest.TestCase):
 
     def test_reply_stays_consistent_if_the_title_changes_while_it_is_built(self):
         self.m.track(b"Short", b"Album", b"Genre", b"Artist", 9)
-        title = self.m.word(mp.BSS_END) + 224 + 236 + 2  # the second tags entry
+        title = self.m.word(mp.BSS_END) + 256 + 236 + 2  # the second tags entry
         self.assertEqual(self.m.read(title, 6), b"Short\0")
         titles = itertools.cycle((b"A much longer title\0", b"Short\0"))
 
@@ -1193,7 +1228,7 @@ class TestTrace(unittest.TestCase):
 
     def test_low_memory(self):
         self.m.free_pages(1)
-        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 7, 1, 2, 5, 8, 10, 11, 13]))])
+        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 8, 1, 2, 5, 6, 8, 10, 11, 13]))])
         self.assertEqual((self.exchange(module_dump.request(1, 0, module_trace.MAGIC)), self.m.live), ([], 0))
 
     def test_malformed_requests(self):

@@ -415,6 +415,7 @@ class Engine(Player):
         self.uc.mem_map(0x304000, 0x1000)
         self.uc.mem_write(self.PACKETS, b"\xee" * 0x100)
         self.settings(0, 2)
+        self.battery(5)
         self.log, self.status, self.status_2, self.elapsed, self.opens = [], 1, 0, 0, 0
         for pointer, value in ((0x200804, 0x99), (0x200840, self.STATE), (0x200844, self.STATE + 4), (0x20083C, self.SONG)):
             self.uc.mem_write(pointer, struct.pack("<I", value))
@@ -447,6 +448,9 @@ class Engine(Player):
         if values:
             self.uc.mem_write(self.STATE + 0x2F, bytes(values))
         return tuple(self.uc.mem_read(self.STATE + 0x2F, 2))
+
+    def battery(self, level, charger=0):
+        self.uc.mem_write(self.LINK + 0xD, bytes([charger, level]))
 
     def connect(self, on=True):
         self.uc.mem_write(self.TASKS + 0x24, b"\1")
@@ -540,6 +544,16 @@ class TestBluetooth(unittest.TestCase):
             self.engine.settings(shuffle, repeat)
             self.assertEqual(self.engine.poll(1000, state), [(0x332C, want), (0x332C, 1)])
             self.assertEqual(self.engine.poll(1250, state), [])
+
+    def test_battery_status(self):
+        """AVRCP: 0 normal, 1 warning, 2 critical, 3 external power, 4 full, in the bits 2, 3 and 6."""
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        for level, charger, want in ((4, 0, None), (3, 0, None), (2, 0, None), (1, 0, 0xFF86), (0, 0, 0xFF8A), (0, 1, 0xFF8E), (3, 1, None),
+                                     (5, 2, 0xFFC2), (5, 0, 0xFF82)):
+            self.engine.battery(level, charger)
+            self.assertEqual(self.engine.poll(1000), [(0x332C, want), (0x332C, 1)] if want else [], (level, charger))
+            self.assertEqual(self.engine.poll(1000), [])
 
     def test_a_receiver_changes_the_settings(self):
         self.engine.connect()

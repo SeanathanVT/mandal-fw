@@ -10,19 +10,21 @@ struct reg { u32 *sess; u32 conn, due; u8 tid; };
 struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[53], track, tracks; };
 /* The player fills one tags entry while replies use the other, so they never mix two tracks. */
 struct meta {
-	u32 work[10], tick[10]; struct reg track[2], status[2], position[2], settings[2]; u32 pos, since;
-	u8 playing, known, cur, filling, mode, want, changed; struct tags tags[2];
+	u32 work[10], tick[10]; struct reg track[2], status[2], position[2], settings[2], battery[2]; u32 pos, since;
+	u8 playing, known, cur, filling, mode, want, changed, charge; struct tags tags[2];
 #ifdef TRACE
 	struct trace *trace;
 #endif
 };
-enum { PLAYBACK_STATUS = 1, TRACK_CHANGED = 2, POSITION_CHANGED = 5, SETTINGS_CHANGED = 8, PLAYERS_CHANGED = 10, ADDRESSED_PLAYER = 11 };
+enum { PLAYBACK_STATUS = 1, TRACK_CHANGED = 2, POSITION_CHANGED = 5, BATTERY_CHANGED = 6, SETTINGS_CHANGED = 8, PLAYERS_CHANGED = 10, ADDRESSED_PLAYER = 11 };
 enum { ACCEPTED = 9, REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15 };
 enum { NO_PARAMETER = -1, INVALID_COMMAND = 0, INVALID_PARAMETER = 1, SUCCESS = 4, INVALID_PLAYER = 17 };
 enum { STOPPED, PLAYING, PAUSED };
 #define PLAYER_ID 1 /* the only player */
 /* The player's own settings byte. Bit 7 marks it as a key number. */
 enum { REPEAT_ALL = 2, REPEAT = 3, SHUFFLE = 0x10, IS_PAUSED = 0x20, IS_SETTINGS = 0x80 };
+/* AVRCP's battery status, 0 for normal to 4 for full, is in the bits 2, 3 and 6. */
+#define BATTERY(v) (((v) >> 2 & 3) | ((v) >> 4 & 4))
 enum { REPEAT_ATTRIBUTE = 2, SHUFFLE_ATTRIBUTE = 3 };
 #define NEVER 0x7fffffff
 /* A 4-byte alignment gap after .bss; module_patch.py extends the startup clear over it. */
@@ -99,11 +101,12 @@ static NOINLINE u8 *event_pdu(u8 *sess, int ctype, int event)
 {
 	struct meta *m = META; u32 id = m && m->known ? 0 : 0xffffffff; u8 mode, *b = pdu_new(sess, 1, ctype, 0x31);
 	if (!b) return b;
-	add_be16(b + 8, event == TRACK_CHANGED ? 9 : event == PLAYBACK_STATUS ? 2 : event == PLAYERS_CHANGED ? 1 : event == SETTINGS_CHANGED ? 6 : 5);
+	add_be16(b + 8, event == TRACK_CHANGED ? 9 : event == PLAYBACK_STATUS || event == BATTERY_CHANGED ? 2 : event == PLAYERS_CHANGED ? 1 : event == SETTINGS_CHANGED ? 6 : 5);
 	add_u8(b + 8, event);
 	if (event == TRACK_CHANGED) { add_be32(b + 8, id); add_be32(b + 8, id); }
 	else if (event == PLAYBACK_STATUS) add_u8(b + 8, play_status(sess));
 	else if (event == POSITION_CHANGED) add_be32(b + 8, position(m));
+	else if (event == BATTERY_CHANGED) add_u8(b + 8, m ? m->charge : 0);
 	else if (event == SETTINGS_CHANGED) {
 		mode = m ? m->mode : REPEAT_ALL;
 		add_u8(b + 8, 2);
@@ -142,14 +145,15 @@ static void notify(void *w)
 	send_change(&META->position[1], POSITION_CHANGED);
 }
 
-/* Sends new settings and the position notices that are due, then waits for the next one. */
+/* Sends new settings, a new battery status and the position notices that are due, then waits for the next one. */
 static void tick(void *w)
 {
 	struct meta *m = META; u32 i, left, next = NEVER;
-	if (m->changed) {
-		m->changed = 0;
-		send_change(&m->settings[0], SETTINGS_CHANGED);
-		send_change(&m->settings[1], SETTINGS_CHANGED);
+	u8 changed = m->changed;
+	m->changed = 0;
+	for (i = 0; i < 2; i++) {
+		if (changed & 1) send_change(&m->settings[i], SETTINGS_CHANGED);
+		if (changed & 2) send_change(&m->battery[i], BATTERY_CHANGED);
 	}
 	for (i = 0; i < 2; i++) {
 		if (!m->position[i].sess) continue;
@@ -203,14 +207,15 @@ void meta_rx(void *pkt)
 
 static NOINLINE void settings_rx(struct meta *m, u8 v)
 {
-	u8 mode = v & (SHUFFLE | REPEAT);
+	u8 mode = v & (SHUFFLE | REPEAT), charge = BATTERY(v);
 	run_clock(m, !(v & IS_PAUSED));
 	/* AVRCP has no value for the player's repeat 3, which plays the start of each song. */
 	if ((v & REPEAT) == REPEAT) mode = v & SHUFFLE;
 	m->want = 0;
-	if (mode == m->mode) return;
-	m->mode = mode; m->changed = 1;
-	work_submit(WORK_Q, m->tick, 0);
+	if (mode != m->mode) m->changed |= 1;
+	if (charge != m->charge) m->changed |= 2;
+	m->mode = mode; m->charge = charge;
+	if (m->changed) work_submit(WORK_Q, m->tick, 0);
 }
 
 /* Called for each UART command 0x32 (play position in seconds), sent when a receiver connects and after a seek.
@@ -314,11 +319,12 @@ static NOINLINE void register_play_status(void *sess, u8 *in)
 	if (m) remember(m->status, sess, 0);
 }
 
-static NOINLINE void register_settings(void *sess)
+/* The settings or the battery. */
+static NOINLINE void register_report(void *sess, int event)
 {
-	struct meta *m = get_meta(); u8 *b = event_pdu(sess, INTERIM, SETTINGS_CHANGED);
+	struct meta *m = get_meta(); u8 *b = event_pdu(sess, INTERIM, event);
 	if (!b) return;
-	if (m) remember(m->settings, sess, 0);
+	if (m) remember(event == SETTINGS_CHANGED ? m->settings : m->battery, sess, 0);
 	pdu_send(sess, b);
 }
 
@@ -398,13 +404,13 @@ void vendor(void *sess, u8 *in, int is_rsp)
 	u8 *p = *(u8 **)(in + 8); u32 inlen = *(u16 *)(in + 12);
 	if (!is_rsp && inlen >= 10) {
 		switch (p[6]) {
-		case 0x10: *(u16 *)((u8 *)sess + 128) |= 1 << TRACK_CHANGED | 1 << POSITION_CHANGED | 1 << SETTINGS_CHANGED | 1 << PLAYERS_CHANGED | 1 << ADDRESSED_PLAYER; break;
+		case 0x10: *(u16 *)((u8 *)sess + 128) |= 1 << TRACK_CHANGED | 1 << POSITION_CHANGED | 1 << BATTERY_CHANGED | 1 << SETTINGS_CHANGED | 1 << PLAYERS_CHANGED | 1 << ADDRESSED_PLAYER; break;
 		case 0x31:
 			if (inlen < 11) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
 			if (p[10] == TRACK_CHANGED) { register_track_change(sess); return; }
 			if (p[10] == PLAYBACK_STATUS) { register_play_status(sess, in); return; }
 			if (p[10] == POSITION_CHANGED && inlen >= 15) { register_position(sess, be32(p + 11)); return; }
-			if (p[10] == SETTINGS_CHANGED) { register_settings(sess); return; }
+			if (p[10] == SETTINGS_CHANGED || p[10] == BATTERY_CHANGED) { register_report(sess, p[10]); return; }
 			if (p[10] == PLAYERS_CHANGED || p[10] == ADDRESSED_PLAYER) { register_player_event(sess, p[10]); return; }
 			if (p[10] == POSITION_CHANGED) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
 			break;
@@ -412,7 +418,7 @@ void vendor(void *sess, u8 *in, int is_rsp)
 		case 0x11: case 0x12: case 0x13: case 0x14: serve_settings(sess, p, inlen); return;
 		case 0x20: send_attributes(sess, p, inlen); return;
 		case 0x30: send_play_status(sess); return;
-		case 0x17: case 0x18: answer(sess, p[6], ACCEPTED, NO_PARAMETER); return; /* character sets, battery level */
+		case 0x17: case 0x18: answer(sess, p[6], ACCEPTED, NO_PARAMETER); return; /* character sets, the receiver's battery */
 		case 0x60: set_player(sess, p, inlen); return;
 		case 0x40: case 0x41: answer(sess, p[6], REJECTED, INVALID_PARAMETER); return; /* no reply is ever split */
 		default: answer(sess, p[6], REJECTED, INVALID_COMMAND); return;

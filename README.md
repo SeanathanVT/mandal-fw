@@ -38,6 +38,7 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Progress display | Regular position updates for devices that ask for them | Untested |
 | Connecting while paused | Shown as paused, not as stopped | Untested |
 | Shuffle and repeat | Can be shown and changed from the device, if it has buttons for them. The player's own screen follows. A change starts with the next song | Untested |
+| Battery | Normal, low, almost empty, charging or full, for devices that show it. Not a percentage | Untested |
 
 ### Not possible yet
 

@@ -34,7 +34,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 3,704 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 3,832 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist, track number, number of tracks and total time |
@@ -51,11 +51,11 @@ Every request gets an answer:
 |---|---|
 | GetElementAttributes (`0x20`) | Title, artist, album, track number, number of tracks, genre and total time. The title is always present, empty if unknown |
 | GetPlayStatus (`0x30`) | Length, position and play state. Length and position are `0xffffffff` while the length is unknown |
-| GetCapabilities (`0x10`) | The original handler, with the five events below that it does not know added |
-| RegisterNotification (`0x31`) | `PlaybackStatusChanged` and `VolumeChanged`, plus `TrackChanged` (`0x02`), `PlaybackPositionChanged` (`0x05`), `PlayerApplicationSettingChanged` (`0x08`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected |
+| GetCapabilities (`0x10`) | The original handler, with the six events below that it does not know added |
+| RegisterNotification (`0x31`) | `PlaybackStatusChanged` and `VolumeChanged`, plus `TrackChanged` (`0x02`), `PlaybackPositionChanged` (`0x05`), `BatteryStatusChanged` (`0x06`), `PlayerApplicationSettingChanged` (`0x08`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected |
 | Player settings (`0x11` to `0x14`) | Repeat (off, one song, all) and shuffle (off, on), [see below](#shuffle-and-repeat). Other settings and values are rejected, invalid parameter |
 | SetAddressedPlayer (`0x60`) | Accepted for player 1, the only one. Other IDs are rejected, invalid player ID |
-| Character sets (`0x17`), battery level (`0x18`) | Accepted, no effect. Text is always UTF-8 |
+| Character sets (`0x17`), the receiver's battery (`0x18`) | Accepted, no effect. Text is always UTF-8 |
 | Continue and abort (`0x40`, `0x41`) | Rejected, invalid parameter: no reply is ever split |
 | Anything else | Rejected, invalid command |
 
@@ -98,8 +98,25 @@ during a song. Emulator tests only.
   change by a receiver ends it.
 - The player takes a choice only while a song plays or is paused.
 - Both images are needed. With the older player image, a receiver's choice is accepted but has no effect.
-
 - The player's own screens follow a change by a receiver ([how, and the limits](player-metadata.md#shuffle-and-repeat-on-the-players-screens)).
+
+Emulator tests only.
+
+### Battery status
+
+A receiver that registers for `BatteryStatusChanged` gets the player's battery status, and a notice when it changes.
+
+| AVRCP status | The player's [level and charger state](player-metadata.md#battery-level) |
+|---|---|
+| 0 normal | Level 2 to 5 |
+| 1 warning | Level 1 |
+| 2 critical | Level 0, at which the player asks to turn off |
+| 3 external power | Charging |
+| 4 full | Charged, still plugged in |
+
+- The status comes with the [settings report](#shuffle-and-repeat), in the free bits 2, 3 and 6 of its low byte.
+- Until the first report, and with an older player image, the module answers "normal".
+- The player reports only while a song plays or is paused. AVRCP has no percentage.
 
 Emulator tests only.
 
@@ -117,6 +134,7 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 | Player list: GetFolderItems, GetTotalNumberOfItems, on a browsing channel | Mandatory | **No** |
 | `PlaybackPositionChanged` | Optional | Yes |
 | Player settings: repeat and shuffle, `PlayerApplicationSettingChanged` | Optional | Yes |
+| `BatteryStatusChanged` | Optional | Yes |
 | Group navigation, browsing, cover art | Optional | No |
 
 So `meta` is not fully compliant: the player list is missing. It needs a second L2CAP channel in Enhanced Retransmission Mode, which the
@@ -146,7 +164,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
-- **Memory use is one allocation of 696 bytes**, kept until a restart, from the module's heap of 7 pages of
+- **Memory use is one allocation of 728 bytes**, kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
   the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.
