@@ -12,6 +12,9 @@ struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[21]; };
 struct meta {
 	u32 work[16]; struct reg track[2], status[2]; u32 pos, since;
 	u8 playing, known, cur, filling; struct tags tags[2];
+#ifdef TRACE
+	struct trace *trace;
+#endif
 };
 enum { PLAYBACK_STATUS = 1, TRACK_CHANGED = 2 };
 enum { ACCEPTED = 9, REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15 };
@@ -41,6 +44,19 @@ static void clean_utf8(u8 *p, int n)
 	}
 end:
 	*d = 0;
+}
+
+/* Every reader of the device name asks for this key by the same pointer. */
+#define BT_NAME ((const char *)0xbf0ab9f8)
+#define read_setting FN(int,0xbf056150,const char*,char*,int)
+
+/* Replaces the settings lookup, so the name stored in the module's flash stays as it is. */
+int get_setting(const char *key, char *out, int size)
+{
+	static const char name[] = "AGPTEK M3PL"; int i, n = read_setting(key, out, size);
+	if (key != BT_NAME || n < (int)sizeof(name)) return n;
+	for (i = 0; i < (int)sizeof(name); i++) out[i] = name[i];
+	return sizeof(name);
 }
 
 static u8 *event_pdu(u8 *sess, int ctype, int event)

@@ -17,14 +17,15 @@ The stock host sends track info to the module, and the module image discards it.
 
 ## Images
 
-[`tools/module_patch.py`](../../tools/module_patch.py) builds three update files from the user's own
+[`tools/module_patch.py`](../../tools/module_patch.py) builds four update files from the user's own
 `btupg.hex`. Sources are in [`patches/module_avrcp/`](../../patches/module_avrcp/).
 
 | Image | Contents | Purpose |
 |---|---|---|
 | `dump` | Stock plus a flash read-out over Bluetooth | Backup, read by [`tools/module_dump.py`](../../tools/module_dump.py) |
 | `meta` | Stock plus track metadata | The feature |
-| `stock` | Vendor code, version code raised | Removes `dump` or `meta` again |
+| `trace` | `meta` plus a log of AVRCP and volume messages | [Diagnosis](#changes-in-trace), read by [`tools/module_trace.py`](../../tools/module_trace.py) |
+| `stock` | Vendor code, version code raised | Removes the others again |
 
 The version code must be higher than the installed one, or the updater skips the file (`0xbf0306ce`).
 
@@ -32,12 +33,13 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 2,040 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 2,104 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist and total time |
 | `0xbf0b2450` | The AVRCP vendor-command pointer goes to the new handler, which passes on anything it does not serve |
 | `0xbf04cfa2` | The call that reports play, pause and stop goes to `play_state` |
+| `0xbf055f7e` | The settings lookup goes to `get_setting`, which returns `AGPTEK M3PL` for the device name (`BT_NAME`). The name stored in flash does not change |
 | `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0003` (category 1, player). **Hypothesis:** some Controllers need it before they ask for metadata |
 | `0xbf073e14` | The startup clear covers 4 more bytes, `0xbfc2b53c`, which hold the patch's pointer |
 
@@ -129,12 +131,27 @@ within a track makes the position wrong.
   silence. The replies hold no attributes until a song starts.
 - **The title is always the file name, and the player cuts long text.** Both happen in the player, before the module
   gets the text. Cause, limits and a player patch: [player-metadata.md](player-metadata.md).
-- **The second version of `meta` runs** (version code `0x70704`). A Sonos shows title, artist and album. Play status,
-  position and the other new answers have not been checked on hardware.
+- **The second version of `meta` runs** (version code `0x70704`). The Sonos app shows title, artist and
+  album; its web app shows no album. Play status, position and the other new answers have not been checked on hardware.
+- **Two faults are open** (same setup). The first song after connecting shows no track info until the next track change.
+  The player's volume buttons change the loudness, but the volume shown by the Sonos does not follow. `trace` exists to find both causes.
 
 The two captures are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
 
 Cover art is not possible with this patch: the player's `0x31` command carries only text and the total time.
+
+## Changes in `trace`
+
+Everything in `meta`, and calls at four more places go through a logger: every outgoing AVRCP message (`0xbf04bf1c`),
+the player reading and setting the volume (`0xbf012408`, `0xbf0124c0`), and volume events to the player (`0xbf010572`).
+Incoming AVRCP messages, new tags and play states are logged in the patch's own handlers.
+
+The log keeps the last 96 entries in RAM, 1,544 bytes, allocated at the first AVRCP message. Volume and tag events before
+that message are not logged. A restart clears it. An entry holds a time, the message type and its first 8 parameter
+bytes. It holds no song text, addresses or keys. Repeated messages raise a counter. A GetElementAttributes request
+with the identifier `MNDT` plus an entry number returns up to 15 entries.
+
+It passes its emulator tests and has not run on hardware.
 
 ## Changes in `dump`
 
@@ -270,4 +287,5 @@ Each step needs the human's approval and stops the sequence if it fails. Each ne
    way back, for as long as the module starts and accepts upgrades. It needs a backup through the board, so the
    spare unit cannot do it.
 3. `meta`: a receiver shows title, artist and album, and follows track changes. **Installed** on the spare unit, second
-   version; all three appear on a Sonos.
+   version; all three appear in the Sonos app.
+4. `trace`: shows what a receiver and the module exchange for the [open faults](#changes-in-meta).

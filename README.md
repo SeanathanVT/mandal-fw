@@ -75,6 +75,7 @@ Research tooling under [`tools/`](tools/):
 - [`module_shell.py`](tools/module_shell.py): read the module's flash or boot ROM through its debug shell, with the case open.
 - [`module_adfu.py`](tools/module_adfu.py): read the module's flash over its own USB lines in recovery mode, with the case open.
 - [`module_dump.py`](tools/module_dump.py): read the module's flash over Bluetooth once the `dump` image runs on it.
+- [`module_trace.py`](tools/module_trace.py): read the AVRCP and volume log of the `trace` image over Bluetooth.
 - [`module_check.py`](tools/module_check.py): check that a module flash dump holds complete firmware and that an update fits it, and rebuild the original as an update file.
 
 Bluetooth module guides, for a spare unit only: [backup through the board](docs/research/module-recovery.md) first, then [flashing](docs/module-flash.md).

@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import module_check
 import module_dump
 import module_patch as mp
+import module_trace
 
 try:
     from unicorn import (
@@ -64,17 +65,17 @@ def stock_and_matrix():
 class Module:
     """The patched image with only hardware, scheduler and allocator calls replaced."""
 
-    def __init__(self, zephyr, reply_buffer=680, flash=b""):
+    def __init__(self, zephyr, reply_buffer=680, flash=b"", send=0xBF04BEFC):
         self.uc = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 + UC_MODE_LITTLE_ENDIAN)
         self.uc.mem_map(0x1F000000, 0x100000)
         self.uc.mem_write(0x1F000000, zephyr)
         self.uc.mem_map(0x1FC20000, 0x60000)
         self.vendor = struct.unpack_from("<I", zephyr, mp.VENDOR_PTR - mp.BASE)[0]
-        self.reply_buffer, self.flash = reply_buffer, flash
+        self.reply_buffer, self.flash, self.send = reply_buffer, flash, send
         self.heap, self.live, self.acks, self.sent = 0xBFC60000, 0, 0, []
-        self.buffers = True
+        self.buffers, self.settings = True, b""
         self.free_pages(7)
-        self.guards = []
+        self.guards, self.stubs = [], {}
         self.app, self.messages = 0xBF099ED8, []  # "main"
         self.uc.hook_add(UC_HOOK_CODE, self._code)
 
@@ -116,7 +117,7 @@ class Module:
             self.write(buf, b"\xee" * 0x800)
             self.write(buf + 8, p32(data + 16) + struct.pack("<HH", 0, self.reply_buffer) + p32(data))
             self._return(buf if self.buffers else 0)
-        elif address == 0xBF04BEFC:  # send PDU
+        elif address == self.send:  # send PDU
             data, length = struct.unpack("<IH", self.read(a1 + 8, 6))
             self.sent.append(self.read(data, length))
             self._return()
@@ -157,6 +158,12 @@ class Module:
             self._return(1)
         elif address == 0xBF036544:  # receiver's Bluetooth address
             self._return(0xBFC7E600)
+        elif address in self.stubs:
+            self._return(self.stubs[address])
+        elif address == 0xBF056150:  # settings store
+            value = self.settings[:a2]
+            self.write(a1, value)
+            self._return(len(value))
         elif address == 0xBF024B2C:  # printk
             self._return()
         elif address == 0xBF0156C4:
@@ -343,7 +350,7 @@ class TestUpdateFiles(unittest.TestCase):
             self.assertFalse(out.exists())
 
     def test_ota_xml_describes_every_partition(self):
-        for image in ("stock", "dump", "meta"):
+        for image in ("stock", "dump", "meta", "trace"):
             files = mp.parse_aota(mp.build(*stock_and_matrix(), image, 0x70701)[0])
             entries = re.findall(rb"<file_name>(.+?)</file_name>\s*<file_size>(.+?)</file_size>\s*<checksum>(.+?)</checksum>", files["ota.xml"][2])
             self.assertEqual({n.decode(): (int(size, 16), int(crc, 16)) for n, size, crc in entries},
@@ -384,11 +391,12 @@ class TestUpdateFiles(unittest.TestCase):
         raw, matrix = stock_and_matrix()
         files = mp.parse_aota(raw)
         stock = mp.cipher_for(files, matrix).decrypt(files["zephyr.bin"][2])
-        for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.VENDOR_PTR, mp.PLAY_STATE_CALL, mp.SDP_FEATURES, mp.BSS_END_LITERAL):
+        for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.VENDOR_PTR, mp.PLAY_STATE_CALL, mp.SETTING_CALL, mp.SDP_FEATURES,
+                        mp.BSS_END_LITERAL, *mp.TRACE_CALLS):
             other = bytearray(stock)
             other[address - mp.BASE] ^= 1
             with self.assertRaisesRegex(SystemExit, "unexpected bytes at %#x" % address):
-                mp.patch_zephyr(bytes(other), "meta")
+                mp.patch_zephyr(bytes(other), "trace")
         size = len(mp.compile_patch("meta.c")[0])
         with mock.patch.object(mp, "CODE_END", mp.CODE + size):
             mp.patch_zephyr(stock, "meta")
@@ -411,14 +419,15 @@ class TestUpdateFiles(unittest.TestCase):
         stock = mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
         app = {0xBF0096E8: ("3e18cb5c", "00650065"), 0xBF09AC70: ("00000004", "00000000")}
         meta = {0xBF0B00A4: ("0200", "0300"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf")}
-        for image, sites in (("dump", app), ("meta", app | meta)):
+        for image, sites in (("dump", app), ("meta", app | meta), ("trace", app | meta)):
             zephyr = mp.build(*stock_and_matrix(), image, 0x70701)[1]
             self.assertEqual(len(zephyr), len(stock))
             self.assertEqual(zephyr[0xDFE4:0xDFE8].hex(), "20e80065")
-            if image == "meta":  # after the 6-byte call, up to the next case
+            if image != "dump":  # after the 6-byte call, up to the next case
                 self.assertEqual(zephyr[0x12B3A:0x12B4A], b"\0\x65" * 8)
             rest = bytearray(zephyr)
-            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x4CFA2, 0x4CFA6)] * (image == "meta")
+            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82)] * (image != "dump")
+            code += [(0x4BF1C, 0x4BF20), (0x12408, 0x1240C), (0x124C0, 0x124C4), (0x10572, 0x10576)] * (image == "trace")
             for start, end in code:
                 rest[start:end] = stock[start:end]
             for address, (before, after) in sites.items():
@@ -438,7 +447,7 @@ class TestAppSwitch(unittest.TestCase):
         self.assertIn("tr_uartm", self.cycle("stock"))
 
     def test_patched_images_do_not(self):
-        for image in ("dump", "meta"):
+        for image in ("dump", "meta", "trace"):
             with self.subTest(image):
                 apps = self.cycle(image)
                 self.assertGreater(len(set(apps)), 1)
@@ -447,7 +456,7 @@ class TestAppSwitch(unittest.TestCase):
     def test_only_the_key_7_short_press_is_disabled(self):
         events = 0x04000007, 0x10000007, 0x10000001, 0x04000009
         stock = [[(6, 2)], [(6, 0x71)], [(6, 0xCF)], [(6, 0xC8)]]
-        for image, want in (("stock", stock), ("dump", [[]] + stock[1:]), ("meta", [[]] + stock[1:])):
+        for image, want in (("stock", stock), ("dump", [[]] + stock[1:]), ("meta", [[]] + stock[1:]), ("trace", [[]] + stock[1:])):
             with self.subTest(image):
                 m = Module(mp.build(*stock_and_matrix(), image, 0x70701)[1])
                 self.assertEqual([m.key(e) for e in events], want)
@@ -469,6 +478,21 @@ class TestMetadata(unittest.TestCase):
 
     def register(self, label=5, session=SESSION):
         return self.m.avrcp(0x31, b"\x02" + bytes(4), ctype=3, label=label, session=session)
+
+    def test_device_name(self):
+        """The firmware's settings reader (0xbf055f7c) with a stubbed store."""
+        def read(key, stored, size):
+            self.m.write(0xBFC7E700, b"\xee" * 40)
+            self.m.settings = stored
+            self.m.call(0xBF055F7C, key, 0xBFC7E700, size)
+            return self.m.uc.reg_read(UC_MIPS_REG_V0), self.m.read(0xBFC7E700, 16)
+        name, old = 0xBF0AB9F8, b"ZS285AH_TARNS\0"
+        self.assertEqual(self.m.read(name, 8), b"BT_NAME\0")
+        self.assertEqual(read(name, old, 32), (12, b"AGPTEK M3PL\0S\0\xee\xee"))
+        self.assertEqual(read(name, old, 12), (12, b"AGPTEK M3PL\0" + b"\xee" * 4))
+        self.assertEqual(read(name, old, 11), (11, old[:11] + b"\xee" * 5))
+        self.assertEqual(read(name, b"", 32), (0, b"\xee" * 16))
+        self.assertEqual(read(name + 1, old, 32), (14, old + b"\xee" * 2))
 
     def test_query_before_any_track(self):
         self.assertEqual(self.m.attributes(1, 2), {1: b"", 2: b""})
@@ -826,6 +850,131 @@ class TestDump(unittest.TestCase):
 
     def test_other_requests_reach_the_original_handler(self):
         self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 2, 1, 13]))])
+
+
+@unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")
+class TestTrace(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        _, cls.zephyr, cls.symbols = mp.build(*stock_and_matrix(), "trace", 0x70701)
+
+    def setUp(self):
+        self.m = Module(self.zephyr, send=0xBF069250)
+        self.m.symbols = self.symbols
+
+    def tearDown(self):
+        for guard in self.m.guards:
+            self.assertEqual(self.m.read(guard, 16), b"\xee" * 16, "wrote past an allocation")
+
+    def exchange(self, packet):
+        return self.m.frame(packet[3:], label=packet[0] >> 4)
+
+    def log(self):
+        replies = []
+        now, log = module_trace.read_log(lambda p: replies.extend(self.exchange(p)), lambda: replies.pop(0))
+        self.assertLessEqual(len(log), module_trace.ENTRIES)
+        return now, log
+
+    def events(self):
+        return [(module_trace.KINDS[kind], count, module_trace.describe(kind, data)) for _, kind, count, data in self.log()[1].values()]
+
+    def test_metadata_works_as_in_meta(self):
+        self.m.track(b"So What", b"Kind of Blue", b"Jazz", b"Miles Davis", 545)
+        self.assertEqual(self.m.attributes(), {1: b"So What", 2: b"Miles Davis", 3: b"Kind of Blue", 6: b"Jazz", 7: b"545000"})
+
+    def test_a_song_change(self):
+        self.m.clock(1000)
+        self.m.avrcp(0x31, b"\x02" + bytes(4), ctype=3)
+        self.m.clock(5000)
+        self.m.track(b"Secret title", seconds=5)
+        self.assertEqual(len(self.m.run_work()), 1)
+        self.m.attributes(1, 2, 3)
+        self.assertEqual(self.events(), [
+            ("receiver asks", 1, "RegisterNotification NOTIFY, track"), ("module sends", 1, "RegisterNotification INTERIM, track"),
+            ("new song tags", 1, ""), ("module sends", 1, "RegisterNotification CHANGED, track"),
+            ("receiver asks", 1, "GetElementAttributes STATUS, attributes 1 2 3"),
+            ("module sends", 1, "GetElementAttributes STABLE, 3 attributes, 37 bytes")])
+        now, log = self.log()
+        self.assertEqual((now, [e[0] for e in log.values()]), (5000, [1000, 1000] + [5000] * 4))
+        self.assertNotIn(b"Secret"[2:].hex(), module_trace.render(now, log))
+
+    def test_polling_is_counted_but_not_across_a_song(self):
+        for _ in range(300):
+            self.m.attributes(1)
+        self.m.track(b"One")
+        self.m.attributes(1)
+        self.assertEqual([(kind, count) for kind, count, _ in self.events()],
+                         [("receiver asks", 255), ("module sends", 255), ("new song tags", 1), ("receiver asks", 1), ("module sends", 1)])
+
+    def volume_calls(self):
+        for name, args in (("trace_get_volume", (0,)), ("trace_set_volume", (0, 77)), ("trace_volume_event", (33,))):
+            with mock.patch.object(self.m, "stubs", {0xBF05D8D0: 0x80, 0xBF05D920: 0, 0xBF00FA88: 0}):
+                self.m.call(self.symbols[name], *args)
+        return self.m.uc.reg_read(UC_MIPS_REG_V0)
+
+    def test_volume(self):
+        self.volume_calls()
+        self.assertEqual(self.m.live, 0)  # no AVRCP message yet
+        self.assertEqual(self.events(), [])
+        self.m.avrcp(0x10, b"\x03")
+        self.m.frame(bytes.fromhex("0a480000195850000001") + b"\1", is_response=1)
+        for _ in range(2):
+            self.volume_calls()
+        self.assertEqual(self.events()[2:], [("receiver answers", 1, "SetAbsoluteVolume REJECTED, error 1")] + [
+            ("player reads volume", 1, "128"), ("player sets volume", 1, "77, result 0"), ("volume to player", 1, "33")] * 2)
+
+    def test_play_state(self):
+        self.m.avrcp(0x10, b"\x03")
+        for state in (7, 7, 9):
+            self.m.play_state(state)
+        self.assertEqual(self.events()[2:], [("play state", 2, "7"), ("play state", 1, "9")])
+
+    def test_ring_wrap(self):
+        for _ in range(100):
+            self.m.avrcp(0x10, b"\x03")
+            self.m.track(b"One")
+        _, log = self.log()
+        self.assertEqual(sorted(log), list(range(300 - module_trace.ENTRIES, 300)))
+        self.assertEqual([e[1] for e in log.values()], [0, 2, 6] * 32)
+
+    def test_low_memory(self):
+        self.m.free_pages(1)
+        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 3, 1, 2, 13]))])
+        self.assertEqual((self.exchange(module_dump.request(1, 0, module_trace.MAGIC)), self.m.live), ([], 0))
+
+    def test_malformed_requests(self):
+        for size in range(24):
+            self.m.frame(bytes.fromhex("0148000019582000000d")[:size] + b"\xff" * max(0, size - 10))
+        self.log()
+
+    def test_other_replies_are_ignored(self):
+        self.m.avrcp(0x10, b"\x03")
+        reply = self.exchange(module_dump.request(1, 0, module_trace.MAGIC))[0]
+        self.assertEqual(len(module_trace.page_from(reply, 1, 0)[2]), 2)
+        for other, label, first in ((reply[:-1], 1, 0), (reply + b"\0", 1, 0), (reply, 2, 0), (reply, 1, 1), (reply[:20], 1, 0)):
+            self.assertIsNone(module_trace.page_from(other, label, first))
+
+    def test_command_line(self):
+        self.m.avrcp(0x10, b"\x03")
+        link = FakeLink(b"", 0, 0)
+        link.send = lambda packet: setattr(link, "reply", self.exchange(packet)[0])
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.multiple(module_trace.socket, create=True, AF_BLUETOOTH=31, BTPROTO_L2CAP=0, socket=link), \
+                mock.patch.object(sys, "argv", ["module_trace.py", "00:00:00:00:00:01", str(Path(tmp) / "log.txt")]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            module_trace.main()
+            lines = (Path(tmp) / "log.txt").read_text().splitlines()
+            with self.assertRaisesRegex(SystemExit, "exists"):
+                module_trace.main()
+        self.assertEqual((link.peer, len(lines)), (("00:00:00:00:00:01", 0x17), 3))
+        self.assertTrue(lines[2].endswith("GetCapabilities STABLE"), lines)
+
+    def test_silent_or_closed_link(self):
+        def silent():
+            raise TimeoutError
+        for receive, message in ((silent, "no reply"), (lambda: b"", "link closed")):
+            with self.assertRaisesRegex(SystemExit, message):
+                module_trace.read_log(lambda p: None, receive)
 
 
 @unittest.skipUnless(READY, "needs firmware/ inputs and the MIPS toolchain")

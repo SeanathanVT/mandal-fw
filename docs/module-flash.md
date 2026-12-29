@@ -1,7 +1,7 @@
 # Flashing the Bluetooth module (spare unit only)
 
 How to install the `dump` image on a spare M3PL, check its Bluetooth module, and then try the track
-metadata patch. **All steps except 7 have run on one spare unit (2026-12-29).** What the images
+metadata patch. **All steps except 7 and 9 have run on one spare unit (2026-12-29).** What the images
 change, and why:
 [avrcp-module-patch.md](research/avrcp-module-patch.md).
 
@@ -41,7 +41,8 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
    pause and skip, reconnecting after a restart. Step 4 compares against this.
 3. Connect it to the laptop once while `sudo btmon` runs
    ([procedure](research/avrcp-metadata-test.md#test-2--protocol-linux--btmon)). The remote name should
-   be `ZS285AH_TARNS`. **Stop** if it differs, because the unit may have another module.
+   be `ZS285AH_TARNS`, or `AGPTEK M3PL` if `meta` or `trace` is installed. **Stop** if it differs, because the unit
+   may have another module.
 4. Back up the main firmware with the [read-only ADFU dry-run](../README.md#quick-start-the-read-only-adfu-dry-run).
    This does not cover the Bluetooth module.
 5. Copy any files you want to keep off the player.
@@ -217,6 +218,30 @@ from the file list. The title, artist and album should appear and follow track c
 
 A Linux laptop is a poor receiver for this test: BlueZ closed the control channel after about 3.5 seconds.
 
+## 9. Log what a receiver asks
+
+The `trace` image is `meta` plus a log in the module's memory. It shows why a receiver misses track info or volume.
+
+1. Build it with a version code above the installed one, then repeat step 3 with `trace.hex`:
+
+   ```bash
+   python3 tools/module_patch.py trace work/module/trace.hex --version-code 0x70705
+   ```
+
+2. Prepare the laptop as in step 5, up to pairing, then disconnect it.
+3. Connect the receiver. Play two songs from the file list, 20 seconds each. Press volume up twice and down twice on the
+   player, then change the volume on the receiver once.
+4. Disconnect the receiver. **Leave the player and its Bluetooth on**, because a restart clears the log.
+5. Connect the laptop and read the log right away:
+
+   ```bash
+   python3 tools/module_trace.py AA:BB:CC:DD:EE:FF work/module/trace.txt
+   ```
+
+6. Put the laptop back as in step 5.
+
+The log keeps the last 96 entries. Flash `meta` again, with a higher version code, when you are done.
+
 ## Undo
 
 With a backup through the board, build the original again with a higher version code than the last image flashed,
@@ -228,4 +253,4 @@ python3 tools/module_check.py work/module/original.bin --fits work/module/dump.h
 ```
 
 This works only while the module still starts and accepts upgrades. Without a backup, the `stock` image
-from `module_patch.py` removes `dump` or `meta`, but it installs the A09/A16 firmware, not the original.
+from `module_patch.py` removes `dump`, `meta` or `trace`, but it installs the A09/A16 firmware, not the original.

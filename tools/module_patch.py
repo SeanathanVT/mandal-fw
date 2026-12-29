@@ -3,12 +3,13 @@
 
 Format and cipher: docs/research/bt-upgrade-format.md. Patch design:
 docs/research/avrcp-module-patch.md. Talks to no device. Needs the
-mips64-linux-gnu toolchain for the dump and meta images.
+mips64-linux-gnu toolchain for the dump, meta and trace images.
 
-Usage: module_patch.py {stock,dump,meta} OUT [--version-code 0x70701]
+Usage: module_patch.py {stock,dump,meta,trace} OUT [--version-code 0x70701]
   stock  the vendor image with only its version code raised
   dump   stock + flash read-out over Bluetooth, for a backup
   meta   stock + track title/artist/album/genre/duration over AVRCP
+  trace  meta + a log of AVRCP and volume messages, for diagnosis
 The module's updater refuses a version code that is not higher than the
 installed one. Every build is re-read, and its CRCs and changed byte
 ranges are checked before OUT is written.
@@ -49,6 +50,14 @@ VENDOR_PTR, OLD_VENDOR = 0xBF0B2450, 0xBF04C2B5
 TRACK_INFO_CASE, TRACK_INFO_LEN = 0xBF012B34, 0x16
 PLAY_STATE_CALL, OLD_PLAY_STATE = 0xBF04CFA2, 0xBF04C7AC
 SDP_FEATURES = 0xBF0B00A4
+SETTING_CALL, READ_SETTING = 0xBF055F7E, 0xBF056150
+# {call address: (original function, its wrapper in trace.c)}
+TRACE_CALLS = {
+    0xBF04BF1C: (0xBF069250, "trace_send"),
+    0xBF012408: (0xBF05D8D0, "trace_get_volume"),
+    0xBF0124C0: (0xBF05D920, "trace_set_volume"),
+    0xBF010572: (0xBF00FA88, "trace_volume_event"),
+}
 BSS_END_LITERAL, BSS_END = 0xBF073E14, 0xBFC2B53C
 GCC = ("-mabi=32 -EL -march=mips32r2 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
        "-fno-jump-tables -fno-builtin -fno-tree-loop-distribute-patterns -Os -Wall -Werror").split()
@@ -217,12 +226,16 @@ def patch_zephyr(stock, image):
     # Key map entry {key 7, short press, ...}: with no press type it never matches.
     put(KEY_7_NEXT_APP, struct.pack("<II", 7, 0x04000000), struct.pack("<II", 7, 0))
     put(VENDOR_PTR, struct.pack("<I", OLD_VENDOR), struct.pack("<I", symbols["vendor"] | 1))
-    if image == "meta":
+    if image in ("meta", "trace"):
         hook = bytes.fromhex("8299") + jal(symbols["meta_rx"])  # lw a0,8(s1); jal meta_rx; nop...
         put(TRACK_INFO_CASE, None, hook + bytes.fromhex("0065") * ((TRACK_INFO_LEN - len(hook)) // 2))
         put(PLAY_STATE_CALL, jal(OLD_PLAY_STATE), jal(symbols["play_state"]))
+        put(SETTING_CALL, jal(READ_SETTING), jal(symbols["get_setting"]))
         put(SDP_FEATURES, b"\x02\x00", b"\x03\x00")  # AVRCP Target category 1 (player)
         put(BSS_END_LITERAL, struct.pack("<I", BSS_END), struct.pack("<I", BSS_END + 4))
+    if image == "trace":
+        for address, (function, wrapper) in TRACE_CALLS.items():
+            put(address, jal(function), jal(symbols[wrapper]))
     return bytes(out), sites, symbols
 
 
@@ -246,7 +259,7 @@ def build(raw, matrix, image, code):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("image", choices=("stock", "dump", "meta"))
+    ap.add_argument("image", choices=("stock", "dump", "meta", "trace"))
     ap.add_argument("out", type=Path)
     ap.add_argument("--version-code", type=lambda s: int(s, 0), default=0x70701)
     ap.add_argument("--stock-file", type=Path, default=STOCK)

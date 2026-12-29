@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It runs on the spare unit, and a Sonos shows title, artist and album. A player patch for song titles and album order is built and passes its emulator tests ([player-metadata.md](player-metadata.md)). The Phase 4 stock reflash test passed on the spare unit. Next: flash the player patch there.)
+Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It runs on the spare unit, and the Sonos app shows title, artist and album. The first song shows no info, and the volume is not linked; a diagnostic image, `trace`, is built to find out why. A player patch for song titles and album order is built and passes its emulator tests ([player-metadata.md](player-metadata.md)). The Phase 4 stock reflash test passed on the spare unit. The player patch runs there. Next: flash `trace`.)
 
 ## Confirmed
 
@@ -36,7 +36,7 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 
 - **ATS2851 ecosystem surveyed** ([bluetooth.md](bluetooth.md) §"The ATS2851 in the wild", 2026-12-25): USB dongles use the chip as a radio with the AVRCP stack on the PC. As a companion module it runs its own Zephyr-based stack. A related SDK and the image cipher are public. No public ATS2851 firmware that answers GetElementAttributes as a Target was found.
 
-- **AVRCP module patch built and emulated** ([avrcp-module-patch.md](avrcp-module-patch.md), 2026-12-26): [`tools/module_patch.py`](../../tools/module_patch.py) builds `stock`, `dump` and `meta` update files from the A09/A16 image. In the emulator, `meta` answers GetElementAttributes with title, artist, album, genre and duration and announces track changes; `dump` returns the module's flash. The host's tag strings are UTF-8. The image's own updater and boot block accept the built files in the emulator. Not run on hardware.
+- **AVRCP module patch built and emulated** ([avrcp-module-patch.md](avrcp-module-patch.md), 2026-12-26): [`tools/module_patch.py`](../../tools/module_patch.py) builds `stock`, `dump`, `meta` and `trace` update files from the A09/A16 image. In the emulator, `meta` answers GetElementAttributes with title, artist, album, genre and duration and announces track changes; `dump` returns the module's flash. The host's tag strings are UTF-8. The image's own updater and boot block accept the built files in the emulator. Not run on hardware.
 
 - **Module backup tools built and emulated** ([module-recovery.md](module-recovery.md#offline-checks), 2026-12-26): [`tools/module_shell.py`](../../tools/module_shell.py) reads the flash through the debug shell, and the emulated A09/A16 shell code answers its commands. [`tools/module_adfu.py`](../../tools/module_adfu.py) reads it over USB in recovery mode with a read-only RAM program; the boot ROM side is simulated. Not run on hardware. No tool writes the module's flash through the board.
 
@@ -66,7 +66,8 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 5. ~~Decide on REA install~~ **Done 2026-12-19** ([rea.md](rea.md)); MCP tools need an OpenCode restart to appear in a session started before the install.
 6. ~~ADFU dry-run device session~~ **Done 2026-12-23:** complete read-only backup verified (`work/2026-12-23T20-32-36/lfi_full.bin`, 96,213 sectors, sha256 `7bd8be19…908`), the hard-rule-2 prerequisite for items 7-8 satisfied. The session-paths + read-sizing fixes merged in PR #5 (`00bc8ac`); unit tests 32/32.
 7. ~~Phase 4 stock reflash test~~ **Passed 2026-12-29** on the spare unit, over USB with [`tools/adfu_flash.py`](../../tools/adfu_flash.py) ([result](../recovery.md#6-result-of-the-human-test)).
-8. ~~Phase 5 test with a new alarm sound~~ Dropped 2026-12-29 ([first-patch.md](first-patch.md)): the player patch (item 11) is the first patch.
+8. ~~Phase 5 test with a new alarm sound~~ Dropped 2026-12-29 ([first-patch.md](first-patch.md)): the player patch (item 12) is the first patch.
 9. ~~Module identification: capture `btmon`~~ Done 2026-12-25 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 10. Finish the metadata checks on the spare unit with the second version of `meta` (installed 2026-12-29): play status, position, track changes, a resumed track, non-English tags, and long playback. `dump` and `meta` were flashed on 2026-12-29 ([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)). The original module firmware is gone from that unit, because a new image erases the old one at its first start. Any further flash needs its own approval.
-11. Player patch ([player-metadata.md](player-metadata.md#the-patch)): flash it on the spare unit with its own approval, rebuild the library, then check titles and album order, and confirm the revert. This is the Phase 5 test.
+11. Find the causes of the [two open faults](avrcp-module-patch.md#changes-in-meta) with the `trace` image ([module-flash.md](../module-flash.md#9-log-what-a-receiver-asks)).
+12. Player patch ([player-metadata.md](player-metadata.md#the-patch)): installed on the spare unit 2026-12-29; titles and album order are right. Still open: confirm the revert, which completes the Phase 5 test.
