@@ -36,8 +36,8 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Genre | Sent | Works |
 | Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Untested |
 | Progress display | Regular position updates for devices that ask for them | Untested |
-| Connecting while paused | Shown as paused, not as stopped | Untested |
-| Shuffle and repeat | Can be shown and changed from the device, if it has buttons for them. The player's own screen follows. A change starts with the next song | Untested |
+| Connecting while paused | Shown as paused, not as stopped. The position can be wrong until the next song | Works |
+| Shuffle and repeat | Can be shown and changed from the device, if it has buttons for them. The player's own screen follows. A change starts with the next song | Works |
 | Battery | Normal, low, almost empty, charging or full, for devices that show it. Not a percentage | Untested |
 
 ### Not possible yet

@@ -84,7 +84,9 @@ player (human test).
 **Play status of a new connection.** The firmware takes the play state from the audio channel (`0xbf03ac38`) and drops it while no
 receiver is connected (`0xbf04cf94`), so every connection starts as "stopped", also with a paused song. The patch reports "paused"
 whenever a song is loaded and no sound is sent. The player also reports a pause, so the position stops if the connection was lost
-during a song. Emulator tests only.
+during a song. **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
+"paused" in its first answer. **Open fault:** in that capture the position was the song's full length (94 of 94 seconds), and stayed there
+when playback resumed, until the next song. The player had sent no new tags or position that the capture shows. The cause is not known.
 
 ### Shuffle and repeat
 
@@ -102,7 +104,9 @@ during a song. Emulator tests only.
 - Both images are needed. With the older player image, a receiver's choice is accepted but has no effect.
 - The player's own screens follow a change by a receiver ([how, and the limits](player-metadata.md#shuffle-and-repeat-on-the-players-screens)).
 
-Emulator tests only.
+**Confirmed** (spare unit, 2026-12-29, version code `0x7070c`): a laptop (BlueZ) turns shuffle on and off and sets all three repeat modes. Each
+of the five changes is accepted, and `PlayerApplicationSettingChanged` follows 33 to 234 ms later. The icons on the player follow, one song
+repeats, and a change made on the player reaches the laptop (human test).
 
 ### Battery status
 
@@ -138,7 +142,9 @@ A new song completes up to five registrations, in this order: `TrackReachedEnd`,
 
 **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `trace` log): a Sonos registers for `NowPlayingContentChanged`. A new song
 completes `TrackChanged`, then `NowPlayingContentChanged`, and the Sonos registers for both again. It asks for the tags once, 16 ms after
-the notices. The other three notices pass their emulator tests only.
+the notices. A laptop (BlueZ) registers for the position as well, and gets position 0, `TrackChanged` and `NowPlayingContentChanged` in this
+order within 9 ms, at all four new songs of a `btmon` capture. At the first of them, a notice with 4 seconds followed 56 ms later, and the
+position was back at 0 after another 26 ms. The start and end notices pass their emulator tests only.
 
 ### Service record
 

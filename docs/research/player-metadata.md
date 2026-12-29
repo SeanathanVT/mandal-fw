@@ -142,7 +142,8 @@ more changes, a receiver's choice would not show on an open screen, and that cop
 
 A folder that plays from the file browser has its own numbers for repeat all and off (4 and 5). A receiver's choice is stored with them there.
 
-Emulator tests only. The stock drawing code, run in the emulator, picks the matching icon for each value.
+**Confirmed** (spare unit, 2026-12-29, human test): the icons follow a receiver's choice. The stock drawing code, run in the emulator, picks the
+matching icon for each value.
 
 ### Battery level
 
