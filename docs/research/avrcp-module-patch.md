@@ -13,7 +13,8 @@ the M3PL's own image. Addresses are for its `zephyr.bin`, loaded at `0xbf000000`
 ## Why the module
 
 The stock host sends track info to the module, and the module image discards it. The evidence is in
-[bluetooth.md](bluetooth.md#avrcp-analysis). No host change is needed.
+[bluetooth.md](bluetooth.md#avrcp-analysis). Track numbers, seeking and tags for a receiver that connects during a song also
+need the [player patch](player-metadata.md#bluetooth-messages).
 
 ## Images
 
@@ -33,10 +34,11 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 2,104 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 2,248 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
-| `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist and total time |
+| `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist, track number, number of tracks and total time |
+| `0xbf012b58` | The log-only `0x32` handler calls `position_rx`, which stores the play position |
 | `0xbf0b2450` | The AVRCP vendor-command pointer goes to the new handler, which passes on anything it does not serve |
 | `0xbf04cfa2` | The call that reports play, pause and stop goes to `play_state` |
 | `0xbf055f7e` | The settings lookup goes to `get_setting`, which returns `AGPTEK M3PL` for the device name (`BT_NAME`). The name stored in flash does not change |
@@ -47,7 +49,7 @@ Every request gets an answer:
 
 | Request | Answer |
 |---|---|
-| GetElementAttributes (`0x20`) | Title, artist, album, genre and total time. The title is always present, empty if unknown |
+| GetElementAttributes (`0x20`) | Title, artist, album, track number, number of tracks, genre and total time. The title is always present, empty if unknown |
 | GetPlayStatus (`0x30`) | Length, position and play state. Length and position are `0xffffffff` while the length is unknown |
 | GetCapabilities (`0x10`) | The original handler, with `TrackChanged` (`0x02`) added |
 | RegisterNotification (`0x31`) | `PlaybackStatusChanged`, `TrackChanged` and `VolumeChanged`; other events are rejected |
@@ -85,9 +87,13 @@ The player list needs a second L2CAP channel in Enhanced Retransmission Mode. **
 open one without new code. Its log strings name a handler for one channel option, the MTU (`l2cap_br_conf_opt_mtu`),
 and none for retransmission modes. Disassembly of the channel setup would confirm it.
 
-**The position is the module's own clock.** It starts at each track change and stops on pause. The module accepts an
-elapsed time from the player (`0x32`), but no sender was found in the player's applications (20250704), so seeking
-within a track makes the position wrong.
+**The position is the module's own clock.** It starts at each track change and stops on pause. The stock player never sends
+the elapsed time (`0x32`), so with it the position is wrong after a seek. The patched player sends it after a seek and when a
+receiver connects, in whole seconds.
+
+**Track numbers arrive inside the genre packet**, which has 20 bytes for text. The patched player ends the genre after at most
+17 bytes, then sends a zero, the track number and the number of tracks. The module reads the last two only after that
+zero, so a long genre from an unpatched player is not taken for a number. **Confirmed** in the emulator, not on hardware.
 
 **Confirmed** (static analysis of this image):
 
@@ -104,15 +110,15 @@ within a track makes the position wrong.
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
-- **Memory use is one allocation of 528 bytes**, kept until a restart, from the module's heap of 7 pages of
+- **Memory use is one allocation of 532 bytes**, kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
   the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.
   Reading that byte on a running module would confirm it.
-- **Stack use is small.** The longest new path on the UART thread takes 296 of its 2,048 bytes. Requests that
+- **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes. Requests that
   the patch passes on take up to 56 bytes more than in the stock image, on a 1,536-byte stack.
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
-  reply is 258 bytes.
+  reply is 277 bytes.
 - **The host sends UTF-8.** `mengine.ap` (`0x1a1718a0`) converts UTF-16 tags to UTF-8, passes
   tags with a UTF-8 byte-order mark through, and converts anything else through a code page. It encodes
   surrogates one by one and can cut a character at the field limit, so the module code repairs the text.
@@ -144,11 +150,12 @@ within a track makes the position wrong.
   the cause: with a song already playing when the Sonos connects, its sound starts about as late (human test). The stream
   itself looks normal in three `btmon` captures: SBC at 44.1 kHz, bitpool 48, in real time from the first second. The cause is unknown.
 - **A song that started before the receiver connected shows the previous song's tags.** The player sends tags only when a song
-  starts while Bluetooth audio is connected, and the module keeps the last tags it got across a reconnect.
+  starts while Bluetooth audio is connected, and the module keeps the last tags it got across a reconnect. The
+  [player patch](player-metadata.md#bluetooth-messages) sends them on connecting; not yet tested on hardware.
 
 The two captures are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
 
-Cover art is not possible with this patch: the player's `0x31` command carries only text and the total time.
+Cover art is not possible with this patch: the player's commands carry only text, numbers and times.
 
 ## Changes in `trace`
 

@@ -4,6 +4,7 @@ Needs the user-supplied firmware/m3pl-20250704.fw, the arm-none-eabi binutils
 and `pip install unicorn`; skipped without them.
 """
 
+import itertools
 import shutil
 import struct
 import sys
@@ -28,6 +29,7 @@ try:
         UC_ARM_REG_LR,
         UC_ARM_REG_PC,
         UC_ARM_REG_R0,
+        UC_ARM_REG_R4,
         UC_ARM_REG_SP,
     )
 except ImportError:
@@ -207,7 +209,7 @@ class Player:
         elif number == 0x10 and d == 1:
             uc.mem_write(a, bytes([b & 255]) * c)
             self.ret(a)
-        elif number == 0x10 and d == 2:
+        elif number == 0x10 and d in (2, 5):
             x, y = uc.mem_read(a, c), uc.mem_read(b, c)
             self.ret(next((i - j for i, j in zip(x, y) if i != j), 0))
         elif number == 0x11:
@@ -216,8 +218,23 @@ class Player:
             text = bytes(uc.mem_read(a, b // 2 * 2)).decode("utf-16-le", "replace").split("\0")[0]
             uc.mem_write(a, text.encode("cp1252", "replace") + b"\0")
             self.ret(1)
+        elif number == 6 and d == 0x1B:  # and back
+            uc.mem_write(a, bytes(uc.mem_read(b, c)).split(b"\0")[0].decode("cp1252").encode("utf-16-le"))
+            self.ret(1)
+        elif number == 0x10 and d == 0xB:  # debug print
+            self.ret()
+        elif number == 0x42:
+            self._decoder(b, c)
         else:
             raise AssertionError("system call %#x, function %#x" % (number, d))
+
+    def _decoder(self, command, argument):
+        if command == 0x1C:
+            self.uc.mem_write(argument, struct.pack("<4I", self.status, 0, self.status_2, self.elapsed))
+        else:
+            data = bytes(self.uc.mem_read(argument, 12)) if 0x200000 <= argument < 0x210000 else argument
+            self.log.append((command, data))
+        self.ret()
 
     def _file_system(self, function, b, c):
         if function == 2:  # file name, as UTF-16 with a byte-order mark
@@ -378,6 +395,179 @@ class TestLibrary(unittest.TestCase):
         self.assertEqual(order, (3, 0, 1, 2))
 
 
+class Engine(Player):
+    """The playback engine, as it starts songs and checks on them four times a second."""
+
+    STATE, SONG, TASKS, LINK, PACKETS = 0x20090C, 0x200938, 0x202F8C, 0x202FBC, 0x304E00
+
+    def __init__(self, apps):
+        super().__init__("mengine.ap", apps["mengine.ap"])
+        self.uc.mem_map(0x304000, 0x1000)
+        self.log, self.status, self.status_2, self.elapsed, self.opens = [], 1, 0, 0, 0
+        for pointer, value in ((0x200804, 0x99), (0x200840, self.STATE), (0x200844, self.STATE + 4), (0x20083C, self.SONG)):
+            self.uc.mem_write(pointer, struct.pack("<I", value))
+        self.hooks = {0x1A0B1908: self.leave, 0x1A551760: self.post, 0x1D031F88: self.open, 0x1D031F48: lambda: self.ret(1)}
+
+    def leave(self):
+        self.uc.reg_write(UC_ARM_REG_PC, STOP | 1)
+
+    def open(self):
+        self.opens += 1
+        self.ret(1)
+
+    def post(self):
+        task, message, *_ = self.args()
+        assert task == 0x1D
+        number, value = struct.unpack(">IH", self.uc.mem_read(message, 4)[::-1] + self.uc.mem_read(message + 4, 2))
+        self.log.append((number, value, self.packets()) if number == 0x332B else (number, value))
+        self.ret(1)
+
+    def packets(self):
+        """The text and numbers in the packets that btengine.ap sends to the module."""
+        raw = bytes(self.uc.mem_read(self.PACKETS, 0xDC))
+        genre = raw[0x8D:0xA1]
+        assert genre[17] == 0
+        texts = [x.split(b"\0")[0].decode() for x in (raw[5:77], raw[0xA7:0xDB], raw[0x53:0x87], genre[:17])]
+        return (*texts, *genre[18:])
+
+    def connect(self, on=True):
+        self.uc.mem_write(self.TASKS + 0x24, b"\1")
+        self.uc.mem_write(self.LINK + 0x12, bytes([2 * on]))
+
+    def start(self, data, extension="MP3", mode=0, seconds=200):
+        self.data, self.pos, self.elapsed, self.log = data, 0, 0, []
+        self.uc.mem_write(self.STATE, b"\0")
+        self.uc.mem_write(self.STATE + 4, bytes(4))
+        self.uc.mem_write(self.STATE + 0x14, struct.pack("<I", seconds * 1000 + 999))
+        self.uc.mem_write(self.SONG + 0x3C, extension.encode().ljust(4, b"\0"))
+        self.uc.reg_write(UC_ARM_REG_R4, mode)
+        self.call(0x1A0B1890)
+        return self.log
+
+    def poll(self, elapsed, state=2):
+        self.uc.mem_write(self.STATE, bytes([state]))
+        self.elapsed, self.log = elapsed, []
+        self.call(0x110A70)
+        return self.log
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestBluetooth(unittest.TestCase):
+    INFO = ("Stupid Little Things", "Mi6", "Alcoholiday", "Unknown Ge")  # the reader's text for a missing genre, cut to fit
+
+    def setUp(self):
+        self.engine = Engine(PATCHED_APPS)
+
+    def numbers(self, data, extension="MP3"):
+        ((_, _, info), _) = self.engine.start(data, extension)
+        self.assertEqual(info[0], TAGS["title"])
+        return info[4:]
+
+    def test_stock_sends_no_track_number_and_nothing_on_connecting(self):
+        engine = Engine(STOCK_APPS)
+        engine.connect()
+        ((_, _, info),) = engine.start(id3(3, 0, TAGS))
+        self.assertEqual(info[1:], (*self.INFO[1:], 0, 0))
+        engine = Engine(STOCK_APPS)
+        engine.start(id3(3, 0, TAGS))
+        engine.connect()
+        self.assertEqual(engine.poll(5000), [])
+
+    def test_song_start_while_connected(self):
+        self.engine.connect()
+        self.assertEqual(self.engine.start(id3(3, 1, TAGS)), [(0x332B, 200, (*self.INFO, 3, 12)), (0x332C, 0)])
+        self.assertEqual([self.engine.poll(ms) for ms in range(250, 9000, 250)], [[]] * 35)
+
+    def test_receiver_connects_during_a_song(self):
+        self.assertEqual(self.engine.start(id3(3, 1, TAGS)), [])
+        self.assertEqual(self.engine.poll(60000), [])
+        self.engine.connect()
+        opens = self.engine.opens
+        for _ in range(2):
+            self.assertEqual(self.engine.poll(61700), [(0x332B, 200, (*self.INFO, 3, 12)), (0x332C, 61)])
+            self.assertEqual(self.engine.poll(61950), [])
+            self.engine.connect(False)
+            self.assertEqual(self.engine.poll(62200), [])
+            self.engine.connect()
+        self.assertEqual(self.engine.opens, opens, "the file must not be opened during playback")
+
+    def test_receiver_connects_while_paused_or_stopped(self):
+        self.engine.start(id3(3, 1, TAGS))
+        self.engine.connect()
+        for state in (0, 1):
+            self.assertEqual(self.engine.poll(0, state), [])
+        self.assertEqual([m[0] for m in self.engine.poll(30000, 4)], [0x332B, 0x332C])
+        self.assertEqual(self.engine.poll(30000, 4), [])
+
+    def test_bluetooth_engine_not_running(self):
+        self.engine.connect()
+        self.engine.uc.mem_write(self.engine.TASKS + 0x24, b"\0")
+        self.assertEqual(self.engine.start(id3(3, 1, TAGS)), [])
+        self.assertEqual(self.engine.poll(5000), [])
+
+    def test_seeking(self):
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        for ms, want in ((1000, []), (90500, [(0x332C, 90)]), (90750, []), (20000, [(0x332C, 20)]), (20250, [])):
+            self.assertEqual(self.engine.poll(ms), want, ms)
+
+    def test_every_way_to_start_a_song(self):
+        """The decoder gets the same commands as from the stock code, and the new song's tags are sent."""
+        for mode in range(4):
+            with self.subTest(mode=mode):
+                stock, patched = Engine(STOCK_APPS), Engine(PATCHED_APPS)
+                results = []
+                for engine in (stock, patched):
+                    engine.uc.mem_write(engine.STATE + 0xFC, struct.pack("<3I", 7, 8, 9))
+                    engine.connect()
+                    engine.start(id3(3, 0, TAGS), mode=mode)
+                    results.append(([e for e in engine.log if e[0] < 0x100], bytes(engine.uc.mem_read(engine.STATE, 1)),
+                                    bytes(engine.uc.mem_read(engine.STATE + 0xFC, 12))))
+                self.assertEqual(*results)
+                self.assertEqual(patched.log[0], (0x332B, 200, (*self.INFO, 3, 12)))
+
+    def test_track_numbers(self):
+        for text, want in (("3", (3, 0)), ("03/09", (3, 9)), ("100/120", (100, 120)), ("255/255", (255, 255)), ("256/300", (0, 0)),
+                           ("7/", (7, 0)), ("/9", (0, 9)), ("A1", (0, 0))):
+            for version, encoding in ((2, 0), (3, 0), (3, 1), (4, 3)):
+                with self.subTest(text=text, version=version, encoding=encoding):
+                    self.engine.connect()
+                    self.assertEqual(self.numbers(id3(version, encoding, dict(TAGS, track=text))), want)
+
+    def test_track_numbers_in_other_formats(self):
+        self.engine.connect()
+        for data, extension in ((id3v1(TAGS), "MP3"), (flac(TAGS), "FLA"), (mp4(TAGS), "M4A"), (wma(TAGS), "WMA")):
+            with self.subTest(extension=extension):
+                self.assertEqual(self.numbers(data, extension), (3, 0))
+        tags = {k: v for k, v in TAGS.items() if k != "track"}
+        self.assertEqual(self.numbers(id3(3, 1, tags)), (0, 0), "left over from the song before")
+
+    def test_long_text_stays_in_its_packet(self):
+        self.engine.connect()
+        ((_, _, info), _) = self.engine.start(id3(3, 0, dict.fromkeys(("title", "artist", "album"), "x" * 200) | {"track": "9"}))
+        self.assertEqual([len(x) for x in info[:4]] + list(info[4:]), [46, 26, 26, 10, 9, 0])
+
+    def test_poll_otherwise_behaves_like_the_stock_code(self):
+        for case in itertools.product(range(5), range(4), (0, 3), range(3), (1, 2), (0, 1), (0, 1)):
+            state, status, kind, flag, mode, a, b = case
+            runs = []
+            for apps in (STOCK_APPS, PATCHED_APPS):
+                engine = Engine(apps)
+                calls = []
+                for target in (0x1A0B1BBC, 0x1A0B1A10, 0x1A091600, 0x1A0B1C58):
+                    engine.hooks[target] = lambda t=target: (calls.append((t, *engine.args()[:1])), engine.ret(1))
+                engine.uc.mem_write(engine.SONG + 9, bytes([mode]))
+                engine.uc.mem_write(engine.SONG + 4, bytes([kind]))
+                engine.uc.mem_write(engine.STATE + 1, bytes([kind, flag]))
+                engine.uc.mem_write(engine.LINK + 2, bytes([a]))
+                engine.uc.mem_write(engine.LINK + 9, bytes([b]))
+                engine.uc.mem_write(0x200828, struct.pack("<I", 0x209000))
+                engine.status = status
+                log = engine.poll(12345, state)
+                runs.append((log, [c[0] for c in calls], bytes(engine.uc.mem_read(engine.STATE, 0x182)), bytes(engine.uc.mem_read(engine.LINK, 32))))
+            self.assertEqual(*runs, case)
+
+
 @unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
 class TestPatch(unittest.TestCase):
     def test_backup_must_hold_the_stock_apps(self):
@@ -391,8 +581,9 @@ class TestPatch(unittest.TestCase):
     def test_only_the_listed_places_change(self):
         for name, stock in STOCK_APPS.items():
             spans = [(pp.APPS[name][1], pp.TITLE_LEN), (pp.APPS[name][2], 2)]
+            spans += pp.CODE.get(name, ("", {}))[1].values()
             if name == "playlist.ap":
-                spans += [*pp.SCAN.values(), *((o, len(old)) for o, (old, _) in pp.SCAN_DATA.items())]
+                spans += [*((o, len(old)) for o, (old, _) in pp.SCAN_DATA.items())]
             changed = [i for i, (a, b) in enumerate(zip(stock, PATCHED_APPS[name])) if a != b]
             self.assertEqual(len(stock), len(PATCHED_APPS[name]))
             self.assertTrue(all(any(o <= i < o + n for o, n in spans) for i in changed))

@@ -7,7 +7,7 @@
 #define NOINLINE __attribute__((noinline))
 #define WORK_Q ((void *)0xbfc293f8)
 struct reg { u32 *sess; u32 conn; u8 tid; };
-struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[21]; };
+struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[21], track, tracks; };
 /* The player fills one tags entry while replies use the other, so they never mix two tracks. */
 struct meta {
 	u32 work[16]; struct reg track[2], status[2]; u32 pos, since;
@@ -120,7 +120,7 @@ void meta_rx(void *pkt)
 		return;
 	}
 	t = &m->tags[!m->cur];
-	if (!sub || !m->filling) { t->title[0] = t->album[0] = t->genre[0] = t->artist[0] = 0; t->secs = 0; m->filling = 1; }
+	if (!sub || !m->filling) { t->title[0] = t->album[0] = t->genre[0] = t->artist[0] = t->track = t->tracks = 0; t->secs = 0; m->filling = 1; }
 	if (sub == 1) { if (n >= 2) t->secs = rx_byte(5, pkt) << 8 | rx_byte(6, pkt); return; }
 	if (sub == 2) { d = t->title; max = 72; }
 	else if (sub == 3) { d = t->album; max = 52; }
@@ -129,21 +129,31 @@ void meta_rx(void *pkt)
 	else return;
 	if (n > max) n = max;
 	for (i = 0; i < n; i++) d[i] = rx_byte(5 + i, pkt);
+	/* The patched player ends the genre early and puts the track number and count in the last two bytes. */
+	if (sub == 4 && n == 20 && !d[17]) { t->track = d[18]; t->tracks = d[19]; }
 	clean_utf8(d, n);
+}
+
+/* Called for each UART command 0x32 (play position in seconds), sent when a receiver connects and after a seek. */
+void position_rx(void *pkt)
+{
+	struct meta *m = META;
+	if (!m) return;
+	m->pos = (rx_byte(4, pkt) << 8 | rx_byte(5, pkt)) * 1000u; m->since = uptime();
 }
 
 static const u8 *attr(struct tags *t, u32 id, u8 *num, u32 *len)
 {
-	const u8 *s = 0; u32 v, n = 0;
+	const u8 *s = 0; u32 v = 0, n = 0;
 	if (t) {
 		if (id == 1) s = t->title;
 		else if (id == 2) s = t->artist;
 		else if (id == 3) s = t->album;
 		else if (id == 6) s = t->genre;
-		else if (id == 7 && t->secs) {
-			num[11] = 0; s = num + 11; v = t->secs * 1000u;
-			while (v) { *(u8 *)--s = '0' + v % 10; v /= 10; }
-		}
+		else if (id == 4) v = t->track;
+		else if (id == 5) v = t->tracks;
+		else if (id == 7) v = t->secs * 1000u;
+		if (v) for (num[11] = 0, s = num + 11; v; v /= 10) *(u8 *)--s = '0' + v % 10;
 	}
 	if (s) while (s[n]) n++;
 	*len = n; return s;

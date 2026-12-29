@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Patch the player's own apps so that song titles come from tags and albums play in track order.
+"""Patch the player's own apps: song titles from tags, albums in track order, and full song
+info for Bluetooth receivers.
 
 Design and evidence: docs/research/player-metadata.md. Talks to no device.
 Needs the arm-none-eabi binutils.
@@ -42,8 +43,11 @@ STOCK_VERSION = b"AGP-M3-V1.0\0"
 VERSION_PREFIX = "MDL-"
 # A one-character UTF-8 tag makes the stock reader write to address 1. Always skip that code: bne to b.
 UTF8_BRANCH = (b"\x02\xd1", b"\x02\xe0")
-# {section in playlist.s: (file offset, bytes available)}
-SCAN = {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE)}
+# {app: (source, {section: (file offset, bytes available)})}
+CODE = {
+    "mengine.ap": ("mengine.s", {".p00110ba4": (0x2BA4, 100), ".p1a0b1890": (0x5A90, 120), ".p1a171600": (0x7800, 428)}),
+    "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE)}),
+}
 # {file offset: (stock bytes, new bytes)} in playlist.ap
 SCAN_DATA = {
     # The reader's spare field becomes the disc number.
@@ -97,9 +101,11 @@ def patch(name, stock):
 
     put(APPS[name][1], assemble("title.s")[".text"], TITLE_LEN)
     replace(APPS[name][2], *UTF8_BRANCH)
+    if name in CODE:
+        source, places = CODE[name]
+        for section, code in assemble(source).items():
+            put(places[section][0], code, places[section][1])
     if name == "playlist.ap":
-        for section, code in assemble("playlist.s").items():
-            put(SCAN[section][0], code, SCAN[section][1])
         for offset, (old, new) in SCAN_DATA.items():
             replace(offset, old, new)
     return bytes(out)

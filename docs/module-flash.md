@@ -226,7 +226,7 @@ messages a receiver and the module exchange.
 1. Build it with a version code above the installed one, then repeat step 3 with `trace.hex`:
 
    ```bash
-   python3 tools/module_patch.py trace work/module/trace.hex --version-code 0x70705
+   python3 tools/module_patch.py trace work/module/trace.hex --version-code 0x70706
    ```
 
 2. Prepare the laptop as in step 5, up to pairing, then disconnect it.

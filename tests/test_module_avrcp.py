@@ -178,9 +178,9 @@ class Module:
         self.uc.emu_start(function | 1, STOP, count=200000)
         assert self.uc.reg_read(UC_MIPS_REG_PC) & 0x1FFFFFFE == STOP & 0x1FFFFFFF, "did not return"
 
-    def host(self, payload, at=0):
-        """One player-to-module 0x31 packet through the real command dispatcher."""
-        body = struct.pack(">HB", len(payload) + 1, 0x31) + payload
+    def host(self, payload, at=0, command=0x31):
+        """One player-to-module packet through the real command dispatcher."""
+        body = struct.pack(">HB", len(payload) + 1, command) + payload
         for i, value in enumerate(b"\xaa" + body + bytes([-sum(body) & 0xFF])):
             self.write(RING + (at + i) % RING_SIZE, [value])
         state = 0xBFC25630
@@ -199,6 +199,9 @@ class Module:
         for sub, value, size in ((2, title, 72), (3, album, 52), (4, genre, 20), (5, artist, 52)):
             self.host(bytes([sub]) + value.ljust(size, b"\0")[:size], at)
         self.host(b"\xff", at)
+
+    def seconds(self, position, at=0):
+        self.host(struct.pack(">H", position), at, command=0x32)
 
     def run_work(self):
         """One pass of the firmware's work queue thread (0xbf077790)."""
@@ -424,9 +427,10 @@ class TestUpdateFiles(unittest.TestCase):
             self.assertEqual(len(zephyr), len(stock))
             self.assertEqual(zephyr[0xDFE4:0xDFE8].hex(), "20e80065")
             if image != "dump":  # after the 6-byte call, up to the next case
-                self.assertEqual(zephyr[0x12B3A:0x12B4A], b"\0\x65" * 8)
+                for case in (0x12B34, 0x12B58):
+                    self.assertEqual(zephyr[case + 6:case + 0x16], b"\0\x65" * 8)
             rest = bytearray(zephyr)
-            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82)] * (image != "dump")
+            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x12B58, 0x12B6E), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82)] * (image != "dump")
             code += [(0x4BF1C, 0x4BF20), (0x12408, 0x1240C), (0x124C0, 0x124C4), (0x10572, 0x10576)] * (image == "trace")
             for start, end in code:
                 rest[start:end] = stock[start:end]
@@ -549,6 +553,17 @@ class TestMetadata(unittest.TestCase):
     def test_longest_fields_across_the_ring_wrap(self):
         self.m.track(b"T" * 72, b"A" * 52, b"G" * 20, b"R" * 52, 65535, at=560)
         self.assertEqual([len(v) for v in self.m.attributes().values()], [72, 52, 52, 20, 8])
+
+    def test_track_numbers(self):
+        """The patched player ends the genre after 17 bytes and adds the track number and the number of tracks."""
+        for number, total, want in ((3, 12, {4: b"3", 5: b"12"}), (255, 255, {4: b"255", 5: b"255"}), (7, 0, {4: b"7"}), (0, 0, {})):
+            self.m.track(b"One", genre=b"Jazz".ljust(18, b"\0") + bytes([number, total]))
+            self.assertEqual(self.m.attributes(), {1: b"One", 6: b"Jazz"} | want)
+        self.m.track(b"One", genre=b"G" * 17 + b"\0\x0a\x0b")
+        self.assertEqual(self.m.attributes(4, 5, 6), {4: b"10", 5: b"11", 6: b"G" * 17})
+        for genre in (b"G" * 18, b"G" * 19, b"G" * 20):  # from an unpatched player
+            self.m.track(b"One", genre=genre)
+            self.assertEqual(self.m.attributes(), {1: b"One", 6: genre})
 
     def test_text_is_valid_utf8(self):
         for want, raw in (("Café Ñandú", player_utf8("Café Ñandú")), ("月亮代表我的心", player_utf8("月亮代表我的心")),
@@ -673,6 +688,25 @@ class TestMetadata(unittest.TestCase):
         self.m.track(b"Unknown length")
         self.assertEqual(self.m.play_status()[:2], (0xFFFFFFFF, 0xFFFFFFFF))
 
+    def test_position_from_the_player(self):
+        self.m.seconds(9)  # before any song
+        self.m.play_state(7)
+        self.m.clock(1000)
+        self.m.track(b"One", seconds=60000)
+        self.m.seconds(50000)
+        self.assertEqual(self.m.play_status()[:2], (60000000, 50000000))
+        self.m.clock(3000)
+        self.assertEqual(self.m.play_status()[1], 50002000)
+        self.m.play_state(9)
+        self.m.seconds(20, at=RING_SIZE - 5)
+        self.m.clock(9000)
+        self.assertEqual(self.m.play_status()[1], 20000)
+        self.m.play_state(7)
+        self.m.clock(10000)
+        self.assertEqual(self.m.play_status()[1], 21000)
+        self.m.track(b"Two", seconds=100)
+        self.assertEqual(self.m.play_status()[1], 0)
+
     def test_every_request_is_answered(self):
         self.m.track(b"One")
         for pdu, want in ((0x17, (9, b"")), (0x18, (9, b"")), (0x40, (10, b"\1")), (0x41, (10, b"\1")),
@@ -710,7 +744,7 @@ class TestMetadata(unittest.TestCase):
 
     def test_reply_stays_consistent_if_the_title_changes_while_it_is_built(self):
         self.m.track(b"Short", b"Album", b"Genre", b"Artist", 9)
-        title = self.m.word(mp.BSS_END) + 124 + 202 + 2  # the second tags entry
+        title = self.m.word(mp.BSS_END) + 124 + 204 + 2  # the second tags entry
         self.assertEqual(self.m.read(title, 6), b"Short\0")
         titles = itertools.cycle((b"A much longer title\0", b"Short\0"))
 
@@ -881,6 +915,8 @@ class TestTrace(unittest.TestCase):
     def test_metadata_works_as_in_meta(self):
         self.m.track(b"So What", b"Kind of Blue", b"Jazz", b"Miles Davis", 545)
         self.assertEqual(self.m.attributes(), {1: b"So What", 2: b"Miles Davis", 3: b"Kind of Blue", 6: b"Jazz", 7: b"545000"})
+        self.m.seconds(30)
+        self.assertEqual(self.m.play_status()[:2], (545000, 30000))
 
     def test_a_song_change(self):
         self.m.clock(1000)
