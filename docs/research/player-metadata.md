@@ -87,8 +87,8 @@ access, screens and timing are not covered.
 
 **Revert:** flash the unpatched `FWIMAGE.FW` built from the same backup ([recovery.md](../recovery.md#5-stock-reflash-test)).
 
-**Gate:** no main-firmware image has been flashed yet. The stock reflash test comes first
-([recovery.md](../recovery.md#5-stock-reflash-test)), then a flash of this image with its own approval.
+**Gate:** the stock reflash test passed on the spare unit ([recovery.md](../recovery.md#6-result-of-the-human-test)). This image
+has not been flashed; its flash needs its own approval.
 
 ## Formats
 

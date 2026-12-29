@@ -1,7 +1,7 @@
 # Recovery — getting a bricked M3PL back to stock
 
-Status: **draft for human testing** (Phase 4, 2026-12-18). Exit criterion: a human confirms a
-stock reflash worked; result recorded below. Every claim tagged **Confirmed** / **Hypothesis**.
+Status: **stock reflash tested on one unit** (Phase 4, 2026-12-29, [result](#6-result-of-the-human-test)). Repairing a
+player that does not start is untested. Every claim tagged **Confirmed** / **Hypothesis**.
 Sources: the vendor upgrade PDF (text + screenshots), the decrypted firmware, and a02-os
 (the same updater family on the sibling AGPTEK A02). Hard rule 1 applies: nothing here is run
 against the device by the agent; the human executes and reports.
@@ -19,7 +19,7 @@ against the device by the agent; the human executes and reports.
   ([section 2](#2-on-device-self-update-upgradehex)).
 - **Linux/macOS rewrite (proven on sibling A02):** ADFU protocol via `actions_flash` + Rockbox
   `atjboottool`; a02-os rewrote A02 stock with all 115,196 sectors read back identical. The M3PL port is
-  [`tools/adfu_flash.py`](../tools/adfu_flash.py). It has only run against a simulated player.
+  [`tools/adfu_flash.py`](../tools/adfu_flash.py). It has run once on an M3PL ([result](#6-result-of-the-human-test)).
 - **The image we would write is provably stock:** `tools/repack.py` rebuilds the stock `.fw`
   byte-identically (sha256 `2fb58b38…` = manifest pin), so a verified reflash can't drift from stock.
 
@@ -84,8 +84,9 @@ software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` (corrected 202
 [adfu-dump-design.md](research/adfu-dump-design.md)). **The switch protocol is now known from
 community tools:** `atj2127decrypt` and `actions_flash` both send a USBC-wrapped CDB `0xcc` then
 `0xcb` pair to `10d6:1101` to reboot into ADFU. **Confirmed 2026-12-20: the M3PL accepts it** (`10d6:1101` → `10d6:10d6` → `10d6:1101`, §6).
-The read-only session works on the M3PL (below). That [`tools/adfu_flash.py`](../tools/adfu_flash.py) can write is a
-**Hypothesis**; would confirm: the test in section 5. What the driver does during a write is in
+The read-only session works on the M3PL (below), and [`tools/adfu_flash.py`](../tools/adfu_flash.py) completed a session on one
+([result](#6-result-of-the-human-test)). That it can change the firmware is a **Hypothesis**; would confirm: a flash of the
+[player patch](research/player-metadata.md#the-patch) and a read-back. What the driver does during a write is in
 [adfu-dump-design.md](research/adfu-dump-design.md#what-a-write-does). Note the a02-os warning: skipping the
 flash-ID record makes the flash driver hang — the same trap applies here.
 
@@ -124,16 +125,16 @@ hence the PDF's warning).
 
 ## 5. Stock reflash test
 
-The test writes a unit's own firmware back to it. The content does not change, so a pass shows that the write route
-works. It is the Phase 4 exit. Use a spare unit.
+The test writes a unit's own firmware back to it. The content does not change, so a pass shows that the player
+survives the whole session. It cannot tell a good write from one that did nothing. It is the Phase 4 exit. Use a spare unit.
 
 **Risk:** an interrupted write leaves the player without a complete firmware copy, because the driver also invalidates the
 second one ([details](research/adfu-dump-design.md#what-a-write-does)). As long as the player stays on and connected, the tool can write
 again. If the power is lost first, a repair needs USB recovery mode. Whether a player that does not start can enter it is not
 known, and the vendor tool on Windows is untested on this player.
 
-**The test resets the player's settings and Bluetooth pairings.** Music on the internal storage is not in the area that is written.
-**Hypothesis** for both; would confirm: step 5.
+**The test resets the player's settings and Bluetooth pairings.** **Confirmed** for the settings (section 6). Music on the internal
+storage is not in the area that is written. **Hypothesis**; would confirm: step 5.
 
 ### Step 1: back up the unit (read-only)
 
@@ -176,7 +177,7 @@ If it stops with `THE PLAYER IS NOT FINISHED`, leave the player on and connected
 ### Step 5: check
 
 1. Restart the player and repeat step 3. All results must be the same, apart from the settings and pairings.
-2. Back up again as in step 1, and compare the two `lfi_full.bin` hashes. Equal hashes prove the write.
+2. Back up again as in step 1, and compare the two `lfi_full.bin` hashes. They must be equal.
 3. Record the result in section 6.
 
 ## 6. Result of the human test
@@ -192,5 +193,14 @@ mode. Method: built `actions_flash` (ilyakurdyukov) on Fedora, then ran
 This confirms the community MSC→ADFU switch (USBC CDB `0xcc` then `0xcb`) works on the M3PL
 and answers the open ADFU VID:PID question (`10d6:10d6`, same as the A02). The Linux ADFU
 path is unblocked without Windows. The read-only backup (hard rule 2) is
-**done 2026-12-23** for two units, verified in [firmware-manifest.md](firmware-manifest.md). Still
-open: the [stock reflash test](#5-stock-reflash-test) (Phase 4 exit).
+**done 2026-12-23** for two units, verified in [firmware-manifest.md](firmware-manifest.md).
+
+**Stock reflash over USB: Confirmed (2026-12-29, human, spare unit).** [`tools/adfu_flash.py`](../tools/adfu_flash.py) wrote the
+unit's own backup (`7bd8be19…`) from a Linux laptop:
+
+- The tool ended with `DONE`, which it prints only after the read-back matched the image.
+- The player started afterwards, with its settings reset.
+- A new backup after the restart has the same hash.
+
+Not shown: that changed content reaches the flash, because the image was the same as the firmware on the player. Not recorded: the
+separate checks of touch, buttons, playback, the SD card and Bluetooth, and whether the music was still there.

@@ -182,8 +182,8 @@ dry-run fail-closed until the gate on the selected driver passes.
 
 ## What a write does
 
-**Confirmed** by static analysis of `fwscf651.bin` (load address `0x11E000`), the loader and the vendor script; not observed on
-hardware. [`tools/adfu_flash.py`](../../tools/adfu_flash.py) is built on these facts.
+**Confirmed** by static analysis of `fwscf651.bin` (load address `0x11E000`), the loader and the vendor script. On hardware, one
+session completed and reset the settings ([recovery.md](../recovery.md#6-result-of-the-human-test)). [`tools/adfu_flash.py`](../../tools/adfu_flash.py) is built on these facts.
 
 - **Image write** (`0xC0000000` + sector, `0x1207a8`). It writes whole 16 KB pages and returns an error for a start sector that is not
   on a page. Each new block erases the old one. A write to sector 0 also puts shifted data at the start of the second firmware

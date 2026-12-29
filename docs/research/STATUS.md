@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It runs on the spare unit, and a Sonos shows title, artist and album. A player patch for song titles and album order is built and passes its emulator tests ([player-metadata.md](player-metadata.md)). Next: the Phase 4 stock reflash test.)
+Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It runs on the spare unit, and a Sonos shows title, artist and album. A player patch for song titles and album order is built and passes its emulator tests ([player-metadata.md](player-metadata.md)). The Phase 4 stock reflash test passed on the spare unit. Next: flash the player patch there.)
 
 ## Confirmed
 
@@ -53,7 +53,7 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 - **ATS2851 module on the M3PL: no backup yet.** Its firmware version is unknown (the module names itself `ZS285AH_TARNS`) and its own image is not available. Nothing on the player's UART link reads it back ([avrcp-module-patch.md](avrcp-module-patch.md#backup-and-recovery-2026-12-25)). The A09/A16 image has a debug shell on UART0 that can read the flash, and several ways into ADFU ([module-recovery.md](module-recovery.md)); whether the M3PL's board exposes the pads is unknown, and the case stays closed (2026-12-28). The spare unit's Bluetooth service records match the A09/A16 image ([bluetooth.md](bluetooth.md#avrcp-analysis)).
 - Fitted NAND flash part: the dry-run hardware scan reported ID `8984643ca5000000`, which matches **exactly one** `flash_id.bin` record (slot 0x8080, manufacturer byte 0x89), narrowing the earlier "one of 53 gated records" to a single candidate; the part number itself is still unknown (no board access, no name string in the record). See [adfu-dump-design.md](adfu-dump-design.md).
 - ~~Device VID:PID in ADFU mode~~ **Resolved 2026-12-20:** `10d6:10d6` (human `adfu_reboot` test; [recovery.md](../recovery.md) §6). The PDF forced-update (hold-Play) variant is untested, but the software switch already reaches ADFU.
-- **Phase 4 exit:** human confirms a stock reflash worked ([recovery.md](../recovery.md) §6).
+- ~~**Phase 4 exit:** human confirms a stock reflash worked~~ Done 2026-12-29 on the spare unit ([recovery.md](../recovery.md#6-result-of-the-human-test)).
 - **Phase 5 exit:** human flashes the [player patch](player-metadata.md#the-patch), confirms titles and album order, and confirms the revert.
 - **`adfu_check.py` `table` check fails on the M3PL stock firmware** (pre-existing): gated records the a02 table does not cover (e.g. 0x1800, id `ecd798ca5442ffff`, d5&7=2) resolve to `FLASH_TYPE_DEFAULT` — the vendor's own fallback, not a port bug. The unit suite (the real gate) is green; relaxing `check_table`'s "every gated record resolves" assertion is deferred.
 
@@ -65,8 +65,8 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 4. ~~Device's current firmware version~~ Done 2026-12-19: `Ver: AGP-M3-V1.0`, `Date: 2025-07-04` — matches the analyzed 20250704 build.
 5. ~~Decide on REA install~~ **Done 2026-12-19** ([rea.md](rea.md)); MCP tools need an OpenCode restart to appear in a session started before the install.
 6. ~~ADFU dry-run device session~~ **Done 2026-12-23:** complete read-only backup verified (`work/2026-12-23T20-32-36/lfi_full.bin`, 96,213 sectors, sha256 `7bd8be19…908`), the hard-rule-2 prerequisite for items 7-8 satisfied. The session-paths + read-sizing fixes merged in PR #5 (`00bc8ac`); unit tests 32/32.
-7. Phase 4 test: back up the spare unit, then run the [stock reflash test](../recovery.md#5-stock-reflash-test) with an image built from that backup. The backup is done (2026-12-29, identical to the earlier units). The image goes over USB with [`tools/adfu_flash.py`](../../tools/adfu_flash.py), which has only run against a simulated player. The flash needs its own approval.
+7. ~~Phase 4 stock reflash test~~ **Passed 2026-12-29** on the spare unit, over USB with [`tools/adfu_flash.py`](../../tools/adfu_flash.py) ([result](../recovery.md#6-result-of-the-human-test)).
 8. ~~Phase 5 test with a new alarm sound~~ Dropped 2026-12-29 ([first-patch.md](first-patch.md)): the player patch (item 11) is the first patch.
 9. ~~Module identification: capture `btmon`~~ Done 2026-12-25 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 10. Finish the metadata checks on the spare unit with the second version of `meta` (installed 2026-12-29): play status, position, track changes, a resumed track, non-English tags, and long playback. `dump` and `meta` were flashed on 2026-12-29 ([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)). The original module firmware is gone from that unit, because a new image erases the old one at its first start. Any further flash needs its own approval.
-11. Player patch ([player-metadata.md](player-metadata.md#the-patch)): flash it on the spare unit after the Phase 4 stock reflash test (item 7), rebuild the library, then check titles and album order, and confirm the revert. This is the Phase 5 test.
+11. Player patch ([player-metadata.md](player-metadata.md#the-patch)): flash it on the spare unit with its own approval, rebuild the library, then check titles and album order, and confirm the revert. This is the Phase 5 test.
