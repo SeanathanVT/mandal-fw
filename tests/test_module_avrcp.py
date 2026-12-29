@@ -737,16 +737,92 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.run_work(), [])
 
     def test_capabilities_list_every_event(self):
-        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 8, 1, 2, 5, 6, 8, 10, 11, 13]))])
+        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 12, *range(1, 12), 13]))])
 
     def test_the_only_player(self):
         """Formats: AVRCP 1.6.3, sections 24.11 to 24.13."""
-        for event, want in ((10, b"\x0a"), (11, b"\x0b\0\1\0\0")):
+        for event, want in ((7, b"\7\0"), (10, b"\x0a"), (11, b"\x0b\0\1\0\0")):
             for _ in range(2):
                 self.assertEqual(self.m.avrcp(0x31, bytes([event]) + bytes(4), ctype=3), [(5, 15, 0x31, want)])
         self.assertEqual(self.m.avrcp(0x60, b"\0\1", ctype=0), [(5, 9, 0x60, b"\4")])
         for player in (b"\0\0", b"\0\2", b"\1\1"):
             self.assertEqual(self.m.avrcp(0x60, player, ctype=0), [(5, 10, 0x60, b"\x11")])
+
+    def register_all(self, *events, label=5, session=SESSION):
+        for event in events:
+            replies = self.m.avrcp(0x31, bytes([event]) + bytes(4), ctype=3, label=label, session=session)
+            self.assertEqual([r[:3] + (r[3][0],) for r in replies], [(label, 15, 0x31, event)])
+
+    def events(self, replies):
+        self.assertTrue(all(r[1:3] == (13, 0x31) for r in replies))
+        return [r[3][0] for r in replies]
+
+    def test_notices_at_a_new_song(self):
+        """The end is only announced if the song before was played to its end."""
+        self.register_all(3, 4, 9)
+        self.assertEqual(self.m.avrcp(0x31, b"\3" + bytes(4), ctype=3), [(5, 15, 0x31, b"\3")])
+        self.m.play_state(7)
+        self.m.track(b"One", seconds=100)
+        self.assertEqual(self.m.work(), [(5, 13, 0x31, b"\4"), (5, 13, 0x31, b"\x09")])
+        for clock, want in ((97000, [2, 5, 4, 9]), (99000, [3, 2, 5, 4, 9]), (101500, [3, 2, 5, 4, 9])):
+            self.register_all(2, 3, 4, 5, 9)
+            self.m.work()
+            self.m.now += clock
+            self.m.clock(self.m.now)
+            self.m.track(b"Next", seconds=100)
+            self.m.track(b"Skipped", seconds=100)
+            self.assertEqual(self.events(self.m.work()), want, clock)
+            self.m.track(b"Not registered", seconds=100)
+            self.assertEqual(self.m.work(), [])
+
+    def test_no_end_without_a_length(self):
+        self.m.play_state(7)
+        self.m.track(b"One")
+        self.register_all(3)
+        self.m.clock(900000)
+        self.m.track(b"Two", seconds=100)
+        self.assertEqual(self.m.work(), [])
+
+    def test_end_of_the_last_song(self):
+        """No song follows, but the sound stops. The end is announced once, unless the song goes back."""
+        other = SESSION + 0x400
+        self.m.track(b"One", seconds=100)
+        self.m.work()
+        self.m.play_state(7)
+        self.register_all(3, label=4)
+        self.register_all(3, label=6, session=other)
+        self.m.clock(50000)
+        self.assertEqual(self.m.play_state(9), [])
+        self.m.play_state(7)
+        self.m.clock(100500)
+        self.assertEqual(self.m.play_state(9), [(4, 13, 0x31, b"\3"), (6, 13, 0x31, b"\3")])
+        self.register_all(3)
+        self.m.track(b"Two", seconds=100)
+        self.assertEqual(self.m.work(), [])
+        self.m.play_state(7)
+        for _ in range(2):
+            self.m.seconds(50)
+            self.m.seconds(99)
+            self.m.work()
+            self.assertEqual(self.events(self.m.play_state(9)), [3])
+            self.register_all(3)
+            self.m.play_state(7)
+            self.assertEqual(self.m.play_state(9), [], "announced already")
+            self.m.play_state(7)
+
+    def test_going_back_to_the_start(self):
+        self.m.track(b"One", seconds=100)
+        self.m.work()
+        self.register_all(4)
+        self.m.seconds(0)
+        self.m.seconds(30)
+        self.assertEqual(self.m.work(), [])
+        self.m.seconds(0)
+        self.assertEqual(self.events(self.m.work()), [4])
+
+    def test_new_notices_with_low_memory(self):
+        self.m.free_pages(1)
+        self.register_all(3, 4, 7, 9)
 
     def ask_position(self, seconds, label=5, session=SESSION):
         ((*head, params),) = self.m.avrcp(0x31, b"\5" + struct.pack(">I", seconds), ctype=3, label=label, session=session)
@@ -1015,7 +1091,7 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.avrcp(0x31, b"\5" + bytes(3), ctype=3), [(5, 10, 0x31, b"\1")])
         for size in range(2):
             self.assertEqual(self.m.avrcp(0x60, bytes(size), ctype=0), [(5, 10, 0x60, b"\1")])
-        for event in (0, 3, 4, 7, 9, 12, 14):
+        for event in (0, 12, 14):
             self.assertEqual(self.m.avrcp(0x31, bytes([event]) + bytes(4), ctype=3), [(5, 10, 0x31, b"\1")], event)
 
     def test_title_is_always_sent(self):
@@ -1045,7 +1121,7 @@ class TestMetadata(unittest.TestCase):
 
     def test_reply_stays_consistent_if_the_title_changes_while_it_is_built(self):
         self.m.track(b"Short", b"Album", b"Genre", b"Artist", 9)
-        title = self.m.word(mp.BSS_END) + 256 + 236 + 2  # the second tags entry
+        title = self.m.word(mp.BSS_END) + 354 + 236 + 2  # the second tags entry
         self.assertEqual(self.m.read(title, 6), b"Short\0")
         titles = itertools.cycle((b"A much longer title\0", b"Short\0"))
 
@@ -1276,7 +1352,7 @@ class TestTrace(unittest.TestCase):
 
     def test_low_memory(self):
         self.m.free_pages(1)
-        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 8, 1, 2, 5, 6, 8, 10, 11, 13]))])
+        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 12, *range(1, 12), 13]))])
         self.assertEqual((self.exchange(module_dump.request(1, 0, module_trace.MAGIC)), self.m.live), ([], 0))
 
     def test_malformed_requests(self):

@@ -10,13 +10,15 @@ struct reg { u32 *sess; u32 conn, due; u8 tid; };
 struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[53], track, tracks; };
 /* The player fills one tags entry while replies use the other, so they never mix two tracks. */
 struct meta {
-	u32 work[10], tick[10]; struct reg track[2], status[2], position[2], settings[2], battery[2]; u32 pos, since;
-	u8 playing, known, cur, filling, mode, want, changed, charge; struct tags tags[2];
+	u32 work[10], tick[10]; struct reg track[2], status[2], position[2], settings[2], battery[2], end[2], start[2], list[2]; u32 pos, since;
+	u8 playing, known, cur, filling, mode, want, changed, charge, ended; struct tags tags[2];
 #ifdef TRACE
 	struct trace *trace;
 #endif
 };
-enum { PLAYBACK_STATUS = 1, TRACK_CHANGED = 2, POSITION_CHANGED = 5, BATTERY_CHANGED = 6, SETTINGS_CHANGED = 8, PLAYERS_CHANGED = 10, ADDRESSED_PLAYER = 11 };
+enum { PLAYBACK_STATUS = 1, TRACK_CHANGED, TRACK_END, TRACK_START, POSITION_CHANGED, BATTERY_CHANGED, SYSTEM_STATUS, SETTINGS_CHANGED, LIST_CHANGED, PLAYERS_CHANGED, ADDRESSED_PLAYER };
+/* For the end of a song: not reached, to be announced with the next song, or announced. */
+enum { NOT_ENDED, END_DUE, END_SENT };
 enum { ACCEPTED = 9, REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15 };
 enum { NO_PARAMETER = -1, INVALID_COMMAND = 0, INVALID_PARAMETER = 1, SUCCESS = 4, INVALID_PLAYER = 17 };
 enum { STOPPED, PLAYING, PAUSED };
@@ -114,16 +116,25 @@ static NOINLINE u32 position(struct meta *m)
 	return pos > len ? len : pos;
 }
 
+/* shortcut: a skip within the last 2 seconds counts as the end, have the player report the end if that matters */
+static int at_end(struct meta *m)
+{
+	u32 secs = m->tags[m->cur].secs;
+	return m->known && secs && elapsed(m) + 2000 >= secs * 1000u;
+}
+
 static NOINLINE u8 *event_pdu(u8 *sess, int ctype, int event)
 {
+	static const u8 sizes[] = { 0, 2, 9, 1, 1, 5, 2, 2, 6, 1, 1, 5 };
 	struct meta *m = META; u32 id = m && m->known ? 0 : 0xffffffff; u8 mode, *b = pdu_new(sess, 1, ctype, 0x31);
 	if (!b) return b;
-	add_be16(b + 8, event == TRACK_CHANGED ? 9 : event == PLAYBACK_STATUS || event == BATTERY_CHANGED ? 2 : event == PLAYERS_CHANGED ? 1 : event == SETTINGS_CHANGED ? 6 : 5);
+	add_be16(b + 8, sizes[event]);
 	add_u8(b + 8, event);
 	if (event == TRACK_CHANGED) { add_be32(b + 8, id); add_be32(b + 8, id); }
 	else if (event == PLAYBACK_STATUS) add_u8(b + 8, play_status(sess));
 	else if (event == POSITION_CHANGED) add_be32(b + 8, position(m));
 	else if (event == BATTERY_CHANGED) add_u8(b + 8, m ? m->charge : 0);
+	else if (event == SYSTEM_STATUS) add_u8(b + 8, 0); /* on */
 	else if (event == SETTINGS_CHANGED) {
 		mode = m ? m->mode : REPEAT_ALL;
 		add_u8(b + 8, 2);
@@ -154,12 +165,17 @@ static NOINLINE void send_change(struct reg *r, int event)
 	r->sess = 0;
 }
 
+static NOINLINE void send_changes(struct reg *r, int event) { send_change(r, event); send_change(r + 1, event); }
+
 static void notify(void *w)
 {
-	send_change(&META->track[0], TRACK_CHANGED);
-	send_change(&META->track[1], TRACK_CHANGED);
-	send_change(&META->position[0], POSITION_CHANGED);
-	send_change(&META->position[1], POSITION_CHANGED);
+	struct meta *m = META;
+	if (m->ended == END_DUE) { m->ended = NOT_ENDED; send_changes(m->end, TRACK_END); }
+	send_changes(m->track, TRACK_CHANGED);
+	send_changes(m->position, POSITION_CHANGED);
+	send_changes(m->start, TRACK_START);
+	/* The list of songs being played is only the current one, which 5.10 allows for a player that shares no list. */
+	send_changes(m->list, LIST_CHANGED);
 }
 
 /* Sends new settings, a new battery status and the position notices that are due, then waits for the next one. */
@@ -168,10 +184,9 @@ static void tick(void *w)
 	struct meta *m = META; u32 i, left, next = NEVER;
 	u8 changed = m->changed;
 	m->changed = 0;
-	for (i = 0; i < 2; i++) {
-		if (changed & 1) send_change(&m->settings[i], SETTINGS_CHANGED);
-		if (changed & 2) send_change(&m->battery[i], BATTERY_CHANGED);
-	}
+	if (changed & 1) send_changes(m->settings, SETTINGS_CHANGED);
+	if (changed & 2) send_changes(m->battery, BATTERY_CHANGED);
+	if (changed & 4) send_changes(m->start, TRACK_START);
 	for (i = 0; i < 2; i++) {
 		if (!m->position[i].sess) continue;
 		left = m->position[i].due - uptime();
@@ -202,6 +217,8 @@ void meta_rx(void *pkt)
 	n = (rx_byte(1, pkt) << 8 | rx_byte(2, pkt)) - 2;
 	if (sub == 0xff) {
 		if (!m->filling) return; /* the player repeats a command when it misses the answer */
+		if (m->ended == END_SENT) m->ended = NOT_ENDED;
+		else if (at_end(m)) m->ended = END_DUE;
 		m->filling = 0; m->cur ^= 1; m->known = 1; m->pos = 0; m->since = uptime();
 		work_submit(WORK_Q, m->work, 0);
 		return;
@@ -246,6 +263,8 @@ void position_rx(void *pkt)
 	m->pos = secs * 1000u; m->since = uptime();
 	if (m->pos - old + 2000 <= 4000) return;
 	m->position[0].due = m->position[1].due = m->since; /* a seek is reported at once */
+	if (!at_end(m)) m->ended = NOT_ENDED;
+	if (!secs) m->changed |= 4;
 	work_submit(WORK_Q, m->tick, 0);
 }
 
@@ -275,6 +294,7 @@ int play_state(u8 *sess, int state)
 	run_clock(m, status == PLAYING);
 	if (sess[148] == status) return 0;
 	sess[148] = status;
+	if (status != PLAYING && !m->ended && at_end(m)) { m->ended = END_SENT; send_changes(m->end, TRACK_END); }
 	r = m->status;
 	if (r->sess != (u32 *)sess) r++;
 	if (r->sess == (u32 *)sess) send_change(r, PLAYBACK_STATUS);
@@ -302,14 +322,6 @@ static NOINLINE void answer(void *sess, int pdu, int ctype, int status)
 	pdu_send(sess, b);
 }
 
-static NOINLINE void register_track_change(void *sess)
-{
-	struct meta *m = get_meta(); u8 *b = event_pdu(sess, INTERIM, TRACK_CHANGED);
-	if (!b) return;
-	if (m) remember(m->track, sess, 0);
-	pdu_send(sess, b);
-}
-
 /* s: seconds between notices. While paused there is nothing to time, and a new play state ends the registration. */
 static NOINLINE void register_position(void *sess, u32 s)
 {
@@ -321,8 +333,8 @@ static NOINLINE void register_position(void *sess, u32 s)
 	if (m) work_submit(WORK_Q, m->tick, 0);
 }
 
-/* The only player never changes, so there is nothing to remember. */
-static NOINLINE void register_player_event(void *sess, int event)
+/* The only player and the system status never change, so there is nothing to remember. */
+static NOINLINE void register_fixed(void *sess, int event)
 {
 	u8 *b = event_pdu(sess, INTERIM, event);
 	if (b) pdu_send(sess, b);
@@ -336,12 +348,12 @@ static NOINLINE void register_play_status(void *sess, u8 *in)
 	if (m) remember(m->status, sess, 0);
 }
 
-/* The settings or the battery. */
-static NOINLINE void register_report(void *sess, int event)
+static NOINLINE void register_event(void *sess, int event)
 {
 	struct meta *m = get_meta(); u8 *b = event_pdu(sess, INTERIM, event);
 	if (!b) return;
-	if (m) remember(event == SETTINGS_CHANGED ? m->settings : m->battery, sess, 0);
+	if (m) remember(event == SETTINGS_CHANGED ? m->settings : event == BATTERY_CHANGED ? m->battery : event == TRACK_CHANGED ? m->track
+		: event == TRACK_END ? m->end : event == TRACK_START ? m->start : m->list, sess, 0);
 	pdu_send(sess, b);
 }
 
@@ -421,15 +433,14 @@ void vendor(void *sess, u8 *in, int is_rsp)
 	u8 *p = *(u8 **)(in + 8); u32 inlen = *(u16 *)(in + 12);
 	if (!is_rsp && inlen >= 10) {
 		switch (p[6]) {
-		case 0x10: *(u16 *)((u8 *)sess + 128) |= 1 << TRACK_CHANGED | 1 << POSITION_CHANGED | 1 << BATTERY_CHANGED | 1 << SETTINGS_CHANGED | 1 << PLAYERS_CHANGED | 1 << ADDRESSED_PLAYER; break;
+		case 0x10: *(u16 *)((u8 *)sess + 128) |= (2 << ADDRESSED_PLAYER) - (1 << TRACK_CHANGED); break; /* all from 2 to 11 */
 		case 0x31:
 			if (inlen < 11) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
-			if (p[10] == TRACK_CHANGED) { register_track_change(sess); return; }
 			if (p[10] == PLAYBACK_STATUS) { register_play_status(sess, in); return; }
 			if (p[10] == POSITION_CHANGED && inlen >= 15) { register_position(sess, be32(p + 11)); return; }
-			if (p[10] == SETTINGS_CHANGED || p[10] == BATTERY_CHANGED) { register_report(sess, p[10]); return; }
-			if (p[10] == PLAYERS_CHANGED || p[10] == ADDRESSED_PLAYER) { register_player_event(sess, p[10]); return; }
 			if (p[10] == POSITION_CHANGED) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
+			if (p[10] == SYSTEM_STATUS || p[10] == PLAYERS_CHANGED || p[10] == ADDRESSED_PLAYER) { register_fixed(sess, p[10]); return; }
+			if (p[10] >= TRACK_CHANGED && p[10] <= LIST_CHANGED) { register_event(sess, p[10]); return; }
 			break;
 		case 0x50: break;
 		case 0x11: case 0x12: case 0x13: case 0x14: serve_settings(sess, p, inlen); return;

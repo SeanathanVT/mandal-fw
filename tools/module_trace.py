@@ -25,8 +25,8 @@ TYPES = {0: "CONTROL", 1: "STATUS", 3: "NOTIFY", 8: "NOT IMPLEMENTED", 9: "ACCEP
 PDUS = {0x10: "GetCapabilities", 0x17: "InformDisplayableCharacterSet", 0x18: "InformBatteryStatus",
         0x20: "GetElementAttributes", 0x30: "GetPlayStatus", 0x31: "RegisterNotification", 0x50: "SetAbsoluteVolume",
         0x60: "SetAddressedPlayer"}
-EVENTS = {1: "playback status", 2: "track", 5: "position", 6: "battery", 8: "settings", 9: "now playing", 10: "available players",
-          11: "addressed player", 13: "volume"}
+EVENTS = {1: "playback status", 2: "track", 3: "track end", 4: "track start", 5: "position", 6: "battery", 7: "system status",
+          8: "settings", 9: "now playing", 10: "available players", 11: "addressed player", 13: "volume"}
 
 
 def page_from(reply, label, first):

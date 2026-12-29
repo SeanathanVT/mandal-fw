@@ -34,7 +34,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,044 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,188 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist, track number, number of tracks and total time |
@@ -52,8 +52,8 @@ Every request gets an answer:
 |---|---|
 | GetElementAttributes (`0x20`) | Title, artist, album, track number, number of tracks, genre and total time. The title is always present, empty if unknown |
 | GetPlayStatus (`0x30`) | Length, position and play state. Length and position are `0xffffffff` while the length is unknown |
-| GetCapabilities (`0x10`) | The original handler, with the six events below that it does not know added |
-| RegisterNotification (`0x31`) | `PlaybackStatusChanged` and `VolumeChanged`, plus `TrackChanged` (`0x02`), `PlaybackPositionChanged` (`0x05`), `BatteryStatusChanged` (`0x06`), `PlayerApplicationSettingChanged` (`0x08`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected |
+| GetCapabilities (`0x10`) | The original handler, with the ten events below that it does not know added |
+| RegisterNotification (`0x31`) | `PlaybackStatusChanged` and `VolumeChanged`, plus `TrackChanged` (`0x02`), `TrackReachedEnd` (`0x03`), `TrackReachedStart` (`0x04`), `PlaybackPositionChanged` (`0x05`), `BatteryStatusChanged` (`0x06`), `SystemStatusChanged` (`0x07`), `PlayerApplicationSettingChanged` (`0x08`), `NowPlayingContentChanged` (`0x09`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected |
 | Player settings (`0x11` to `0x14`) | Repeat (off, one song, all) and shuffle (off, on), [see below](#shuffle-and-repeat). Other settings and values are rejected, invalid parameter |
 | SetAddressedPlayer (`0x60`) | Accepted for player 1, the only one. Other IDs are rejected, invalid player ID |
 | Character sets (`0x17`), the receiver's battery (`0x18`) | Accepted, no effect. Text is always UTF-8 |
@@ -72,8 +72,8 @@ New tags replace the old ones in one step when the player has sent all of them, 
 never returns a blank or mixed track. `TrackChanged` reports `0xffffffffffffffff` until the first track is known.
 
 `PlaybackPositionChanged` is sent once per registration: after the interval the receiver asked for, on play, pause and stop, at a
-new track, and when the player reports a seek of more than 2 seconds. The player and the list of players never change, so their two
-events only get the first (interim) answer.
+new track, and when the player reports a seek of more than 2 seconds. The player, the list of players and the
+system status ("on") never change, so their three events only get the first (interim) answer.
 
 **Confirmed** (spare unit, 2026-12-29, version code `0x70707`): with all events offered, a Sonos registers for `PlaybackStatusChanged`,
 `TrackChanged` and `AddressedPlayerChanged`, and gets the interim answer to each. It does not register for the position or the list of players, and does not
@@ -121,6 +121,21 @@ A receiver that registers for `BatteryStatusChanged` gets the player's battery s
 
 Emulator tests only.
 
+### Notices at a new song
+
+A new song completes up to five registrations, in this order: `TrackReachedEnd`, `TrackChanged`, `PlaybackPositionChanged`,
+`TrackReachedStart`, `NowPlayingContentChanged`.
+
+- **End of a song.** The module compares its own clock with the song's length. A song that is skipped earlier gives no notice. A skip or a
+  pause in the last 2 seconds counts as the end. After the last song, the notice comes when the sound stops. A song of
+  unknown length has no end notice.
+- **Start of a song.** Also sent when the player goes back to the beginning of the same song.
+- **List of songs being played.** The specification (5.10) lets a player without a shared list use the current song as the list, so
+  it changes with every song. For a fixed list of several songs, a new song alone should not complete this event (6.9.5). A Pixel 4
+  sends it with every song as well (Koensayr, Trace 82).
+
+Emulator tests only.
+
 ### Service record
 
 A receiver reads the AVRCP Target record before it uses the profile. The stock record has no names and no browse group. `meta` adds
@@ -159,6 +174,7 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 | `PlaybackPositionChanged` | Optional | Yes |
 | Player settings: repeat and shuffle, `PlayerApplicationSettingChanged` | Optional | Yes |
 | `BatteryStatusChanged` | Optional | Yes |
+| `TrackReachedEnd`, `TrackReachedStart`, `SystemStatusChanged`, `NowPlayingContentChanged` | Optional | Yes |
 | Group navigation, browsing, cover art | Optional | No |
 
 So `meta` is not fully compliant: the player list is missing. It needs a second L2CAP channel in Enhanced Retransmission Mode, which the
@@ -188,12 +204,13 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
-- **Memory use is one allocation of 728 bytes**, kept until a restart, from the module's heap of 7 pages of
+- **Memory use is one allocation of 828 bytes**, kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
   the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.
   Reading that byte on a running module would confirm it.
-- **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes. Requests that
+- **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes, and
+  the notices at a new song take 228 of the work queue's 1,280 (`0xbf076d20`). Requests that
   the patch passes on take up to 56 bytes more than in the stock image, on a 1,536-byte stack.
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 309 bytes.
