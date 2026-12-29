@@ -108,9 +108,12 @@ within a track makes the position wrong.
   adding that time itself, or needs something else from the module.
 - **The first notice comes with the first song.** The player opens the audio stream on connecting and sends
   silence. The replies hold no attributes until a song starts.
-- **The title can be the file name.** The player sent a name of the form `102 - album - artist - title`, cut at 44
-  characters, for a file with artist and album tags. **Hypothesis:** the player always sends the file name. A file whose
-  title tag is known to differ from its name would confirm it.
+- **The title is always the file name.** **Confirmed** (`mengine.ap` 20250704, sha256 `bcd1295b2563…`, file offset
+  `0xc5ce`): the player reads the title tag (`TIT2`), then writes the file name over it without a check. It fills in
+  artist, album and genre only when they are empty. The same code is in `music.ap` (`0x2adce`), `playlist.ap`
+  (`0x185ce`) and `mainmenu.AP` (`0x175ce`). The module cannot correct this, because it never receives the tag.
+- **The player can read track numbers.** **Confirmed** (same code): its tag reader has a slot for `TRCK`, which
+  `mengine.ap` leaves unused (`0x1159f2`).
 - **The player cuts the text before it sends it.** `mengine.ap` (`0x115aa0`) reads at most 92 bytes of UTF-16 for the
   title, 52 for the artist and album and 20 for the genre. That is about 45, 26 and 10 characters.
 
