@@ -103,9 +103,16 @@ within a track makes the position wrong.
   ([STATUS.md](STATUS.md)).
 - In a `btmon` capture, the module accepts the `TrackChanged` registration and answers GetElementAttributes. The
   stock module did not offer `TrackChanged`. Audio ran for 104 seconds with no gap over 0.25 seconds.
-- In that capture the replies held no attributes, also 6 seconds after playback started. **Hypothesis:** the
-  player sends tags only when it opens a track while connected (`mengine.ap` `0x115800` checks the connection
-  first), so a resumed track has none. A capture of a resumed track and then a newly opened one would confirm it.
+- **The player sends tags on time.** In a second capture, the module announced nine track changes 15 to 60 ms before
+  the new song's audio began, and served the tags 15 to 60 ms after each notice. A receiver that updates seconds later is
+  adding that time itself, or needs something else from the module.
+- **The first notice comes with the first song.** The player opens the audio stream on connecting and sends
+  silence. The replies hold no attributes until a song starts.
+- **The title can be the file name.** The player sent a name of the form `102 - album - artist - title`, cut at 44
+  characters, for a file with artist and album tags. **Hypothesis:** the player always sends the file name. A file whose
+  title tag is known to differ from its name would confirm it.
+- **The player cuts the text before it sends it.** `mengine.ap` (`0x115aa0`) reads at most 92 bytes of UTF-16 for the
+  title, 52 for the artist and album and 20 for the genre. That is about 45, 26 and 10 characters.
 
 These results are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
 
