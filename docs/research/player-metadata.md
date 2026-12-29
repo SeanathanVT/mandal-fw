@@ -55,7 +55,8 @@ The order of faults 1 and 2 matters: with only the title fixed, those albums wou
 
 ## The patch
 
-[`tools/player_patch.py`](../../tools/player_patch.py) builds an `UPGRADE.HEX` from the stock `.fw`. Sources are in
+[`tools/player_patch.py`](../../tools/player_patch.py) builds an `UPGRADE.HEX` from the stock `.fw` and the backup
+of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-controller-firmware)). Sources are in
 [`patches/player_tags/`](../../patches/player_tags/). No file changes size.
 
 | App | File offset | Change |
@@ -79,10 +80,10 @@ Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
 the scan and sort of `playlist.ap`, on generated files. System calls and storage helpers are replaced, so real file
 access, screens and timing are not covered.
 
-**Revert:** flash the stock `UPGRADE.HEX` ([first-patch.md](first-patch.md#rebuild--flash-procedure)).
+**Revert:** flash the unpatched `UPGRADE.HEX` built from the same backup ([recovery.md](../recovery.md#5-stock-reflash-test)).
 
 **Gate:** no main-firmware image has been flashed yet. The stock reflash test comes first
-([recovery.md](../recovery.md)), then a flash of this image with its own approval.
+([recovery.md](../recovery.md#5-stock-reflash-test)), then a flash of this image with its own approval.
 
 ## Formats
 

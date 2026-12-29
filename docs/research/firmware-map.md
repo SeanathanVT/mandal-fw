@@ -67,7 +67,7 @@ Inspected the actual bytes. **Confirmed:**
 - `setting.ini` = `[LANG] CHI=19 / TRI=20 / END=2` — language default.
 - `config.txt` — GBK button map ("//按钮参数 5 play 4 prev 6 next 10 vol …").
 - `config.spc` — GBK app/display config.
-- `ctsxx.bin` — calibration/touch lookup table (hex bytes).
+- `ctsxx.bin`: 8051 firmware for the touch controller, as hex text. The player can write it to the chip at startup ([below](#touch-controller-firmware)).
 - `*.mcg` — binary per-app config structures; all open with a literal `test` magic.
 
 None of these are user-created data. User media (music/recordings) is **not** in the LFI —
@@ -96,19 +96,33 @@ Stock `.fw` FWIM set vs a device LFI (content, padding normalized): **129 files
 content-identical; 12 differ** — all factory provisioning: `bt.mcg`, `config.ap`,
 `config.bin`, `config.txt`, `ctsxx.bin`, `ebook.mcg`, `music.mcg`, `picture.mcg`,
 `record.mcg`, `setting.mcg`, `study.mcg`, `tools.mcg`. **Confirmed.**
-(`config.ap` differs at the *same* size, 102,400 B — worth a closer look before patching
-near it.)
+`config.ap` holds the startup code that updates the touch controller.
+
+### Touch controller firmware
+
+**Flash only images built from the unit's own backup (`--from-device`).** The stock package can replace the touch
+controller's firmware with an older one.
+
+**Confirmed** (`config.ap`, stock and device builds; `ctsxx.bin`; `config.txt`):
+
+- `manager.ap` starts `config.ap` (`0x1e03752a`). Its startup code (`0x180210da`) calls the touch update at `0x180e1000`.
+- The update runs when `SETTING_SARTUP_TP_UPDATE` is 1, which it is in the stock package and on the units.
+- It reads the version at offset `0x400` of `ctsxx.bin` ("fw_ver_in_bin") and the version in the chip ("fw_ver_in_tp"). If
+  they **differ**, it writes the file to the chip. An older file is not refused.
+- The versions differ: `0x0103` in the stock package, `0x0107` on both dumped units. The two builds of `config.ap` also use different
+  commands to write the chip. No published package (20240411 to 20250704) contains the units' version.
+
+**Hypothesis:** the older firmware, or the older write commands, would leave the touch controls dead. The player has then no
+way to start another upgrade from its menu. Only flashing the stock package would show it, so do not try.
 
 ## Patchability map
 
 1. **Patchable, data-only:** `alarm1.mp3`, `setting.ini`, `*.txt`, `*.tbl` (language),
    `*.sty` (theme), `*.mcg` (config structures).
 2. **Patchable, needs RE:** the 22 `.ap` code modules (ARM Thumb-2).
-3. **Optional preserve:** the 12 factory-provisioning files differ between the device and
-   the stock baseline. The default build uses the factory file (stock FWIM set);
-   `--from-device` optionally rebuilds from the unit's own LFI instead, keeping that
-   unit's provisioned state. Either way user data is untouched (user state is not in
-   the LFI).
+3. **Must be preserved:** the 12 factory-provisioning files differ between the device and
+   the stock baseline. An image for flashing must keep them (`--from-device`), because they
+   include the [touch controller firmware](#touch-controller-firmware). User data is not in the LFI.
 4. **Not reachable via the updater path:** boot animation (`PLOG`/`WELD`), device name
    (`INF_DEVICE_NAME_32`, DB-only), BT module (`BTUPG.HEX`, not in the package).
 

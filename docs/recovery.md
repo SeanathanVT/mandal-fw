@@ -6,6 +6,10 @@ Sources: the vendor upgrade PDF (text + screenshots), the decrypted firmware, an
 (the same updater family on the sibling AGPTEK A02). Hard rule 1 applies: nothing here is run
 against the device by the agent; the human executes and reports.
 
+> **Do not flash the stock package as it is, by any route below.** It can overwrite the touch controller's firmware with an
+> older one at the next start ([evidence](research/firmware-map.md#touch-controller-firmware)). Use an image built from the
+> unit's own backup: [section 5](#5-stock-reflash-test). The vendor tool (section 1) flashes the stock package, so it is a last resort.
+
 ## TL;DR
 
 - **Vendor path (Windows only):** long-press **Play ~10 s while connected** → Windows finds new
@@ -62,10 +66,8 @@ reporting success. **Confirmed for the A02** (a02-os reversal of `fwupdate.AP` +
 the M3PL carries the same module pair (`FWIM/fwupdate.AP`, `FWIM/FWDec.al`) — **Hypothesis**
 that the flow is identical; would confirm: disassembly (REA) or a device test.
 
-We build the file with [`tools/repack.py`](../tools/repack.py): M3PL `UPGRADE.HEX`, 49,299,456 B,
-sha256 `04767f8f…`, passes the replayed updater checks (manifest). Copy it to the player's disk
-root and run the upgrade. **Untested on M3PL** — this is the Phase 5 flash. Reverting = reflash
-stock (section 1 or 3).
+We build the file with [`tools/repack.py`](../tools/repack.py) and `--from-device`; it passes the replayed updater
+checks. **Untested on M3PL.** The first use is the [stock reflash test](#5-stock-reflash-test).
 
 ## 3. Linux/macOS ADFU rewrite (proven on sibling A02)
 
@@ -117,20 +119,53 @@ Practical bricking risks, all recoverable by section 1 or 3: wrong-size LFI (rej
 falls back), wrong NAND ID record (driver hang, no write), FLASH擦除 misuse (erases flash —
 hence the PDF's warning).
 
-## 5. What the human should test (in order)
+## 5. Stock reflash test
 
-1. ~~`lsusb` normal mode~~ done: `10d6:1101` (2026-12-18). ~~Get the device into ADFU~~
-   **done 2026-12-20:** the community software switch worked (entry (a),
-   `actions_dump --id 10d6:1101 adfu_reboot`, no sudo): `10d6:1101` → `10d6:10d6` (ADFU)
-   → back to `10d6:1101` after power cycle. ADFU VID:PID = `10d6:10d6` (§6). The PDF
-   hold-Play entry (b) is no longer needed.
-2. ~~Board photos (SoC + NAND markings)~~ Declined 2026-12-19 — the device will not be taken
-   apart; SoC/NAND part numbers stay open.
-3. Phase 5: copy the built `UPGRADE.HEX` to a healthy unit and run Tools → Firmware upgrade;
-   report success/failure, then revert.
-4. ~~Optional: a read-only ADFU dry-run dump (backup per hard rule 2)~~ **Done 2026-12-23:**
-   the backup is verified ([firmware-manifest.md](firmware-manifest.md)); the sizing fix
-   merged in PR #5 (`00bc8ac`).
+The test writes a unit's own firmware back to it through the player's upgrade menu. The content does not change, so a
+pass shows that the upgrade route works. It is the Phase 4 exit. Use a spare unit.
+
+**Risk:** an interrupted or bad write could leave the player unable to start. No tool in this repo can write it back over
+USB, and the vendor tool on Windows is untested on this player and flashes the stock package.
+
+### Step 1: back up the unit (read-only)
+
+Follow the [quick start](../README.md#quick-start-the-read-only-adfu-dry-run) on the unit you will flash. Do not reuse
+another unit's backup.
+
+**Stop** unless it ends with a `full logical backup` line. Note its folder and SHA-256.
+
+### Step 2: build the image from that backup
+
+```bash
+python3 tools/repack.py '<stock.fw>' work/reflash --from-device work/<session>/lfi_full.bin
+sha256sum work/<session>/lfi_full.bin work/reflash/FWIMAGE.FW
+```
+
+**Stop** unless the output ends with `OK`, without a warning, and the two hashes are the same.
+
+### Step 3: record how the player works now
+
+Check the touch controls and buttons, playback, Bluetooth, the SD card, and the version and date under
+Settings → About Player → System Info.
+
+### Step 4: flash (each flash needs its own approval)
+
+1. Charge the player fully. Copy your music off it if you have no other copy.
+2. Connect it by USB. Copy `work/reflash/UPGRADE.HEX` to the root of its **internal** storage, not to the SD card.
+3. Check that the hash of the copy matches the original, then eject the player and unplug it.
+4. Take the SD card out. Turn Bluetooth off.
+5. Open Tools → Firmware upgrade and confirm. Do not press anything or turn the player off until it reports a result.
+
+**If the upgrade is refused or fails:** leave the player on, write down the message, and stop.
+
+**If it seems stuck:** leave it on and report what the screen shows before you turn anything off.
+
+### Step 5: check
+
+1. Restart the player and repeat step 3. All results must be the same.
+2. If `UPGRADE.HEX` is still on the player, delete it.
+3. Back up again as in step 1, and compare the two `lfi_full.bin` hashes. Equal hashes prove the write.
+4. Record the result in section 6.
 
 ## 6. Result of the human test
 
@@ -144,6 +179,6 @@ mode. Method: built `actions_flash` (ilyakurdyukov) on Fedora, then ran
 
 This confirms the community MSC→ADFU switch (USBC CDB `0xcc` then `0xcb`) works on the M3PL
 and answers the open ADFU VID:PID question (`10d6:10d6`, same as the A02). The Linux ADFU
-path is unblocked without Windows. The read-only backup (hard rule 2, §5 item 4) is
-**done 2026-12-23**, verified in [firmware-manifest.md](firmware-manifest.md). Still
-open: the stock reflash (Phase 4 exit, §5 item 3).
+path is unblocked without Windows. The read-only backup (hard rule 2) is
+**done 2026-12-23** for two units, verified in [firmware-manifest.md](firmware-manifest.md). Still
+open: the [stock reflash test](#5-stock-reflash-test) (Phase 4 exit).

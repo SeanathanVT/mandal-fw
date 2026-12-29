@@ -4,7 +4,9 @@
 Design and evidence: docs/research/player-metadata.md. Talks to no device.
 Needs the arm-none-eabi binutils.
 
-Usage: player_patch.py <stock.fw> <outdir>
+Usage: player_patch.py <stock.fw> <outdir> --from-device LFI
+LFI is the lfi_full.bin backup of the unit to flash (adfu_dryrun.py). The image keeps
+that unit's own touch controller firmware, see docs/recovery.md.
 Writes the four patched apps to <outdir>/apps, then runs repack.py, which
 builds and checks <outdir>/UPGRADE.HEX. Only firmware 20250704 is supported.
 """
@@ -106,15 +108,24 @@ def stock_apps(fw):
     return {name: files[name] for name in APPS}
 
 
+def check_device(lfi, stock):
+    """The apps in the backup must be the stock ones, or the patch does not fit them."""
+    files = {name.upper(): data for name, data in repack.lfi_device_files(lfi)}
+    for name, data in stock.items():
+        require(files.get(name.upper(), b"").rstrip(b"\0") == data.rstrip(b"\0"), "%s in the backup is not from firmware 20250704" % name)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("fw", type=Path)
     ap.add_argument("outdir", type=Path)
+    ap.add_argument("--from-device", type=Path, required=True, metavar="LFI")
     args = ap.parse_args()
     apps = args.outdir / "apps"
     stock = stock_apps(args.fw.read_bytes())
+    check_device(args.from_device.read_bytes(), stock)
     apps.mkdir(parents=True, exist_ok=True)
-    replace = []
+    replace = ["--from-device", str(args.from_device)]
     for name, data in stock.items():
         new = patch(name, data)
         (apps / name).write_bytes(new)

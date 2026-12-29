@@ -383,11 +383,10 @@ def main():
     ap.add_argument(
         "--from-device",
         metavar="LFI",
-        help="optional: lay a device's own LFI backup back out instead of the "
-        "default factory-provided FWIM set, keeping that unit's factory "
-        "provisioning (the 12 files that differ from the stock baseline); "
-        "user settings live outside the LFI, so both sources are safe for "
-        "user data. The .fw still supplies the envelope, key, header fields "
+        help="lay a device's own LFI backup back out instead of the "
+        "factory-provided FWIM set, keeping the 12 files that differ from the "
+        "stock baseline. Needed for any image that will be flashed: they "
+        "include the touch controller firmware (docs/recovery.md). The .fw still supplies the envelope, key, header fields "
         "and FLASH_ID.BIN",
     )
     a = ap.parse_args()
@@ -478,6 +477,9 @@ def main():
     print("  sha256   : %s" % sha256(upg))
     (outdir / "UPGRADE.HEX").write_bytes(upg)
     print("OK  artifacts in %s" % outdir)
+    if not a.from_device:
+        print("WARNING: do not flash this image. It can overwrite the touch controller's firmware")
+        print("         with an older one. Use --from-device, see docs/recovery.md")
     return 0
 
 
