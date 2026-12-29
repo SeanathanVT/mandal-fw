@@ -155,6 +155,8 @@ class Module:
             self._return(1)
         elif address == 0xBFC7E300:  # the test view's state
             self._return(1)
+        elif address == 0xBF036544:  # receiver's Bluetooth address
+            self._return(0xBFC7E600)
         elif address == 0xBF024B2C:  # printk
             self._return()
         elif address == 0xBF0156C4:
@@ -201,6 +203,20 @@ class Module:
             self.write(work + 8, p32(flags & ~1))
             self.call(self.word(work + 4), work)
         return [parse(r) for r in self.sent]
+
+    def clock(self, milliseconds):
+        self.write(0xBFC293F0, struct.pack("<Q", milliseconds // 2))
+
+    def play_state(self, state, session=SESSION):
+        """The firmware's stream state change: 7 playing, 9 paused, others stopped."""
+        self.sent = []
+        self.call(self.symbols["play_state"], session, state)
+        return [parse(r) for r in self.sent]
+
+    def play_status(self):
+        (reply,) = self.avrcp(0x30, b"")
+        assert reply[:3] == (5, 12, 0x30)
+        return struct.unpack(">IIB", reply[3])
 
     def start_apps(self):
         """Build the app list and launch the default transmitter app; returns its name."""
@@ -368,7 +384,7 @@ class TestUpdateFiles(unittest.TestCase):
         raw, matrix = stock_and_matrix()
         files = mp.parse_aota(raw)
         stock = mp.cipher_for(files, matrix).decrypt(files["zephyr.bin"][2])
-        for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.VENDOR_PTR, mp.SDP_FEATURES, mp.BSS_END_LITERAL):
+        for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.VENDOR_PTR, mp.PLAY_STATE_CALL, mp.SDP_FEATURES, mp.BSS_END_LITERAL):
             other = bytearray(stock)
             other[address - mp.BASE] ^= 1
             with self.assertRaisesRegex(SystemExit, "unexpected bytes at %#x" % address):
@@ -402,7 +418,7 @@ class TestUpdateFiles(unittest.TestCase):
             if image == "meta":  # after the 6-byte call, up to the next case
                 self.assertEqual(zephyr[0x12B3A:0x12B4A], b"\0\x65" * 8)
             rest = bytearray(zephyr)
-            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A)] * (image == "meta")
+            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x4CFA2, 0x4CFA6)] * (image == "meta")
             for start, end in code:
                 rest[start:end] = stock[start:end]
             for address, (before, after) in sites.items():
@@ -441,10 +457,11 @@ class TestAppSwitch(unittest.TestCase):
 class TestMetadata(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.zephyr = mp.build(*stock_and_matrix(), "meta", 0x70701)[1]
+        _, cls.zephyr, cls.symbols = mp.build(*stock_and_matrix(), "meta", 0x70701)
 
     def setUp(self):
         self.m = Module(self.zephyr)
+        self.m.symbols = self.symbols
 
     def tearDown(self):
         for guard in self.m.guards:
@@ -467,26 +484,42 @@ class TestMetadata(unittest.TestCase):
         self.m.track(b"Two")
         self.assertEqual(self.m.attributes(), {1: b"Two"})
         self.m.track(b"One", b"Album", b"Genre", b"Artist", 10)
-        self.m.host(b"\0")
-        self.assertEqual(self.m.attributes(), {})
+
+    def test_old_track_is_served_until_the_new_one_is_complete(self):
+        self.m.track(b"One", b"Album", b"Genre", b"Artist", 10)
+        before = self.m.attributes()
+        for packet in (b"\0", b"\1\0\5", b"\2Two", b"\3B", b"\4C", b"\5D"):
+            self.m.host(packet)
+            self.assertEqual(self.m.attributes(), before)
+        self.m.host(b"\xff")
+        after = {1: b"Two", 2: b"D", 3: b"B", 6: b"C", 7: b"5000"}
+        self.assertEqual(self.m.attributes(), after)
+        self.m.host(b"\xff")  # the player repeats a command when it misses the answer
+        self.assertEqual(self.m.attributes(), after)
+        self.m.host(b"\2Three")  # the start packet was lost
+        self.m.host(b"\xff")
+        self.assertEqual(self.m.attributes(), {1: b"Three"})
 
     def test_oversized_fields_are_cut(self):
         limits = {2: (1, 72), 3: (3, 52), 4: (6, 20), 5: (2, 52)}
-        self.m.host(b"\0")
         for order in (sorted(limits), sorted(limits, reverse=True)):
             for sub in order:
                 self.m.host(bytes([sub]) + bytes([64 + sub]) * 200)
+            self.m.host(b"\xff")
             self.assertEqual(self.m.attributes(), {i: bytes([64 + sub]) * size for sub, (i, size) in limits.items()})
 
     def test_unpadded_fields_end_with_the_packet(self):
         self.m.host(b"\2" + b"T" * 72)
         self.m.host(b"\2AB")
+        self.m.host(b"\xff")
         self.assertEqual(self.m.attributes(1), {1: b"AB"})
         self.m.host(b"\2" + "月".encode() * 24)
         self.m.host(b"\2" + "月".encode()[:2])  # the old text would complete the character
+        self.m.host(b"\xff")
         self.assertEqual(self.m.attributes(1), {1: b""})
         self.m.host(b"\1\0\5")
         self.m.host(b"\1\7")  # too short for a duration
+        self.m.host(b"\xff")
         self.assertEqual(self.m.attributes(7), {7: b"5000"})
 
     def test_longest_fields_across_the_ring_wrap(self):
@@ -515,17 +548,19 @@ class TestMetadata(unittest.TestCase):
         rng = random.Random(1)
         for _ in range(300):
             self.m.host(bytes([rng.randrange(7)]) + rng.randbytes(rng.randrange(74)), rng.randrange(RING_SIZE))
+            self.m.host(b"\xff")
             for value in self.m.attributes().values():
                 value.decode()
 
     def test_track_change_is_announced_once_per_registration(self):
-        self.assertEqual(self.register(label=7), [(7, 15, 0x31, b"\x02" + bytes(8))])
+        self.assertEqual(self.register(label=7), [(7, 15, 0x31, b"\x02" + b"\xff" * 8)])  # no track yet
         self.m.track(b"One")
         self.m.write(SESSION + 146, [3])
         self.assertEqual(self.m.run_work(), [(7, 13, 0x31, b"\x02" + bytes(8))])
         self.assertEqual(self.m.read(SESSION + 146, 1), b"\3")
         self.m.track(b"Two")
         self.assertEqual(self.m.run_work(), [])
+        self.assertEqual(self.register(), [(5, 15, 0x31, b"\x02" + bytes(8))])
 
     def test_quick_skips_give_one_notice_with_the_latest_title(self):
         for i in range(5):
@@ -553,7 +588,8 @@ class TestMetadata(unittest.TestCase):
         for pages in (0, 1):
             self.m.free_pages(pages)
             self.m.track(b"One")
-            self.assertEqual(self.register(), [(5, 15, 0x31, b"\x02" + bytes(8))])
+            self.assertEqual(self.register(), [(5, 15, 0x31, b"\x02" + b"\xff" * 8)])
+            self.assertEqual(self.m.play_status(), (0xFFFFFFFF, 0xFFFFFFFF, 0))
             self.assertEqual((self.m.run_work(), self.m.attributes(1), self.m.live), ([], {1: b""}, 0))
         self.m.free_pages(2)
         self.m.track(b"Two")
@@ -579,6 +615,55 @@ class TestMetadata(unittest.TestCase):
     def test_capabilities_add_track_changed(self):
         self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 3, 1, 2, 13]))])
 
+    def test_play_state_changes_keep_their_own_label(self):
+        """The firmware's own sender would use the label of the volume registration."""
+        self.m.write(0xBFC28718, [1])  # transmitter mode
+        self.m.write(0xBFC7E700, p32(0xBFC7E301) * 7)  # stand-ins for the volume callbacks
+        self.m.write(0xBFC27624, p32(0xBFC7E700))
+        self.assertEqual(self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3, label=4), [(4, 15, 0x31, b"\1\0")])
+        self.assertEqual([r[:3] for r in self.m.avrcp(0x31, b"\x0d" + bytes(4), ctype=3, label=6)], [(6, 15, 0x31)])
+        self.assertEqual(self.m.play_state(7), [(4, 13, 0x31, b"\1\1")])
+        self.assertEqual(self.m.play_state(9), [])  # one notice per registration
+        self.assertEqual([r[3] for r in self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3)], [b"\1\0"])
+        self.assertEqual(self.m.play_state(9), [(5, 13, 0x31, b"\1\2")])
+
+    def test_play_state_with_low_memory_uses_the_original_sender(self):
+        self.m.free_pages(1)
+        self.m.write(SESSION + 140, p32(1 << 1) + bytes([0, 0, 0, 3, 0]))
+        self.assertEqual(self.m.play_state(7), [(3, 13, 0x31, b"\1\1")])
+
+    def test_position(self):
+        self.m.clock(1000)
+        self.assertEqual(self.m.play_status(), (0xFFFFFFFF, 0xFFFFFFFF, 0))
+        self.m.play_state(7)
+        self.m.clock(5000)
+        self.m.track(b"One", seconds=100)
+        for now, state, position in ((5000, None, 0), (15000, None, 10000), (15000, 9, 10000), (60000, None, 10000),
+                                     (60000, 7, 10000), (70000, None, 20000), (900000, None, 100000)):
+            self.m.clock(now)
+            if state:
+                self.m.play_state(state)
+            self.assertEqual(self.m.play_status()[:2], (100000, position), now)
+        self.m.track(b"Two", seconds=50)
+        self.assertEqual(self.m.play_status()[:2], (50000, 0))
+        self.m.track(b"Unknown length")
+        self.assertEqual(self.m.play_status()[:2], (0xFFFFFFFF, 0xFFFFFFFF))
+
+    def test_every_request_is_answered(self):
+        self.m.track(b"One")
+        for pdu, want in ((0x17, (9, b"")), (0x18, (9, b"")), (0x40, (10, b"\1")), (0x41, (10, b"\1")),
+                          (0x11, (10, b"\0")), (0x15, (10, b"\0")), (0x60, (10, b"\0")), (0xFF, (10, b"\0"))):
+            for params in (b"", bytes(3)):
+                self.assertEqual(self.m.avrcp(pdu, params), [(5, want[0], pdu, want[1])], hex(pdu))
+        self.assertEqual(self.m.avrcp(0x31, b"", ctype=3), [(5, 10, 0x31, b"\1")])
+        for event in (0, 3, 4, 5, 8, 9, 12, 14):
+            self.assertEqual(self.m.avrcp(0x31, bytes([event]) + bytes(4), ctype=3), [(5, 10, 0x31, b"\1")], event)
+
+    def test_title_is_always_sent(self):
+        self.assertEqual(self.m.attributes(), {1: b""})
+        self.m.track(artist=b"Artist")
+        self.assertEqual(self.m.attributes(), {1: b"", 2: b"Artist"})
+
     def test_other_requests_reach_the_original_handler(self):
         handed_over = []
 
@@ -601,12 +686,13 @@ class TestMetadata(unittest.TestCase):
 
     def test_reply_stays_consistent_if_the_title_changes_while_it_is_built(self):
         self.m.track(b"Short", b"Album", b"Genre", b"Artist", 9)
-        self.assertEqual(self.m.read(self.m.word(mp.BSS_END) + 90, 6), b"Short\0")
+        title = self.m.word(mp.BSS_END) + 124 + 202 + 2  # the second tags entry
+        self.assertEqual(self.m.read(title, 6), b"Short\0")
         titles = itertools.cycle((b"A much longer title\0", b"Short\0"))
 
         def change(uc, address, size, data):
             if (address | 0xA0000000) & 0xFFFFFFFF in (0xBF0702D8, 0xBF070310):  # append 16 or 32 bits to the reply
-                self.m.write(self.m.word(mp.BSS_END) + 90, next(titles))
+                self.m.write(title, next(titles))
 
         self.m.uc.hook_add(UC_HOOK_CODE, change)
         self.assertEqual(self.m.attributes()[2], b"Artist")
@@ -614,7 +700,7 @@ class TestMetadata(unittest.TestCase):
     def test_truncated_requests(self):
         params = bytes(8) + b"\x09" + bytes(36)
         for size in range(45):
-            self.assertEqual(self.m.avrcp(0x20, params[:size]), [], size)
+            self.assertEqual(self.m.avrcp(0x20, params[:size]), [(5, 10, 0x20, b"\1")], size)
         self.assertEqual(self.m.avrcp(0x20, params)[0][:3], (5, 12, 0x20))
 
     def test_small_reply_buffer(self):

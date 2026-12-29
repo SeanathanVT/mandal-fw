@@ -32,17 +32,41 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 1,288 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 2,040 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist and total time |
 | `0xbf0b2450` | The AVRCP vendor-command pointer goes to the new handler, which passes on anything it does not serve |
+| `0xbf04cfa2` | The call that reports play, pause and stop goes to `play_state` |
 | `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0003` (category 1, player). **Hypothesis:** some Controllers need it before they ask for metadata |
 | `0xbf073e14` | The startup clear covers 4 more bytes, `0xbfc2b53c`, which hold the patch's pointer |
 
-The new handler answers GetElementAttributes (`0x20`), adds `TrackChanged` (`0x02`) to
-GetCapabilities, accepts its registration, and sends one change notice per registration when the
-host finishes sending a track. `0x32` (elapsed time) is out of scope.
+Every request gets an answer:
+
+| Request | Answer |
+|---|---|
+| GetElementAttributes (`0x20`) | Title, artist, album, genre and total time. The title is always present, empty if unknown |
+| GetPlayStatus (`0x30`) | Length, position and play state. Length and position are `0xffffffff` while the length is unknown |
+| GetCapabilities (`0x10`) | The original handler, with `TrackChanged` (`0x02`) added |
+| RegisterNotification (`0x31`) | `PlaybackStatusChanged`, `TrackChanged` and `VolumeChanged`; other events are rejected |
+| Character sets (`0x17`), battery level (`0x18`) | Accepted, no effect. Text is always UTF-8 |
+| Continue and abort (`0x40`, `0x41`) | Rejected, invalid parameter: no reply is ever split |
+| Anything else | Rejected, invalid command |
+
+Three faults of the stock image are fixed (**Confirmed** in its code):
+
+- It sends nothing for a request it does not know (`0xbf04c2ce`), so the receiver has to wait for a timeout.
+- It keeps one transaction label for all events (`session + 147`). In a `btmon` capture of the spare unit
+  (2026-12-29), a play state change carries the label of the volume registration. The specification requires the label
+  of the event's own registration.
+- It answers GetPlayStatus with error, no length and no position.
+
+New tags replace the old ones in one step when the player has sent all of them, so a query during a track change
+never returns a blank or mixed track. `TrackChanged` reports `0xffffffffffffffff` until the first track is known.
+
+**The position is the module's own clock.** It starts at each track change and stops on pause. The module accepts an
+elapsed time from the player (`0x32`), but no sender was found in the player's applications (20250704), so seeking
+within a track makes the position wrong.
 
 **Confirmed** (static analysis of this image):
 
@@ -59,13 +83,13 @@ host finishes sending a track. `0x32` (elapsed time) is out of scope.
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
-- **Memory use is one allocation of 292 bytes**, kept until a restart, from the module's heap of 7 pages of
+- **Memory use is one allocation of 528 bytes**, kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
   the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.
   Reading that byte on a running module would confirm it.
-- **Stack use is small.** The longest new path on the UART thread takes 280 of its 2,048 bytes. Requests that
-  the patch passes on take 24 bytes more than in the stock image, on a 1,536-byte stack.
+- **Stack use is small.** The longest new path on the UART thread takes 296 of its 2,048 bytes. Requests that
+  the patch passes on take up to 56 bytes more than in the stock image, on a 1,536-byte stack.
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 258 bytes.
 - **The host sends UTF-8.** `mengine.ap` (`0x115aa0`) converts UTF-16 tags to UTF-8 (`0x115ba8`), passes
@@ -82,6 +106,8 @@ host finishes sending a track. `0x32` (elapsed time) is out of scope.
 - In that capture the replies held no attributes, also 6 seconds after playback started. **Hypothesis:** the
   player sends tags only when it opens a track while connected (`mengine.ap` `0x115800` checks the connection
   first), so a resumed track has none. A capture of a resumed track and then a newly opened one would confirm it.
+
+These results are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
 
 Cover art is not possible with this patch: the player's `0x31` command carries only text and the total time.
 

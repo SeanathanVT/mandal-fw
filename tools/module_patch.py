@@ -47,6 +47,7 @@ ADD_UART_MASTER_APP = 0xBF0096E8
 KEY_7_NEXT_APP = 0xBF09AC6C
 VENDOR_PTR, OLD_VENDOR = 0xBF0B2450, 0xBF04C2B5
 TRACK_INFO_CASE, TRACK_INFO_LEN = 0xBF012B34, 0x16
+PLAY_STATE_CALL, OLD_PLAY_STATE = 0xBF04CFA2, 0xBF04C7AC
 SDP_FEATURES = 0xBF0B00A4
 BSS_END_LITERAL, BSS_END = 0xBF073E14, 0xBFC2B53C
 GCC = ("-mabi=32 -EL -march=mips32r2 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
@@ -191,6 +192,11 @@ def compile_patch(source, address=CODE, entry="vendor", flags=("-mips16",)):
         return Path(binary).read_bytes(), symbols
 
 
+def jal(address):
+    target = (address & ~1) >> 2 & 0x3FFFFFF
+    return struct.pack("<HH", 0x1800 | (target >> 16 & 0x1F) << 5 | target >> 21 & 0x1F, target & 0xFFFF)
+
+
 def patch_zephyr(stock, image):
     """Apply an image's edits; each site's original bytes are checked first."""
     out = bytearray(stock)
@@ -212,10 +218,9 @@ def patch_zephyr(stock, image):
     put(KEY_7_NEXT_APP, struct.pack("<II", 7, 0x04000000), struct.pack("<II", 7, 0))
     put(VENDOR_PTR, struct.pack("<I", OLD_VENDOR), struct.pack("<I", symbols["vendor"] | 1))
     if image == "meta":
-        target = (symbols["meta_rx"] & ~1) >> 2 & 0x3FFFFFF
-        jal = struct.pack("<HH", 0x1800 | (target >> 16 & 0x1F) << 5 | target >> 21 & 0x1F, target & 0xFFFF)
-        hook = bytes.fromhex("8299") + jal  # lw a0,8(s1); jal meta_rx; nop...
+        hook = bytes.fromhex("8299") + jal(symbols["meta_rx"])  # lw a0,8(s1); jal meta_rx; nop...
         put(TRACK_INFO_CASE, None, hook + bytes.fromhex("0065") * ((TRACK_INFO_LEN - len(hook)) // 2))
+        put(PLAY_STATE_CALL, jal(OLD_PLAY_STATE), jal(symbols["play_state"]))
         put(SDP_FEATURES, b"\x02\x00", b"\x03\x00")  # AVRCP Target category 1 (player)
         put(BSS_END_LITERAL, struct.pack("<I", BSS_END), struct.pack("<I", BSS_END + 4))
     return bytes(out), sites, symbols
