@@ -6,19 +6,21 @@
 /* Inlined into vendor(), these would add their stack frames to every request passed on. */
 #define NOINLINE __attribute__((noinline))
 #define WORK_Q ((void *)0xbfc293f8)
-struct reg { u32 *sess; u32 conn; u8 tid; };
-struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[21], track, tracks; };
+struct reg { u32 *sess; u32 conn, due; u8 tid; };
+struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[53], track, tracks; };
 /* The player fills one tags entry while replies use the other, so they never mix two tracks. */
 struct meta {
-	u32 work[16]; struct reg track[2], status[2]; u32 pos, since;
+	u32 work[10], tick[10]; struct reg track[2], status[2], position[2]; u32 pos, since;
 	u8 playing, known, cur, filling; struct tags tags[2];
 #ifdef TRACE
 	struct trace *trace;
 #endif
 };
-enum { PLAYBACK_STATUS = 1, TRACK_CHANGED = 2 };
+enum { PLAYBACK_STATUS = 1, TRACK_CHANGED = 2, POSITION_CHANGED = 5, PLAYERS_CHANGED = 10, ADDRESSED_PLAYER = 11 };
 enum { ACCEPTED = 9, REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15 };
-enum { INVALID_COMMAND = 0, INVALID_PARAMETER = 1 };
+enum { NO_PARAMETER = -1, INVALID_COMMAND = 0, INVALID_PARAMETER = 1, SUCCESS = 4, INVALID_PLAYER = 17 };
+#define PLAYER_ID 1 /* the only player */
+#define NEVER 0x7fffffff
 /* A 4-byte alignment gap after .bss; module_patch.py extends the startup clear over it. */
 #define META (*(struct meta *volatile *)0xbfc2b53c)
 
@@ -59,24 +61,38 @@ int get_setting(const char *key, char *out, int size)
 	return sizeof(name);
 }
 
-static u8 *event_pdu(u8 *sess, int ctype, int event)
+static u32 elapsed(struct meta *m) { return m->pos + (m->playing ? uptime() - m->since : 0); }
+
+/* Milliseconds, 0xffffffff while the length is unknown. */
+static NOINLINE u32 position(struct meta *m)
+{
+	u32 pos, len;
+	if (!m || !m->known || !m->tags[m->cur].secs) return 0xffffffff;
+	len = m->tags[m->cur].secs * 1000u; pos = elapsed(m);
+	return pos > len ? len : pos;
+}
+
+static NOINLINE u8 *event_pdu(u8 *sess, int ctype, int event)
 {
 	struct meta *m = META; u32 id = m && m->known ? 0 : 0xffffffff; u8 *b = pdu_new(sess, 1, ctype, 0x31);
 	if (!b) return b;
-	add_be16(b + 8, event == TRACK_CHANGED ? 9 : 2); add_u8(b + 8, event);
+	add_be16(b + 8, event == TRACK_CHANGED ? 9 : event == PLAYBACK_STATUS ? 2 : event == PLAYERS_CHANGED ? 1 : 5);
+	add_u8(b + 8, event);
 	if (event == TRACK_CHANGED) { add_be32(b + 8, id); add_be32(b + 8, id); }
-	else add_u8(b + 8, sess[148]);
+	else if (event == PLAYBACK_STATUS) add_u8(b + 8, sess[148]);
+	else if (event == POSITION_CHANGED) add_be32(b + 8, position(m));
+	else if (event == ADDRESSED_PLAYER) add_be32(b + 8, PLAYER_ID << 16); /* and a UID counter of 0: no browsing */
 	return b;
 }
 
-static void remember(struct reg *r, u8 *sess)
+static void remember(struct reg *r, u8 *sess, u32 due)
 {
 	if (r->sess && r->sess != (u32 *)sess && (r[1].sess == (u32 *)sess || !r[1].sess)) r++;
-	r->conn = *(u32 *)sess; r->tid = sess[146]; r->sess = (u32 *)sess;
+	r->conn = *(u32 *)sess; r->tid = sess[146]; r->due = due; r->sess = (u32 *)sess;
 }
 
 /* One change notice per registration, with the transaction label of that registration. */
-static void send_change(struct reg *r, int event)
+static NOINLINE void send_change(struct reg *r, int event)
 {
 	u8 *sess = (u8 *)r->sess, *b, old;
 	if (!sess) return;
@@ -93,6 +109,21 @@ static void notify(void *w)
 {
 	send_change(&META->track[0], TRACK_CHANGED);
 	send_change(&META->track[1], TRACK_CHANGED);
+	send_change(&META->position[0], POSITION_CHANGED);
+	send_change(&META->position[1], POSITION_CHANGED);
+}
+
+/* Sends the position notices that are due, then waits for the next one. */
+static void tick(void *w)
+{
+	struct meta *m = META; u32 i, left, next = NEVER;
+	for (i = 0; i < 2; i++) {
+		if (!m->position[i].sess) continue;
+		left = m->position[i].due - uptime();
+		if ((int)left <= 0) send_change(&m->position[i], POSITION_CHANGED);
+		else if (left < next) next = left;
+	}
+	if (next < NEVER / 2) work_submit(WORK_Q, m->tick, next);
 }
 
 /* First use allocates; with too little memory left, the next call tries again. */
@@ -101,7 +132,7 @@ static struct meta *get_meta(void)
 	struct meta *m = META; u32 i;
 	if (!m && (m = try_malloc(sizeof(*m)))) {
 		for (i = 0; i < sizeof(*m); i++) ((u8 *)m)[i] = 0;
-		work_init(m->work, (void *)notify);
+		work_init(m->work, (void *)notify); work_init(m->tick, (void *)tick);
 		META = m;
 	}
 	return m;
@@ -124,22 +155,27 @@ void meta_rx(void *pkt)
 	if (sub == 1) { if (n >= 2) t->secs = rx_byte(5, pkt) << 8 | rx_byte(6, pkt); return; }
 	if (sub == 2) { d = t->title; max = 72; }
 	else if (sub == 3) { d = t->album; max = 52; }
-	else if (sub == 4) { d = t->genre; max = 20; }
+	else if (sub == 4) { d = t->genre; max = 52; }
 	else if (sub == 5) { d = t->artist; max = 52; }
 	else return;
 	if (n > max) n = max;
 	for (i = 0; i < n; i++) d[i] = rx_byte(5 + i, pkt);
-	/* The patched player ends the genre early and puts the track number and count in the last two bytes. */
-	if (sub == 4 && n == 20 && !d[17]) { t->track = d[18]; t->tracks = d[19]; }
+	/* The patched player ends the genre early and puts the track number and count in the last two bytes.
+	 * Its packet has 52 bytes, 20 in the first version, like the stock player's. */
+	if (sub == 4 && (n == 20 || n == 52) && !d[n - 3]) { t->track = d[n - 2]; t->tracks = d[n - 1]; }
 	clean_utf8(d, n);
 }
 
 /* Called for each UART command 0x32 (play position in seconds), sent when a receiver connects and after a seek. */
 void position_rx(void *pkt)
 {
-	struct meta *m = META;
+	struct meta *m = META; u32 old;
 	if (!m) return;
+	old = elapsed(m);
 	m->pos = (rx_byte(4, pkt) << 8 | rx_byte(5, pkt)) * 1000u; m->since = uptime();
+	if (m->pos - old + 2000 <= 4000) return;
+	m->position[0].due = m->position[1].due = m->since; /* a seek is reported at once */
+	work_submit(WORK_Q, m->tick, 0);
 }
 
 static const u8 *attr(struct tags *t, u32 id, u8 *num, u32 *len)
@@ -174,28 +210,27 @@ int play_state(u8 *sess, int state)
 	r = m->status;
 	if (r->sess != (u32 *)sess) r++;
 	if (r->sess == (u32 *)sess) send_change(r, PLAYBACK_STATUS);
+	r = m->position;
+	if (r->sess != (u32 *)sess) r++;
+	if (r->sess == (u32 *)sess) send_change(r, POSITION_CHANGED);
 	return 0;
 }
 
 static NOINLINE void send_play_status(u8 *sess)
 {
-	struct meta *m = META; u32 len = 0xffffffff, pos = len; u8 *b = pdu_new(sess, 1, STABLE, 0x30);
+	struct meta *m = META; u32 pos = position(m), len = pos; u8 *b = pdu_new(sess, 1, STABLE, 0x30);
 	if (!b) return;
-	if (m && m->known && m->tags[m->cur].secs) {
-		len = m->tags[m->cur].secs * 1000u;
-		pos = m->pos + (m->playing ? uptime() - m->since : 0);
-		if (pos > len) pos = len;
-	}
+	if (pos != 0xffffffff) len = m->tags[m->cur].secs * 1000u;
 	add_be16(b + 8, 9); add_be32(b + 8, len); add_be32(b + 8, pos); add_u8(b + 8, sess[148]);
 	pdu_send(sess, b);
 }
 
-static NOINLINE void answer(void *sess, int pdu, int ctype, int error)
+static NOINLINE void answer(void *sess, int pdu, int ctype, int status)
 {
 	u8 *b = pdu_new(sess, 1, ctype, pdu);
 	if (!b) return;
-	add_be16(b + 8, ctype == REJECTED);
-	if (ctype == REJECTED) add_u8(b + 8, error);
+	add_be16(b + 8, status != NO_PARAMETER);
+	if (status != NO_PARAMETER) add_u8(b + 8, status);
 	pdu_send(sess, b);
 }
 
@@ -203,15 +238,33 @@ static NOINLINE void register_track_change(void *sess)
 {
 	struct meta *m = get_meta(); u8 *b = event_pdu(sess, INTERIM, TRACK_CHANGED);
 	if (!b) return;
-	if (m) remember(m->track, sess);
+	if (m) remember(m->track, sess, 0);
 	pdu_send(sess, b);
+}
+
+/* s: seconds between notices. While paused there is nothing to time, and a new play state ends the registration. */
+static NOINLINE void register_position(void *sess, u32 s)
+{
+	struct meta *m = get_meta(); u8 *b = event_pdu(sess, INTERIM, POSITION_CHANGED);
+	if (!b) return;
+	if (s > 0xffff) s = 0xffff;
+	if (m) remember(m->position, sess, uptime() + (m->playing ? (s ? s : 1) * 1000 : NEVER));
+	pdu_send(sess, b);
+	if (m) work_submit(WORK_Q, m->tick, 0);
+}
+
+/* The only player never changes, so there is nothing to remember. */
+static NOINLINE void register_player_event(void *sess, int event)
+{
+	u8 *b = event_pdu(sess, INTERIM, event);
+	if (b) pdu_send(sess, b);
 }
 
 static NOINLINE void register_play_status(void *sess, u8 *in)
 {
 	struct meta *m = get_meta();
 	old_vendor(sess, in, 0);
-	if (m) remember(m->status, sess);
+	if (m) remember(m->status, sess, 0);
 }
 
 /* p is the AV/C frame: the attribute count is at 18, the requested IDs follow. */
@@ -238,22 +291,33 @@ static NOINLINE void send_attributes(void *sess, const u8 *p, u32 inlen)
 	pdu_send(sess, b);
 }
 
+static NOINLINE void set_player(void *sess, const u8 *p, u32 inlen)
+{
+	if (inlen < 12) answer(sess, 0x60, REJECTED, INVALID_PARAMETER);
+	else if (p[10] << 8 | (p[11] ^ PLAYER_ID)) answer(sess, 0x60, REJECTED, INVALID_PLAYER);
+	else answer(sess, 0x60, ACCEPTED, SUCCESS);
+}
+
 /* Replaces the AVRCP vendor-command handler; anything it does not serve goes to the original. */
 void vendor(void *sess, u8 *in, int is_rsp)
 {
 	u8 *p = *(u8 **)(in + 8); u32 inlen = *(u16 *)(in + 12);
 	if (!is_rsp && inlen >= 10) {
 		switch (p[6]) {
-		case 0x10: *(u16 *)((u8 *)sess + 128) |= 1 << TRACK_CHANGED; break;
+		case 0x10: *(u16 *)((u8 *)sess + 128) |= 1 << TRACK_CHANGED | 1 << POSITION_CHANGED | 1 << PLAYERS_CHANGED | 1 << ADDRESSED_PLAYER; break;
 		case 0x31:
 			if (inlen < 11) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
 			if (p[10] == TRACK_CHANGED) { register_track_change(sess); return; }
 			if (p[10] == PLAYBACK_STATUS) { register_play_status(sess, in); return; }
+			if (p[10] == POSITION_CHANGED && inlen >= 15) { register_position(sess, be32(p + 11)); return; }
+			if (p[10] == PLAYERS_CHANGED || p[10] == ADDRESSED_PLAYER) { register_player_event(sess, p[10]); return; }
+			if (p[10] == POSITION_CHANGED) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
 			break;
 		case 0x50: break;
 		case 0x20: send_attributes(sess, p, inlen); return;
 		case 0x30: send_play_status(sess); return;
-		case 0x17: case 0x18: answer(sess, p[6], ACCEPTED, 0); return; /* character sets, battery level */
+		case 0x17: case 0x18: answer(sess, p[6], ACCEPTED, NO_PARAMETER); return; /* character sets, battery level */
+		case 0x60: set_player(sess, p, inlen); return;
 		case 0x40: case 0x41: answer(sess, p[6], REJECTED, INVALID_PARAMETER); return; /* no reply is ever split */
 		default: answer(sess, p[6], REJECTED, INVALID_COMMAND); return;
 		}

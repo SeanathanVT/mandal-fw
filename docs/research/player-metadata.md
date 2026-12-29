@@ -1,7 +1,7 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**, apart from the genre changes, which only pass their emulator tests.
+**It runs on one spare unit (2026-12-29)**, apart from the genre changes and the longer Bluetooth texts, which only pass their emulator tests.
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:
@@ -71,6 +71,11 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
 | `mengine.ap` | `0x5a90` | Every way to start a song reads its tags, also resuming at a position |
 | `mengine.ap` | `0x7800` | New sender: tags, track number, number of tracks and play position |
+| `mengine.ap` | `0x7aa0` | New text converter with [higher limits](#text-limits), which sends only whole characters |
+| `mengine.ap` | `0xbd26` | The reader copies more than 64 bytes into the sender's buffers |
+| `mengine.ap` | `0xbc50`, `0xbc84`, `0xbc9a` | A FLAC, Ogg or APE line over 64 bytes ends there, without stray bytes |
+| `mengine.ap` | `0x124da`, `0x1250e`, `0x12542` | A full ID3v1 field (30 characters) no longer runs on into the next one |
+| `btengine.ap` | `0x7392`, `0x7444` | The genre packet holds 52 bytes, not 20, and the artist packet moves up behind it |
 | `mengine.ap` | `0x2ba4` | The check that runs four times a second also calls the sender while a receiver is connected |
 
 Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
@@ -95,11 +100,18 @@ The stock sender (`0x1a171600`) runs only when a song starts from its beginning 
   the tag reader and the decoder share one file handle (`0x1d011e30` returns the value it stores at `0x2008c8`, and
   `0x1a031950` stores it at `0x200808` for the decoder).
 - sends the elapsed time after the tags, and when it differs by more than 2 seconds from the last check, as after a seek.
-- ends the genre after 17 bytes to make room for the numbers ([format](avrcp-module-patch.md#compared-with-the-specification)).
+- sends up to 40 bytes of genre, then the numbers ([format](avrcp-module-patch.md#compared-with-the-specification)).
   Each number has one byte; above 255 none is sent. The stock sender cuts the genre at 8 to 10 characters.
+- keeps the texts as UTF-8, so sending them again needs no conversion.
 
-`btengine.ap` needs no change. Its handler for the position message (`0x332c`) builds UART command `0x32` with the same routines
-as the commands the stock player uses (**Confirmed**, code read). An unpatched module ignores all of this.
+`btengine.ap` needs no other change. Its handler for the position message (`0x332c`) builds UART command `0x32` with the same routines
+as the commands the stock player uses (**Confirmed**, code read). An unpatched module ignores all of this. The first version of the
+patched module takes the first 20 bytes of the genre and no track numbers from this player, so both need the update.
+
+**Memory.** The raw texts are read into 460 bytes of the sender's own bank (`0x1a171abc`), where the stock converter kept its output.
+**Confirmed** (bank tables of all apps, emulator): during playback only `mengine.ap` puts code in that area, and the reader does not switch
+that bank. The packet buffer grows by 32 bytes, to `0x304efb`. **Hypothesis:** those bytes are free. No app or driver refers to them, and
+`video.ap` uses the area only from `0x304f00`. Playing songs and a video on the unit would confirm it.
 
 Seven bytes of variables are at `0x200a88`-`0x200a8e`, between two variables of the stock app that the code refers to.
 No reference to them exists in `mengine.ap`. **Confirmed** (spare unit, 2026-12-29): with the patch, songs play, pause, skip, seek and
@@ -143,9 +155,14 @@ ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropp
 |---|---|---|---|
 | Library | 56 bytes | 28 bytes | 28 bytes |
 | Now playing | 92 bytes | 52 bytes | not read |
-| Bluetooth | 92 bytes | 52 bytes | 20 bytes, 40 with the patch |
+| Bluetooth, stock | 92 bytes, 64 read | 52 bytes | 20 bytes |
+| Bluetooth, patched | 72 bytes of UTF-8 | 52 bytes of UTF-8 | 40 bytes of UTF-8 |
 
-UTF-16 text takes two bytes per character, plus four for the byte-order mark and the end. The track number field holds
+UTF-16 text takes two bytes per character, plus four for the byte-order mark and the end. The stock reader also copies at most 64 bytes of
+an ID3 text, so a UTF-16 title ends after 31 characters. In UTF-8, Latin letters take one byte, accented and Cyrillic ones two, Chinese and
+Japanese ones three. With the patch, titles from UTF-8 ID3 tags, M4A and APE still end after 64 bytes, and from FLAC and Ogg after 58.
+
+The track number field holds
 two UTF-16 digits in the library, so track 103 is read as 10. The Bluetooth sender has room for `100/120`.
 
 ## Library file

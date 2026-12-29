@@ -34,7 +34,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 2,248 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 2,968 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist, track number, number of tracks and total time |
@@ -51,8 +51,9 @@ Every request gets an answer:
 |---|---|
 | GetElementAttributes (`0x20`) | Title, artist, album, track number, number of tracks, genre and total time. The title is always present, empty if unknown |
 | GetPlayStatus (`0x30`) | Length, position and play state. Length and position are `0xffffffff` while the length is unknown |
-| GetCapabilities (`0x10`) | The original handler, with `TrackChanged` (`0x02`) added |
-| RegisterNotification (`0x31`) | `PlaybackStatusChanged`, `TrackChanged` and `VolumeChanged`; other events are rejected |
+| GetCapabilities (`0x10`) | The original handler, with the four events below that it does not know added |
+| RegisterNotification (`0x31`) | `PlaybackStatusChanged` and `VolumeChanged`, plus `TrackChanged` (`0x02`), `PlaybackPositionChanged` (`0x05`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected |
+| SetAddressedPlayer (`0x60`) | Accepted for player 1, the only one. Other IDs are rejected, invalid player ID |
 | Character sets (`0x17`), battery level (`0x18`) | Accepted, no effect. Text is always UTF-8 |
 | Continue and abort (`0x40`, `0x41`) | Rejected, invalid parameter: no reply is ever split |
 | Anything else | Rejected, invalid command |
@@ -68,6 +69,13 @@ Three faults of the stock image are fixed (**Confirmed** in its code):
 New tags replace the old ones in one step when the player has sent all of them, so a query during a track change
 never returns a blank or mixed track. `TrackChanged` reports `0xffffffffffffffff` until the first track is known.
 
+`PlaybackPositionChanged` is sent once per registration: after the interval the receiver asked for, on play, pause and stop, at a
+new track, and when the player reports a seek of more than 2 seconds. The player and the list of players never change, so their two
+events only get the first (interim) answer.
+
+**Not on hardware yet:** SetAddressedPlayer, the position notices, the two player events and the 52-byte genre packet pass their
+emulator tests only.
+
 ### Compared with the specification
 
 Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AVRCP.ICS.p20` (Table 7), for a category 1 Target:
@@ -78,12 +86,12 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 | `PlaybackStatusChanged`, `TrackChanged` | Mandatory | Yes |
 | Title attribute | Mandatory | Yes |
 | Continue and abort | Mandatory | Always rejected, because no reply is split |
-| SetAddressedPlayer, `AddressedPlayerChanged`, `AvailablePlayersChanged` | Mandatory | **No** |
+| SetAddressedPlayer, `AddressedPlayerChanged`, `AvailablePlayersChanged` | Mandatory | Yes, for one player |
 | Player list: GetFolderItems, GetTotalNumberOfItems, on a browsing channel | Mandatory | **No** |
-| `PlaybackPositionChanged`, player settings, group navigation, browsing, cover art | Optional | No |
+| `PlaybackPositionChanged` | Optional | Yes |
+| Player settings, group navigation, browsing, cover art | Optional | No |
 
-So `meta` is not fully compliant. SetAddressedPlayer and its two events need only fixed answers for a single player.
-The player list needs a second L2CAP channel in Enhanced Retransmission Mode. **Hypothesis:** the module's stack cannot
+So `meta` is not fully compliant: the player list is missing. It needs a second L2CAP channel in Enhanced Retransmission Mode. **Hypothesis:** the module's stack cannot
 open one without new code. Its log strings name a handler for one channel option, the MTU (`l2cap_br_conf_opt_mtu`),
 and none for retransmission modes. Disassembly of the channel setup would confirm it.
 
@@ -91,9 +99,9 @@ and none for retransmission modes. Disassembly of the channel setup would confir
 the elapsed time (`0x32`), so with it the position is wrong after a seek. The patched player sends it after a seek and when a
 receiver connects, in whole seconds.
 
-**Track numbers arrive inside the genre packet**, which has 20 bytes for text. The patched player ends the genre after at most
-17 bytes, then sends a zero, the track number and the number of tracks. The module reads the last two only after that
-zero, so a long genre from an unpatched player is not taken for a number. **Confirmed** on the spare unit (2026-12-29, version code `0x70706`): the module serves the numbers and
+**Track numbers arrive inside the genre packet.** Its last three bytes are a zero, the track number and the number of tracks. The
+patched player sends 52 bytes, with at most 40 of genre. Its first version sent 20, the size of the stock packet, with at most
+17 of genre. The module accepts both, and reads the numbers only after that zero, so a long genre from an unpatched player is not taken for a number. **Confirmed** on the spare unit (2026-12-29, version code `0x70706`): the module serves the numbers and
 the position to a laptop. The Sonos asks for the numbers, and never asked for the position in the logs.
 
 **Confirmed** (static analysis of this image):
@@ -111,7 +119,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
-- **Memory use is one allocation of 532 bytes**, kept until a restart, from the module's heap of 7 pages of
+- **Memory use is one allocation of 660 bytes**, kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
   the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.
@@ -119,7 +127,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
 - **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes. Requests that
   the patch passes on take up to 56 bytes more than in the stock image, on a 1,536-byte stack.
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
-  reply is 277 bytes.
+  reply is 309 bytes.
 - **The host sends UTF-8.** `mengine.ap` (`0x1a1718a0`) converts UTF-16 tags to UTF-8, passes
   tags with a UTF-8 byte-order mark through, and converts anything else through a code page. It encodes
   surrogates one by one and can cut a character at the field limit, so the module code repairs the text.

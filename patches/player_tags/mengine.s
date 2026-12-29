@@ -17,18 +17,15 @@
 	.equ BLUETOOTH_TASK, 0x24
 	.equ LINK, 0x202fbc		@ bit 1 of byte 0x12: a receiver is connected
 	.equ PACKETS, 0x304e00		@ shared with btengine.ap, which adds the packet headers
-	.equ PACKETS_LEN, 0xdc
-	.equ TEXT, 0x1a171abc		@ output of CONVERT
+	.equ PACKETS_LEN, 0xfc
+	.equ RAW, 0x1a171abc		@ this bank's own buffers: the file's title, artist, album and genre
+	.equ RAW_LEN, 460
 	@ The tag reader's fields, which end at 0x24. The patch keeps its variables in the unused bytes after them.
 	.equ FIELDS, 0x200a64
-	.equ GENRE, 0x0c
-	.equ TRACK_TEXT, 0x14
-	.equ GENRE_LEN, 0x1b
 	.equ TRACK_TEXT_LEN, 0x1d
 	.equ TRACK_NUMBER, 0x22		@ set when the tag holds a number (M4A, WMA, ID3v1), else 0 or 0xffff
-	.equ BUFFERS, 0x200b1c		@ stock text buffers: title 92 bytes, artist and album 52, genre 20
+	.equ BUFFERS, 0x200b1c		@ the same as UTF-8: title 72 bytes, artist and album 52, genre 40
 	.equ BUFFERS_LEN, 216
-	.equ GENRE_TEXT, 0x200be0
 	.equ LAST, 0x24			@ elapsed time at the last check
 	.equ TRACK, 0x28
 	.equ TRACKS, 0x29
@@ -132,7 +129,7 @@ decoder:
 	.equ RESTORE, sender + 0x464
 	.equ MEMORY, sender + 0x46e	@ r3: 0 copy, 1 fill
 	.equ FORMAT_OF, sender + 0x220
-	.equ CONVERT, sender + 0x2a0	@ to UTF-8
+	.equ CONVERT, sender + 0x2a0
 	.equ POST, sender + 0x1a551760 - 0x1a171600
 sender:
 	b.w	read_tags
@@ -176,29 +173,19 @@ send_tags:
 	bl	MEMORY
 	adr	r4, texts
 1:	ldrb	r0, [r4]
-	ldr	r0, [r5, r0]
-	ldrb	r1, [r4, #1]
-	bl	CONVERT
-	sxth	r0, r0
-	adds	r0, #1			@ -1: not convertible
-	beq	2f
-	ldrb	r0, [r4, #2]
 	add	r0, r7
-	ldr	r1, =TEXT
-	ldrb	r2, [r4, #3]
+	ldrb	r1, [r4, #1]
+	ldr	r2, =BUFFERS
+	add	r1, r2
+	ldrb	r2, [r4, #2]
 	movs	r3, #0
 	bl	MEMORY
-2:	ldrb	r0, [r4], #4
-	cmp	r0, #4
+	ldrb	r0, [r4], #4
+	cmp	r0, #0x8d
 	bne	1b
-	@ The genre has 20 bytes: 17 of text, a zero, the track number and the number of tracks.
-	add	r0, r7, #0x8d
-	ldr	r1, =GENRE_TEXT
-	movs	r2, #17
-	movs	r3, #0
-	bl	MEMORY
+	@ The genre has 52 bytes: 40 of text, zeros, the track number and the number of tracks.
 	ldrh	r0, [r5, #TRACK]
-	strh	r0, [r7, #0x8d + 18]
+	strh	r0, [r7, #0x8d + 50]
 	movs	r0, #1
 	strb	r0, [r5, #SENT]
 	ldr	r0, [r6, #TOTAL_TIME]
@@ -221,42 +208,39 @@ post:
 	bl	POST
 	pop	{r2, r3, r4, pc}
 
-@ {field pointer, CONVERT's field number, place in the packets, size}
+@ {place in the packets, place in BUFFERS, size}
 	.balign	4
-texts:	.byte	0, 0, 0x05, 72		@ title
-	.byte	8, 1, 0x53, 52		@ album
-	.byte	4, 3, 0xa7, 52		@ artist
+texts:	.byte	0x05, 0, 72, 0		@ title
+	.byte	0xc7, 72, 52, 0		@ artist
+	.byte	0x53, 124, 52, 0	@ album
+	.byte	0x8d, 176, 40, 0	@ genre
 
 @ Runs at every song start, with or without a receiver: the file cannot be read again while it plays.
 read_tags:
 	push	{r4, r5, r6, r7, lr}
-	sub	sp, #52
+	sub	sp, #20
 	ldr	r4, =SONG + PATH
 	ldrb	r1, [r4, #FORMAT - PATH]
 	mov	r0, r4
 	bl	LOCATE
-	mov	r0, sp
-	movs	r1, #0
-	movs	r2, #52
-	movs	r3, #1
-	bl	MEMORY
-	ldr	r6, =BUFFERS
+	ldr	r6, =RAW
 	mov	r0, r6
 	movs	r1, #0
-	movs	r2, #BUFFERS_LEN
+	mov	r2, #RAW_LEN
 	movs	r3, #1
 	bl	MEMORY
 	ldr	r5, =FIELDS
-	add	r1, r6, #92		@ artist
-	add	r2, r6, #144		@ album
-	mov	r3, sp			@ the genre goes to the stack: its own buffer holds only 10 characters
+	add	r1, r6, #148		@ artist
+	add	r2, r6, #256		@ album
+	add	r3, r6, #364		@ genre
 	movs	r7, #0
+	str	r7, [sp]
 	mov	r0, r5
 	stmia	r0!, {r6}
 	stmia	r0!, {r1, r2, r3, r7}
-	adds	r6, #GENRE_TEXT - BUFFERS
-	str	r6, [r0]		@ TRACK_TEXT
-	ldr	r0, =92 | 52 << 8 | 52 << 16 | 40 << 24
+	mov	r1, sp
+	str	r1, [r0]		@ track number
+	ldr	r0, =148 | 108 << 8 | 108 << 16 | 96 << 24
 	str	r0, [r5, #0x18]
 	mov	r0, #18 << 8
 	strh	r0, [r5, #TRACK_TEXT_LEN - 1]
@@ -280,7 +264,7 @@ read_tags:
 	movw	r2, #0xfffe
 	cmp	r1, r2
 	blo	3f
-	ldr	r1, =GENRE_TEXT		@ "3" or "3/12", in one-byte text or UTF-16 with a byte-order mark
+	mov	r1, sp			@ "3" or "3/12", in one-byte text or UTF-16 with a byte-order mark
 	movs	r2, #1
 	ldrh	r0, [r1]
 	movw	r3, #0xfeff
@@ -305,16 +289,30 @@ read_tags:
 	movhi	r7, #0
 	strb	r0, [r5, #TRACK]
 	strb	r7, [r5, #TRACKS]
-	mov	r0, sp
-	movs	r1, #1			@ converts up to 52 bytes
-	bl	CONVERT
-	ldr	r0, =GENRE_TEXT
-	ldr	r1, =TEXT
-	movs	r2, #20
-	movs	r3, #0
+	ldr	r4, =BUFFERS
+	mov	r0, r4
+	movs	r1, #0
+	movs	r2, #BUFFERS_LEN
+	movs	r3, #1
 	bl	MEMORY
-	add	sp, #40			@ update's frame
+	adr	r7, sizes
+	ldr	r6, =RAW
+4:	mov	r0, r6
+	mov	r1, r4
+	ldrb	r2, [r7, #1]
+	bl	CONVERT
+	ldrb	r0, [r7], #2
+	add	r6, r0
+	ldrb	r0, [r7, #-1]
+	add	r4, r0
+	cmp	r0, #40
+	bne	4b
+	add	sp, #8			@ update's frame
 	b	check
+
+@ {bytes in RAW, bytes in BUFFERS}
+	.balign	4
+sizes:	.byte	148, 72, 108, 52, 108, 52, 96, 40
 
 @ r1: digits, r2: bytes per character. Returns the value, with r1 at the next character and r3 its distance from '0'.
 number:
@@ -329,3 +327,84 @@ number:
 	b	1b
 2:	bx	lr
 	.pool
+
+@ Text r0 from the tag reader to UTF-8 at r1, at most r2 bytes and only whole characters.
+	.section .p1a1718a0, "ax"
+	.balign	4
+	.equ MEMORY_2, convert + 0x1a171a6e - 0x1a1718a0
+	.equ CODE_PAGE, convert + 0x1a171a78 - 0x1a1718a0
+convert:
+	push	{r4, r5, r6, lr}
+	sub	sp, #148
+	mov	r4, r0
+	mov	r5, r1
+	mov	r6, r2
+	ldrh	r0, [r4]
+	movw	r1, #0xfeff
+	cmp	r0, r1
+	beq	2f
+	movw	r1, #0xbbef
+	cmp	r0, r1
+	bne	1f
+	ldrb	r0, [r4, #2]
+	cmp	r0, #0xbf
+	beq	utf8
+1:	mov	r0, sp			@ one-byte text in the code page of the menu language
+	movs	r1, #0
+	movs	r2, #148
+	movs	r3, #1
+	bl	MEMORY_2
+	mov	r0, sp
+	mov	r1, r4
+	mov	r2, r6
+	movs	r3, #0x1b
+	bl	CODE_PAGE
+	sub	r4, sp, #2
+2:	ldrh	r0, [r4, #2]!
+	cbz	r0, 9f
+	cmp	r0, #0x80
+	blo	one
+	cmp	r0, #0x800
+	blo	two
+	subs	r6, #3
+	bmi	9f
+	lsrs	r1, r0, #12
+	orr	r1, #0xe0
+	strb	r1, [r5], #1
+	ubfx	r1, r0, #6, #6
+	orr	r1, #0x80
+	b	last
+two:	subs	r6, #2
+	bmi	9f
+	lsrs	r1, r0, #6
+	orr	r1, #0xc0
+last:	strb	r1, [r5], #1
+	and	r0, #0x3f
+	orr	r0, #0x80
+	strb	r0, [r5], #1
+	b	2b
+one:	subs	r6, #1
+	bmi	9f
+	strb	r0, [r5], #1
+	b	2b
+utf8:	adds	r4, #3			@ the module drops a character that is cut here
+1:	ldrb	r0, [r4], #1
+	cbz	r0, 9f
+	strb	r0, [r5], #1
+	subs	r6, #1
+	bne	1b
+9:	add	sp, #148
+	pop	{r4, r5, r6, pc}
+
+@ The tag reader's helper that copies r4 bytes from the file to r7. Stock stops after 64, the size of the reader's own
+@ buffers (0x1d......). The text buffers here (0x1a......) are larger, and the caller checks their size.
+	.section .p1d091f26, "ax"
+	adds	r5, r0, r4
+	mov	r6, r4
+	lsls	r0, r7, #5
+	bpl	1f
+	cmp	r6, #64
+	bls	1f
+	movs	r6, #64
+1:	lsrs	r5, r5, #9
+	bne	. + 0x1d091f4c - 0x1d091f36
