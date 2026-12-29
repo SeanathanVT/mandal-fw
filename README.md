@@ -43,8 +43,6 @@ Stock sends no song info at all. What you see also depends on what your device c
 ### Not possible yet
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
-- Bluetooth has no field for the album artist, so it cannot be sent as such.
-- On a Sonos, the first song after connecting starts 14 to 18 seconds late. Later songs are not affected.
 - WAV and Opus files show their file name, because the player does not read their tags. M4A files show no genre.
 
 Details and limits: [player](docs/research/player-metadata.md) and [Bluetooth](docs/research/avrcp-module-patch.md).
