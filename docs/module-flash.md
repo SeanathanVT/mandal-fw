@@ -1,13 +1,14 @@
 # Flashing the Bluetooth module (spare unit only)
 
-How to install the `dump` image on a spare M3PL, back up its Bluetooth module, and then try the track
-metadata patch. **Untested on hardware.** What the images change, and why:
+How to install the `dump` image on a spare M3PL, check its Bluetooth module, and then try the track
+metadata patch. **Steps 1 to 6 have run on one spare unit (2026-12-29). Steps 7 and 8 have not.** What the images
+change, and why:
 [avrcp-module-patch.md](research/avrcp-module-patch.md).
 
 **If you can open the case, do not start here.** First read the module's original firmware through the board, and
 prove that it can be written back: [module-recovery.md](research/module-recovery.md#order-on-the-spare-unit).
 
-**If the case stays closed,** no backup is possible before the first flash. `dump` is then the only way to get one.
+**If the case stays closed,** you cannot back up the original firmware, and the first flash erases it for good.
 
 **Risk:** a bad flash can end Bluetooth on that unit for good. No known way to recover the module works
 with the case closed. The images are built from the A09/A16 firmware, not the M3PL's own, so
@@ -15,10 +16,9 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 
 **Rules**
 
-- `dump` is the first flash. The module keeps two firmware slots, and each flash erases the one not in
-  use. The original firmware should survive the first flash and is gone after the second.
-- **A refused or failed upgrade erases that slot too.** Starting `dump` a second time therefore erases the
-  original, even though the module refuses the file. Do not flash a file again after it succeeded.
+- `dump` is the first flash. It shows that the module accepts these images, and it can read the flash back.
+- **Each flash leaves only the new image.** The module writes the slot not in use, and the new image erases the
+  old one the first time it starts ([evidence](research/avrcp-module-patch.md#backup-and-recovery-2026-12-25)).
 - Every flash needs a higher `--version-code` than the one before.
 - Never turn the player on with `BTUPG.HEX` in it. The player's settings enable a Bluetooth upgrade at
   power-on, so the file alone may start one.
@@ -79,7 +79,7 @@ python3 tools/module_patch.py dump work/module/dump.hex --version-code 0x70701
 sha256sum work/module/dump.hex
 ```
 
-Keep this exact file; step 6 needs it. The tool refuses any other vendor image. A different compiler
+The tool refuses any other vendor image. A different compiler
 version can change the hash of the output.
 
 Compare it with the backup read [through the board](research/module-recovery.md#order-on-the-spare-unit):
@@ -133,34 +133,23 @@ that the module's own version is higher or its board name differs. Record the me
 
 ### If a flash is interrupted
 
-This covers a power loss, a crash and a stuck percentage. In rare cases the new image already runs, and
-starting any upgrade then destroys it ([details](research/avrcp-module-patch.md#backup-and-recovery-2026-12-25)).
+This covers a power loss, a crash and a stuck percentage. An interruption in the last moments of a flash can
+destroy the new image at the next start, and nothing afterwards prevents that
+([details](research/avrcp-module-patch.md#backup-and-recovery-2026-12-25)). At any other point, one complete
+image is left.
 
 1. Take the card out **before** you turn the player on again.
-2. Find out which image runs:
-
-   | Interrupted file | The new image runs if |
-   |---|---|
-   | `dump.hex` | `module_dump.py` in step 5 reads data |
-   | `original.hex` | Bluetooth works, but `module_dump.py` gets no reply |
-   | `meta.hex` | a receiver shows track metadata |
-   | `original-2.hex` | Bluetooth works, but a receiver shows no track metadata |
-
-   For `dump.hex` and `meta.hex`, a missing sign proves nothing: a lost link or low memory on the module looks
-   the same. Restart the player without the card and check a second time.
-3. **New image: stop, and start no further upgrade.** Steps 5 and 6 only read, so they are safe.
-4. **No sign of the new image in either check:** repeat step 3 with the same file, but only if Bluetooth works and you
-   hold an `original.hex` built from a backup. If the new image runs after all, this flash can erase the
-   original from the module.
-5. **Anything else: stop.**
+2. **Bluetooth works:** repeat step 3 with the same file. If the module refuses it, the new image may already be
+   installed. Continue with step 4 and start no further upgrade.
+3. **Bluetooth does not start: stop.**
 
 ## 4. Check Bluetooth
 
 Repeat the checks from step 1.2. Track metadata is not expected yet.
 
 **Stop** if Bluetooth does not start, or if audio, volume or pairing got worse. If the laptop can still
-connect, do steps 5 and 6 first, because they only read. If step 6 passes, step 7 is the way to put the
-original firmware back.
+connect, do steps 5 and 6 first, because they only read. With an `original.hex` from step 2, step 7 is the way
+to put the original firmware back.
 
 ## 5. Read the module's flash
 
@@ -194,36 +183,25 @@ sudo systemctl daemon-reload
 sudo systemctl restart bluetooth
 ```
 
-## 6. Check the backup
+## 6. Check the module's flash
+
+Build `meta` and check that it fits:
 
 ```bash
-python3 tools/module_check.py work/module/flash.bin work/module/dump.hex
+python3 tools/module_patch.py meta work/module/meta.hex --version-code 0x70703
+python3 tools/module_check.py work/module/flash.bin --fits work/module/meta.hex
 ```
 
-`PASS` means one slot holds the `dump` image byte for byte and the other holds a complete older
-firmware. It prints that firmware's version. The check cannot prove every byte of the original, because its
-main image carries no checksum; the two matching reads cover that.
+Expect one slot with version `0x70701`, `slot is empty` for the other, and `PASS: the update fits this module`.
+**Stop** on an error.
 
-Copy `flash.bin` and `dump.hex` to a second disk and record their SHA-256. Restoring needs both.
-`flash.bin` contains Bluetooth pairing keys, so do not publish it.
-
-**Stop** on an error. The original may still be in the module, and another flash would erase it. Keep
-`flash.bin` even then: `0 slots hold the installed file` can also mean that the module stores its firmware
-in another form than the check expects ([details](research/avrcp-module-patch.md#changes-in-dump)).
+Copy `flash.bin` and `meta.hex` to a second disk and record their SHA-256. `flash.bin` contains Bluetooth
+pairing keys, so do not publish it. It does not contain the original firmware.
 
 ## 7. Restore the original
 
-This proves the way back before anything else is tried. If you built `original.hex` in step 2, use that file.
-Otherwise build it from the backup:
-
-```bash
-python3 tools/module_check.py work/module/flash.bin work/module/dump.hex \
-  --restore work/module/original.hex --version-code 0x70702
-```
-
-The file holds the original firmware with only its version code raised. Store it with the backup.
-
-**This flash erases the original from the module.** From here on, the backup is the only copy.
+This needs the `original.hex` from step 2, so it needs a backup through the board. Without one, skip this step;
+going on to step 8 then needs another explicit exception to the project's backup rule.
 
 Repeat step 3 with `original.hex`, then step 4. Bluetooth should behave exactly as in step 1.2.
 
@@ -231,23 +209,18 @@ Repeat step 3 with `original.hex`, then step 4. Bluetooth should behave exactly 
 
 ## 8. Flash `meta`
 
-```bash
-python3 tools/module_patch.py meta work/module/meta.hex --version-code 0x70703
-```
-
 Repeat step 3 with `meta.hex`, then step 4. Play a tagged track to a receiver that shows metadata. The
 title, artist and album should appear and follow track changes.
 
 ## Undo
 
-Build the original again with a higher version code than the last image flashed, and flash it as in step 3:
+With a backup through the board, build the original again with a higher version code than the last image flashed,
+and flash it as in step 3:
 
 ```bash
-python3 tools/module_check.py work/module/flash.bin work/module/dump.hex \
+python3 tools/module_check.py work/module/original.bin --fits work/module/dump.hex \
   --restore work/module/original-2.hex --version-code 0x70704
 ```
-
-With only `original.bin`, replace `flash.bin work/module/dump.hex` with `original.bin --fits work/module/dump.hex`.
 
 This works only while the module still starts and accepts upgrades. Without a backup, the `stock` image
 from `module_patch.py` removes `dump` or `meta`, but it installs the A09/A16 firmware, not the original.

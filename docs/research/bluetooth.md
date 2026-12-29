@@ -32,8 +32,8 @@ test (no metadata on a Sonos) is consistent with the same behaviour.
 
 **Feasibility of enabling AVRCP metadata:** not possible with a host-only patch. The missing
 piece is in the module firmware. A module patch for the A09/A16 image is built and passes its
-emulator tests, but has not run on hardware. The M3PL's own module image has no backup yet; reading it
-through the board comes first ([module-recovery.md](module-recovery.md)). Design and gates:
+emulator tests, but has not run on hardware. The M3PL's own module image has no backup; it can
+only be read through the board ([module-recovery.md](module-recovery.md)). Design and gates:
 [avrcp-module-patch.md](avrcp-module-patch.md).
 
 ---

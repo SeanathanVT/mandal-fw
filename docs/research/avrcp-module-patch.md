@@ -1,7 +1,7 @@
 # AVRCP module patch
 
 A patch to the ATS2851 module firmware that serves track metadata over AVRCP. It is built and passes
-its emulator tests. **It has not run on hardware, and nothing here is approved for flashing**; see
+its emulator tests. **The metadata patch has not run on hardware, and nothing here is approved for flashing**; see
 [Gates](#gates-before-any-flash).
 
 Date: 2026-12-26. Target image: the A09/A16 `btupg.hex` (7.7.0_2211110908, sha256 `83518a9a…`),
@@ -79,14 +79,13 @@ New code at `0xbf00dfe4`, the vendor-command pointer, the `tr_uartm` list entry 
 nothing else. A GetElementAttributes request with the identifier `MNDL` plus a flash address returns 256
 bytes, read with the flash driver call the image's own shell uses (`0xbf0711fe`). It has no write path.
 
-The whole 2 MiB flash is readable, including the slot that held the previous firmware and the stored
-pairing keys. Do not publish a dump, and do not leave the image installed.
+The whole 2 MiB flash is readable, including the stored pairing keys. Do not publish a dump, and do not leave
+the image installed.
 
-**Hypothesis:** the M3PL's module writes an update to its unused slot, as this image does, so its original
-firmware is still in the other slot when `dump` runs.
-
-**Hypothesis:** a raw read returns the same encrypted bytes as the update file. `module_check.py` depends on
-it, and a dump with one slot equal to the installed file would confirm it.
+**Confirmed** (spare unit, 2026-12-29): `dump` installs through the player's **BT Upgrade** menu, starts, plays
+audio and reads its flash. Two full reads matched (SHA-256 `1ec4d58582cfb5fff1af0fd3dcba5b936721ca68ba1cbaacbe08b109d8dcf03a`).
+Slot 1 equals the update file byte for byte, so a raw read returns the encrypted bytes. Slot 0, which held the
+original firmware, is erased ([why](#backup-and-recovery-2026-12-25)).
 
 ## Offline checks
 
@@ -98,11 +97,12 @@ through its own packet and work-queue code. Only hardware, scheduler and allocat
 boot block (`mbrec.bin`) against a virtual flash chip:
 
 - The planned flashes work from either starting slot, and the boot block then starts the new image.
+- The new image erases the old slot at its first start.
 - Refused, damaged and truncated files erase the unused slot. The running slot stays intact.
 - After a power cut at any of over 100 sampled points per starting slot, the running slot is intact and the
   boot block starts a complete image.
 - While that is the old image, flashing the same file again works. This was tried around every progress record.
-- Once it is the new image, there is one point where the next upgrade destroys it
+- Once it is the new image, there is one point where its own first start destroys it
   ([below](#backup-and-recovery-2026-12-25)).
 - When the heap runs out, the module panics.
 
@@ -126,18 +126,24 @@ Static analysis of the A09/A16 image. Statements about the M3PL's own module are
 - **An update writes the boot block near the end.** **Confirmed** (updater run in the emulator): it erases
   the whole unused slot before it checks the file, writes and verifies system and data, then writes the boot
   block, then the version block. While it writes slot 0, the boot block at flash address 0 is missing for
-  over 99% of the steps. **Hypothesis:** the boot ROM then loads the boot block from slot 1. A copy of
-  the ROM ([module-recovery.md](module-recovery.md#debug-shell)) would confirm it.
+  over 99% of the steps. **Hypothesis:** the boot ROM then loads the boot block from slot 1. The spare
+  unit starting after a full power-off with slot 0 erased would confirm it, as would a copy of
+  the ROM ([module-recovery.md](module-recovery.md#debug-shell)).
+- **The new image erases the old one.** **Confirmed** (`zephyr.bin`): `main()` calls `ota_upgrade_init`
+  (`0xbf031048`) at startup (`0xbf00962c`, through `0xbf00a374`). When the progress record says that an update is
+  complete, that call erases the unused slot and writes a new record. The spare's flash shows the result: slot 0
+  is erased, and the last `OTA_BP` record (`0x1fb738`) is the one the emulator writes at that point, with no
+  sign of a second upgrade. After the first start, there is no older image to fall back to.
 - **An interrupted update continues with the same file.** **Confirmed** (same run): the module stores its
   progress in the settings area. It refuses a file with another version code once (-11), and accepts it on
   the second try.
 - **One interruption point is dangerous.** **Confirmed** (same run, both starting slots): the version block is
-  written, so the new image starts, but the progress record still says that the write is under way. Any
-  upgrade started from this state, with any file, erases parts of the running image. With the new image in
+  written, so the new image starts, but the progress record still says that the write is under way. The updater
+  setup at that start then erases parts of the running image. With the new image in
   slot 0, both version blocks are lost and the boot block enters ADFU. With it in slot 1, the updater asks
   for an erase of `0xfffff000` bytes from `0x3000`, and the flash driver passes that to the boot ROM without a
-  size check (`0xbf018ed4`). This is 1 of about 14,100 flash and settings writes in an update. The
-  [flashing guide](../module-flash.md#if-a-flash-is-interrupted) avoids it by checking which image runs.
+  size check (`0xbf018ed4`). This is 1 of about 14,100 flash and settings writes in an update. Only an
+  uninterrupted flash avoids it.
 - **No read-back over the player's UART link.** **Confirmed:** no command handler returns flash contents. `0x2c` returns
   three config values; `0x36`, `0x42`, `0x43` and `0x44` only log.
 - **The updater is part of the image it replaces.** **Confirmed** (`zephyr.bin`): UART `0x20` enter,
@@ -162,23 +168,23 @@ granted one for a single flash of `dump` on the spare unit (2026-12-29). It does
 1. **Identify the M3PL's module firmware.** **Partly met:** the
    module names itself `ZS285AH_TARNS` (2026-12-25 capture), and the A09/A16 image was built from an
    Actions project named `zs285ah`. Its service records match that image
-   ([bluetooth.md](bluetooth.md#avrcp-analysis)). The version code is unread. A host patch that displays the
-   `0x06` sub-type `3` reply would give it, and only reads from the module.
+   ([bluetooth.md](bluetooth.md#avrcp-analysis)). Its version code was `0x10101`: the progress records of the
+   spare's first flash store the version that was running (flash `0x1fb018`). The A09/A16 image has `0x70700`, so
+   the original is another build.
 2. **Back up the module, or hold its exact stock image.** **Not met.** The tools to read it through the
    board of a spare unit are built and pass their emulator tests
-   ([module-recovery.md](module-recovery.md)). The `dump` image can also
-   read the flash, but installing it is itself a flash without a backup. That is an exception to hard
-   rule 2, for the human to grant and only for a spare unit.
+   ([module-recovery.md](module-recovery.md)). The `dump` image can read the flash, but not the original, because
+   its first start erases it. The spare's original is gone.
 3. **Prove a recovery path for the module.** **Not met.** Writing the original back through ADFU would
    prove one that does not depend on the installed image; that writer does not exist yet.
-   `module_check.py --restore` can rebuild the original from a dump. Flashing it proves the way back, but only for a module that still
+   `module_check.py --restore` can rebuild the original from a backup through the board. Flashing it proves the way back, but only for a module that still
    starts and accepts upgrades. The boot code's slot fallback does not catch an image that boots and then
    crashes.
-4. **Show that a modified image is accepted.** **Not met.** The updater and the boot block of the A09/A16
+4. **Show that a modified image is accepted.** **Met on the spare unit** (2026-12-29): `dump` runs. The updater and the boot block of the A09/A16
    image accept it in the emulator. That boot block carries an RSA-2048 public key (`mbrec.bin` `0x3c`-`0x23f`:
    the modulus and both of its Montgomery constants verify). **Hypothesis:** the boot ROM uses the key to check
-   the boot block, which these images do not change. The M3PL's module may have another key;
-   `module_check.py --fits` compares them. The first flash of any image tests the rest.
+   the boot block, which these images do not change. **Hypothesis:** the ROM accepts the A09/A16
+   boot block too. The spare's slot 0 is erased, so Bluetooth working after a full power-off would confirm it.
 5. **Human approval** for the specific image and command (hard rules 1 and 6).
 
 **Risk:** a bad module image could leave Bluetooth permanently unusable. The main firmware is a
@@ -190,15 +196,14 @@ First try to read the original firmware through the board, as in
 [module-recovery.md](module-recovery.md#order-on-the-spare-unit). Step-by-step instructions for the
 flashes: [module-flash.md](../module-flash.md).
 
-**`dump` must be the first flash.** Each update erases the slot that is not running, so the original
-firmware survives one update and is erased by the second.
+**`dump` is the first flash.** It changes the least and can read the flash back. It does not preserve the original.
 
 Each step needs the human's approval and stops the sequence if it fails. Each needs a higher
 `--version-code` than the one before.
 
 1. `dump`: check that audio, volume and pairing still work, read the flash, and check with
-   [`tools/module_check.py`](../../tools/module_check.py) that the original firmware is in the other slot.
-   Do not continue without it.
-2. The original, rebuilt from that dump by `module_check.py --restore`: Bluetooth works as it did before
-   `dump`. This proves the way back, for as long as the module starts and accepts upgrades.
+   [`tools/module_check.py`](../../tools/module_check.py) that `meta` fits. **Done** on the spare unit.
+2. The original, rebuilt by `module_check.py --restore`: Bluetooth works as it did before `dump`. This proves the
+   way back, for as long as the module starts and accepts upgrades. It needs a backup through the board, so the
+   spare unit cannot do it.
 3. `meta`: a receiver shows title, artist and album, and follows track changes.

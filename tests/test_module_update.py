@@ -128,6 +128,8 @@ class Module:
         cpu.write(0xBFC7E000, p32(0) + p32(FLASH))
         cpu.write(FLASH, b"".join(p32(f | 1) for f in (NOTHING, READ, WRITE, NOTHING, ERASE)))
         cpu.write(SOURCE, b"".join(p32(f | 1) for f in (NOTHING, NOTHING, NOTHING, LOAD, NOTHING, NOTHING)))
+        cpu.write(0xBFC7E300, p32(0xBF09B22C) + p32(0xBF00A1C5) + p32(4))
+        cpu.call(0xBF031048, 0xBFC7E300)  # main() prepares the updater at every start (0xbf00962c)
 
     def _panic(self, message, *_):
         raise Panic(self.cpu.string(message))
@@ -175,12 +177,12 @@ class Module:
 
     def update(self, image):
         """The calls the UART command 0x20 handler makes; returns the updater's result."""
-        cpu, self.source, self.journal = self.cpu, image, []
+        cpu, self.source = self.cpu, image
         for size in (0x200, 0x210):  # the handler's own buffers
             self.allocate(size)
         cpu.write(0xBFC7E300, p32(0xBF09B22C) + bytes(8))
         updater = cpu.call(0xBF031048, 0xBFC7E300) & 0xFFFFFFFF
-        cpu.write(0xBFC7E380, p32(SOURCE) + p32(2))
+        cpu.write(0xBFC7E380, p32(SOURCE) + p32(4))
         cpu.call(0xBF030F9C, updater, 0xBFC7E380)
         return cpu.call(0xBF0302A4, updater)
 
@@ -343,14 +345,14 @@ class TestUpdate(unittest.TestCase):
                 self.assertFalse(self.holds(m.flash, 1, self.stock))
                 self.assertEqual(self.boot(m.flash), 0)
 
-    def test_starting_dump_again_erases_the_original(self):
+    def test_first_start_erases_the_old_slot(self):
         m = self.module(self.flash(self.stock))
         self.assertEqual(m.update(self.dump), 0)
         self.assertTrue(self.holds(m.flash, 0, self.stock))
         m.start()
-        self.assertNotEqual(m.update(self.dump), 0)
-        self.assertFalse(self.holds(m.flash, 0, self.stock))
-        self.assertEqual(self.boot(m.flash), 1)
+        self.assertEqual(m.flash, self.flash(None, self.dump))
+        self.assertEqual(m.update(self.dump), -11)
+        self.assertEqual(m.flash, self.flash(None, self.dump))
 
     def check_power_loss(self, start, flash, settings, retry):
         self.assertTrue(self.holds(flash, start, self.stock))
@@ -379,27 +381,26 @@ class TestUpdate(unittest.TestCase):
                     self.check_power_loss(start, flash, settings, i in retries)
 
     def test_power_loss_after_the_version_block(self):
-        """The new image already runs. Until the module has recorded that, any upgrade destroys it."""
-        higher = self.build("stock", 0x70702)
+        """The new image already starts. Until the module has recorded that, its first start destroys it."""
         for start in (0, 1):
             before = self.flash(*(None,) * start, self.stock)
             m = self.module(before)
             self.assertEqual(m.update(self.dump), 0)
             last = len(m.journal) - 1
             for i, flash, settings in power_cuts(m.journal, before, {last - 2, last - 1, last}):
-                for image in (self.dump, higher):
-                    with self.subTest(start=start, step=i, of=last, same=image is self.dump):
-                        again = self.module(flash, settings)
-                        self.assertEqual(again.slot, 1 - start)
-                        if i == last - 2 and start == 0:
-                            with self.assertRaisesRegex(EraseOutOfRange, "0xfffff000 bytes at 0x3000"):
-                                again.update(image)
-                            continue
-                        self.assertEqual(again.update(image), -11)
-                        if i == last - 2:
-                            self.assertEqual(self.boot(again.flash), RECOVERY)
-                        else:
-                            self.assertEqual(again.flash, flash)
+                with self.subTest(start=start, step=i, of=last):
+                    self.assertEqual(self.boot(flash), 1 - start)
+                    if i == last - 2 and start == 0:
+                        with self.assertRaisesRegex(EraseOutOfRange, "0xfffff000 bytes at 0x3000"):
+                            self.module(flash, settings)
+                        continue
+                    again = self.module(flash, settings)
+                    if i == last - 2:
+                        self.assertEqual(self.boot(again.flash), RECOVERY)
+                        continue
+                    self.assertTrue(self.holds(again.flash, 1 - start, self.dump))
+                    self.assertEqual(again.update(self.dump), -11)
+                    self.assertTrue(self.holds(again.flash, 1 - start, self.dump))
 
     @staticmethod
     def first(journal, kind, where):
