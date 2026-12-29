@@ -94,12 +94,14 @@ during a song. Emulator tests only.
    from the report before.
 
 - Until the first report, the module answers with the player's defaults: repeat all, shuffle off.
-- The player's fourth repeat mode plays the start of each song. AVRCP has no repeat value for it, so it is reported as off. Any change
-  by a receiver ends it.
+- The player's fourth repeat mode plays the start of each song. AVRCP has no repeat value for it, so the player reports it as off. Any
+  change by a receiver ends it.
 - The player takes a choice only while a song plays or is paused.
 - Both images are needed. With the older player image, a receiver's choice is accepted but has no effect.
 
-Emulator tests only. **Hypothesis:** the player's own menu and icon follow a change by a receiver. An open screen may not redraw.
+- The player's own screens follow a change by a receiver ([how, and the limits](player-metadata.md#shuffle-and-repeat-on-the-players-screens)).
+
+Emulator tests only.
 
 ### Compared with the specification
 

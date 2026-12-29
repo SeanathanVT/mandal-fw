@@ -405,7 +405,9 @@ class TestLibrary(unittest.TestCase):
 class Engine(Player):
     """The playback engine, as it starts songs and checks on them four times a second."""
 
-    STATE, SONG, TASKS, LINK, PACKETS = 0x20090C, 0x200938, 0x202F8C, 0x202FBC, 0x304E00
+    STATE, SONG, TASKS, LINK, PACKETS, REQUEST = 0x20090C, 0x200938, 0x202F8C, 0x202FBC, 0x304E00, 0x10E527
+
+    FIELDS = 0x200A64
 
     def __init__(self, apps):
         super().__init__("mengine.ap", apps["mengine.ap"])
@@ -435,13 +437,13 @@ class Engine(Player):
     def packets(self):
         """The text and numbers in the packets that btengine.ap sends to the module."""
         raw = bytes(self.uc.mem_read(self.PACKETS, 0x100))
-        assert raw[0xFD:] == b"\xee" * 3
+        assert raw[0xFC:] == b"\xee" * 4
         artist, genre = (0xC7, raw[0x8D:0xC1]) if self.patched else (0xA7, raw[0x8D:0xA1])
         texts = [x.split(b"\0")[0].decode() for x in (raw[5:77], raw[artist:artist + 52], raw[0x53:0x87], genre[:-2])]
         return (*texts, *genre[-2:])
 
     def settings(self, *values):
-        """Set or return shuffle (0 or 16) and repeat (0 off, 1 one song, 2 all)."""
+        """Set or return shuffle (0 or 16) and repeat (0 to 5)."""
         if values:
             self.uc.mem_write(self.STATE + 0x2F, bytes(values))
         return tuple(self.uc.mem_read(self.STATE + 0x2F, 2))
@@ -527,10 +529,14 @@ class TestBluetooth(unittest.TestCase):
         for ms, want in ((1000, []), (90500, [(0x332C, 90)]), (90750, []), (20000, [(0x332C, 20)]), (20250, [])):
             self.assertEqual(self.engine.poll(ms), want, ms)
 
+    def request(self, value):
+        self.engine.uc.mem_write(self.engine.REQUEST, bytes([value]))
+
     def test_changed_settings_and_pauses_are_reported(self):
         self.engine.connect()
         self.engine.start(id3(3, 1, TAGS))
-        for shuffle, repeat, state, want in ((16, 2, 2, 0xFF92), (16, 0, 2, 0xFF90), (0, 3, 2, 0xFF83), (0, 3, 4, 0xFFA3), (0, 3, 3, 0xFF83)):
+        for shuffle, repeat, state, want in ((16, 2, 2, 0xFF92), (16, 0, 2, 0xFF90), (0, 1, 2, 0xFF81), (0, 3, 2, 0xFF80), (0, 4, 2, 0xFF82),
+                                             (0, 5, 2, 0xFF80), (0, 5, 4, 0xFFA0), (0, 5, 3, 0xFF80)):
             self.engine.settings(shuffle, repeat)
             self.assertEqual(self.engine.poll(1000, state), [(0x332C, want), (0x332C, 1)])
             self.assertEqual(self.engine.poll(1250, state), [])
@@ -539,19 +545,85 @@ class TestBluetooth(unittest.TestCase):
         self.engine.connect()
         self.engine.start(id3(3, 1, TAGS))
         for key in (0x80, 0x91, 0x82, 0x90, 0x81, 0x92):
-            self.engine.uc.mem_write(self.engine.PACKETS + 0xFC, bytes([key]))
+            other = 2 if key & 3 == 1 else 1
+            self.engine.settings(0, other)
+            self.engine.poll(1000)
+            self.request(key)
             self.assertEqual(self.engine.poll(1000), [(0x332C, 0xFF00 | key), (0x332C, 1)])
             self.assertEqual(self.engine.settings(), (key & 16, key & 3))
-            self.engine.settings(0, 3)
-            self.assertEqual(self.engine.poll(1000), [(0x332C, 0xFF83), (0x332C, 1)], "each request is applied once")
+            self.engine.settings(0, other)
+            self.assertEqual(self.engine.poll(1000), [(0x332C, 0xFF80 | other), (0x332C, 1)], "each request is applied once")
         for key in set(range(256)) - {0x80, 0x81, 0x82, 0x90, 0x91, 0x92}:
-            self.engine.uc.mem_write(self.engine.PACKETS + 0xFC, bytes([key]))
-            self.assertEqual((self.engine.poll(1000), self.engine.settings()), ([], (0, 3)), key)
+            self.request(key)
+            self.assertEqual((self.engine.poll(1000), self.engine.settings()), ([], (0, other)), key)
+
+    def test_a_receiver_changes_the_settings_of_a_folder(self):
+        """A folder that plays from the file browser has its own numbers: 4 for all, 5 for off."""
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        for browser, before in ((1, 0), (1, 4), (0, 4), (0, 5)):
+            for key, want in ((0x80, 5), (0x81, 1), (0x92, 4)):
+                self.engine.uc.mem_write(self.engine.LINK + 0x17, bytes([browser]))
+                self.engine.settings(0, before)
+                self.request(key)
+                self.engine.poll(1000)
+                self.assertEqual(self.engine.settings(), (key & 16, want))
+                self.assertEqual(self.engine.uc.mem_read(self.engine.FIELDS + 0x2A, 1)[0], key)
+
+    def test_the_open_app_gets_the_choice(self):
+        """music.ap and setting.ap keep their own copy. The music screen also has to draw its icon again."""
+        for app, magic, pointer in (("music.ap", 0x55AA, 0x200488), ("setting.ap", 0x55AA, 0x200488), ("music.ap", 0, 0x200488),
+                                    ("mainmenu.AP", 0, 0x200488), ("playlist.ap", 0x55AA, 0x200234)):
+            with self.subTest(app=app, magic=magic, pointer=pointer):
+                engine = self.engine = Engine(PATCHED_APPS)
+                code, size, address = struct.unpack_from("<3I", STOCK_APPS[app], 8)
+                engine.uc.mem_write(address, STOCK_APPS[app][code:code + min(size, 0x800)])
+                before = bytearray(b"\x11" * 0x700)
+                struct.pack_into("<H", before, 0x488, magic)
+                engine.uc.mem_write(0x200000, bytes(before))
+                engine.uc.mem_write(0x202F88, struct.pack("<I", pointer))
+                engine.connect()
+                engine.start(id3(3, 1, TAGS))
+                self.request(0x91)
+                engine.poll(1000)
+                self.assertEqual(engine.settings(), (16, 1))
+                if (magic, pointer) == (0x55AA, 0x200488):
+                    before[0x4B5:0x4B7] = b"\x01\x10"
+                    if app == "music.ap":
+                        before[3], before[0xA], before[0x1D] = 1, 0, 0x13
+                self.assertEqual(engine.uc.mem_read(0x200000, 0x700), before)
+
+    def test_apps_load_a_choice_made_before_they_open(self):
+        """Without one they keep the stored settings, as in the stock code."""
+        for app, load, storage in (("music.ap", 0x18021520, 0x1102B0), ("setting.ap", 0x18021128, 0x110150)):
+            for engine_type, chosen in itertools.product((0, 1, 2), (0, 1)):
+                with self.subTest(app=app, engine_type=engine_type, chosen=chosen):
+                    memory = []
+                    for apps in (STOCK_APPS, PATCHED_APPS):
+                        player = Player(app, apps[app])
+
+                        def read(p=player):
+                            to, key, size, function = p.args()
+                            if function == 0x12:
+                                p.uc.mem_write(to, struct.pack("<H", 0x55AA) + bytes(range(2, size)))
+                            p.ret()
+
+                        player.hooks = {storage: read}
+                        player.uc.mem_write(Engine.LINK, bytes([engine_type]))
+                        player.uc.mem_write(Engine.STATE + 0x2F, b"\x10\4")
+                        player.uc.mem_write(Engine.FIELDS + 0x2B, bytes([chosen]))
+                        player.call(load)
+                        memory.append(bytearray(player.uc.mem_read(0x200000, 0x3000)))
+                    if engine_type == chosen == 1:
+                        memory[0][0x4B5:0x4B7] = b"\4\x10"
+                        if app == "music.ap":
+                            memory[0][0x53] = 0x10
+                    self.assertEqual(*memory)
 
     def test_the_choice_is_used_when_the_song_ends(self):
         self.engine.connect()
         self.engine.start(id3(3, 1, TAGS))
-        self.engine.uc.mem_write(self.engine.PACKETS + 0xFC, b"\x91")
+        self.request(0x91)
         self.engine.poll(1000)
         modes = []
         self.engine.hooks[0x1D031E88] = lambda: (modes.append(self.engine.args()[0]), self.engine.ret())
@@ -563,7 +635,6 @@ class TestBluetooth(unittest.TestCase):
         """The five keys work as in the stock code, any other number goes to the playback engine."""
         for key in range(256):
             engine = Player("btengine.ap", PATCHED_APPS["btengine.ap"])
-            engine.uc.mem_map(0x304000, 0x1000)
             engine.uc.mem_write(0x10E50C, struct.pack("<I", 0x209000))
             engine.uc.mem_write(0x209000, b"\xff")
             engine.uc.mem_write(0x20A000, bytes(8) + bytes([key]))
@@ -571,7 +642,7 @@ class TestBluetooth(unittest.TestCase):
             engine.hooks = {0x10F46A: lambda e=engine: e.uc.reg_write(UC_ARM_REG_PC, STOP | 1)}
             engine.call(0x10EE12)
             keys = {0x44: 1, 0x45: 0, 0x46: 2, 0x4B: 3, 0x4C: 4}
-            got = engine.uc.mem_read(0x209000, 1)[0], engine.uc.mem_read(0x304EFC, 1)[0]
+            got = engine.uc.mem_read(0x209000, 1)[0], engine.uc.mem_read(Engine.REQUEST, 1)[0]
             self.assertEqual(got, (keys[key], 0) if key in keys else (0xFF, key), key)
 
     def test_every_way_to_start_a_song(self):

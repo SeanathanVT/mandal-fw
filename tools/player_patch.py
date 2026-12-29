@@ -9,7 +9,7 @@ Usage: player_patch.py <stock.fw> <outdir> --from-device LFI [--version 0.5.0]
 LFI is the lfi_full.bin backup of the unit to flash (adfu_dryrun.py). The image keeps
 that unit's own touch controller firmware, see docs/recovery.md.
 Settings > About Player > System Info shows the version as MDL-<version>.
-Writes the five patched apps and config.bin to <outdir>/apps, then runs repack.py, which
+Writes the six patched apps and config.bin to <outdir>/apps, then runs repack.py, which
 builds and checks <outdir>/FWIMAGE.FW and UPGRADE.HEX. Only firmware 20250704 is supported.
 """
 
@@ -33,6 +33,7 @@ APPS = {  # stock sha256
     "music.ap": "e08155e7884fc184cf8c8e9943b24a12b9831eafd8c5e86d9741eb3e7da4d7e6",
     "playlist.ap": "6e0091a0283561d833e1291d92e8fc19d63f43405d98061664fa197ac371ddce",
     "mainmenu.AP": "bc8622e062b93103b17dfe14e23293580aa1b6380ae993e9d2066834ef00c1a0",
+    "setting.ap": "b5dd72961de5adfb050fa0f0023c5ea47069d6b3541966cb1b1b0641d85bcba5",
     "btengine.ap": "cc5e970c757a76d48bcbe8bb52d5d4d4c0ea3209e172189baa52406056b26c5b",
 }
 # The tag reader's copies: {app: file offsets of the title code, the UTF-8 branch and the blank ID3v2.2 genre entry}
@@ -54,6 +55,8 @@ UTF8_BRANCH = (b"\x02\xd1", b"\x02\xe0")
 CODE = {
     "mengine.ap": ("mengine.s", {".p00110ba4": (0x2BA4, 100), ".p1a0b1890": (0x5A90, 120), ".p1a171600": (0x7800, 544), ".p1a1718a0": (0x7AA0, 422),
                                  ".p1d091f26": (0xBD26, 18)}),
+    "music.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
+    "setting.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE)}),
 }
 # {app: {file offset: (stock bytes, new bytes)}}
@@ -67,7 +70,10 @@ DATA = {
     },
     # The genre packet grows from 20 to 52 bytes of text, and the artist packet moves up behind it.
     # A key number without a meaning goes to the playback engine (REQUEST in mengine.s). Stock drops it.
-    "btengine.ap": {0x2E5C: (bytes.fromhex("ff20f0490968087000bf"), bytes.fromhex("44f6fc61c0f230010d70")), 0x7392: (b"\x16\x25", b"\x36\x25"), 0x7444: (struct.pack("<I", 0x304EA2), struct.pack("<I", 0x304EC2))},
+    "btengine.ap": {0x2E5C: (bytes.fromhex("ff20f0490968087000bf"), bytes.fromhex("4ef22751c0f210010d70")), 0x7392: (b"\x16\x25", b"\x36\x25"), 0x7444: (struct.pack("<I", 0x304EA2), struct.pack("<I", 0x304EC2))},
+    # Call settings.s in place of the pointer setter, whose work it also does, and add it to the size of its bank.
+    "music.ap": {0x3D56: (bytes.fromhex("80f19dd2"), bytes.fromhex("00f0b7f8")), 0x814: (struct.pack("<I", 0x6C8), struct.pack("<I", 0x6F4))},
+    "setting.ap": {0x395C: (bytes.fromhex("80f150d4"), bytes.fromhex("00f0b4fa")), 0x814: (struct.pack("<I", 0x61C), struct.pack("<I", 0x6F4))},
     "playlist.ap": {
         # The reader's spare field becomes the disc number.
         0x19D16: (b"TENC", b"TPOS"),

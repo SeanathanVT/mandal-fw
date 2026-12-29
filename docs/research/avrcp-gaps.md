@@ -15,7 +15,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 |---|---|---|---|---|
 | Player list on a browsing channel | **Mandatory** | Yes | Large, module only | Build |
 | Track reached start or end, system status | Optional | Yes | Small, module only | On request |
-| Battery status | Optional | Probably | Small, source in the player not traced | On request |
+| Battery status | Optional | Yes | Small, module and player | On request |
 | Next and previous album | Optional | Probably | Medium, module and player | On request |
 | Now-playing list, play item | Mandatory only with folder browsing | Partly | Large, module and player | Leave out |
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
@@ -42,8 +42,8 @@ The only mandatory feature still missing. It needs a second L2CAP channel in Enh
 - Timers and spare memory are already in use by the patch.
 
 Work: the feature reply, channel configuration, one frame in flight with checksum, acknowledgement and resend, then GetFolderItems for the
-player list, GetTotalNumberOfItems and General Reject. **Hypothesis:** this takes about 2 KiB of code, so it fits `meta` but may not
-fit `trace`. Compiling it would tell.
+player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. It fits `meta`, with 532 bytes to spare, but not
+`trace`, which is 412 bytes short. **Hypothesis:** the finished code still fits. The draft has not run, and fixes usually add code.
 
 Risk: once the module announces the mode, a receiver may ask for it on another channel, where the stock code would accept and then fail. The
 patch must refuse it there. This touches the code that sets up every Bluetooth connection, so it belongs in its own image and its own flash.
@@ -52,7 +52,8 @@ patch must refuse it there. This touches the code that sets up every Bluetooth c
 
 - **Track reached end, track reached start** (`0x03`, `0x04`): the module knows position and length, so it can tell a finished song from a skipped one.
 - **System status** (`0x07`): one fixed answer, "powered on".
-- **Battery** (`0x06`): the player has to send its level. Where it keeps it is not traced.
+- **Battery** (`0x06`): the player has to send its level. It keeps [the level and the charger state](player-metadata.md#battery-level) in shared
+  memory. The byte that carries shuffle and repeat has three bits free, enough for AVRCP's five values.
 
 A Sonos registers for none of the optional events it is offered today ([evidence](avrcp-module-patch.md#changes-in-meta)).
 

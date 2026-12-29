@@ -76,7 +76,8 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `mengine.ap` | `0xbc50`, `0xbc84`, `0xbc9a` | A FLAC, Ogg or APE line over 64 bytes ends there, without stray bytes |
 | `mengine.ap` | `0x124da`, `0x1250e`, `0x12542` | A full ID3v1 field (30 characters) no longer runs on into the next one |
 | `btengine.ap` | `0x7392`, `0x7444` | The genre packet holds 52 bytes, not 20, and the artist packet moves up behind it |
-| `btengine.ap` | `0x2e5c` | A key number without a meaning goes to `0x304efc` for `mengine.ap`. Stock drops it |
+| `btengine.ap` | `0x2e5c` | A key number without a meaning goes to the unused byte `0x10e527` for `mengine.ap`. Stock drops it |
+| `music.ap`, `setting.ap` | `0x3d56`, `0x395c`, `0x3ec8`, `0x814` | When they open, both take over a receiver's shuffle and repeat choice |
 | `mengine.ap` | `0x2ba4` | The check that runs four times a second also calls the sender while a receiver is connected |
 
 Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
@@ -106,6 +107,7 @@ The stock sender (`0x1a171600`) runs only when a song starts from its beginning 
 - sends shuffle, repeat and pause with the tags and after each change ([format](avrcp-module-patch.md#shuffle-and-repeat)).
 - stores a receiver's shuffle and repeat choice where the settings menu's own message does (`0x20093b`, `0x20093c`, handler `0x1a091a3c`). The
   engine reads both when a song ends (`0x1a0b1ae8`).
+- passes that choice on to the player's own screens, [see below](#shuffle-and-repeat-on-the-players-screens).
 - keeps the texts as UTF-8, so sending them again needs no conversion.
 
 Apart from the changes in the table, `btengine.ap` stays as it is. Its handler for the position message (`0x332c`) builds UART command `0x32` with the same routines
@@ -114,13 +116,43 @@ patched module takes the first 20 bytes of the genre and no track numbers from t
 
 **Memory.** The raw texts are read into 460 bytes of the sender's own bank (`0x1a171abc`), where the stock converter kept its output.
 **Confirmed** (bank tables of all apps, emulator): during playback only `mengine.ap` puts code in that area, and the reader does not switch
-that bank. The packet buffer grows by 32 bytes, to `0x304efb`, and the next byte holds a receiver's choice. **Hypothesis:** those bytes are free. No app or driver refers to them, and
+that bank. The packet buffer grows by 32 bytes, to `0x304efb`. **Hypothesis:** those bytes are free. No app or driver refers to them, and
 `video.ap` uses the area only from `0x304f00`. Songs play and their tags arrive intact on the spare unit (2026-12-29). Playing a video there, then a song, would test the rest.
 
-Seven bytes of variables are at `0x200a88`-`0x200a8e`, between two variables of the stock app that the code refers to.
+A receiver's choice waits in `0x10e527`, in the data of `btengine.ap`. **Confirmed** (code read): only the stock code that clears `0x10e520`-`0x10e527`
+at each Bluetooth start (`0x1e82fc0a`) touches it, so no old value is left over.
+
+Eight bytes of variables are at `0x200a88`-`0x200a8f`, between two variables of the stock app that the code refers to.
 No reference to them exists in `mengine.ap`. **Confirmed** (spare unit, 2026-12-29): with the patch, songs play, pause, skip, seek and
 resume normally without Bluetooth, and a Sonos that connects during a song shows its tags. Read from a laptop, the module serves
 track 1 to 4 of 24 for four songs in a row, and a position that starts near 0 at each song (human test).
+
+### Shuffle and repeat on the player's screens
+
+**Confirmed** (code read): `music.ap` and `setting.ap` each keep a copy of the stored settings at `0x200488`, repeat at `+0x2d` and shuffle at
+`+0x2e`. They load it when they open and store it when they close. No other `.ap` app has these two fields. The now-playing screen asks the engine for its
+values only when it opens or when its own menu changes them, and a song started from a list sends the copy to the engine (`0x1804118c`). Without
+more changes, a receiver's choice would not show on an open screen, and that copy could undo it.
+
+- While either app is open, the engine writes a receiver's choice into its copy. For `music.ap` it also sets the flags with which the
+  app's own menu asks for a new icon (`0x20001c`, `0x200003`).
+- When either app opens later, it takes the values from the engine, but only if a receiver has changed them since the engine started.
+- An open page of the Settings menu may show the old value until it is opened again.
+- A choice is stored when either app closes. If neither is open before the player turns off, the old setting returns.
+
+A folder that plays from the file browser has its own numbers for repeat all and off (4 and 5). A receiver's choice is stored with them there.
+
+Emulator tests only. The stock drawing code, run in the emulator, picks the matching icon for each value.
+
+### Battery level
+
+**Confirmed** (code read): every app with a screen measures the battery voltage (`0xc001003c`, 10 bits, average of 7) and keeps the result in shared memory,
+right beside the flag that says whether a receiver is connected. The patch does not use it yet.
+
+| Address | Value |
+|---|---|
+| `0x202fca` | Level 0 to 5, from the limits `0x2c2`, `0x2ed`, `0x300`, `0x30c`, `0x335` (0 is almost empty) |
+| `0x202fc9` | Charger: 0 not charging, 1 charging, 2 full |
 
 [`tests/test_player_tags.py`](../../tests/test_player_tags.py) runs the stock and patched readers of all four apps, and
 the scan and sort of `playlist.ap`, on generated files. It also runs the Bluetooth sender and the periodic check of `mengine.ap`. System calls and storage helpers are replaced, so real file

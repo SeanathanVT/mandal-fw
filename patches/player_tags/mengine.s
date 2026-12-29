@@ -8,7 +8,7 @@
 	.equ ELAPSED, 0x04		@ milliseconds, from STATE
 	.equ TOTAL_TIME, 0x14
 	.equ SHUFFLE, 0x2f		@ 0 or 0x10
-	.equ REPEAT, 0x30		@ 0 off, 1 one song, 2 all, 3 the start of each song
+	.equ REPEAT, 0x30		@ 0 off, 1 one song, 2 all, 3 the start of each song, in a folder also 4 all and 5 off
 	.equ START_ARGS, 0xfc
 	.equ DECODER, 0x200804
 	.equ SONG, 0x200938
@@ -18,9 +18,12 @@
 	.equ TASKS, 0x202f8c
 	.equ BLUETOOTH_TASK, 0x24
 	.equ LINK, 0x202fbc		@ bit 1 of byte 0x12: a receiver is connected
+	.equ IN_FOLDER, 0x17		@ from LINK, set by the file browser
+	.equ APP_SETTINGS, 0x202f88	@ pointer to the open app's copy of the stored settings
+	.equ MUSIC_SETTINGS, 0x200488	@ where music.ap and setting.ap keep it, repeat at 0x2d and shuffle at 0x2e
 	.equ PACKETS, 0x304e00		@ shared with btengine.ap, which adds the packet headers
 	.equ PACKETS_LEN, 0xfc
-	.equ REQUEST, 0xfc		@ from btengine.ap: a receiver's choice as 0x80 | shuffle | repeat
+	.equ REQUEST, 0x10e527		@ in btengine.ap, zero at its start: a receiver's choice as 0x80 | shuffle | repeat
 	.equ RAW, 0x1a171abc		@ this bank's own buffers: the file's title, artist, album and genre
 	.equ RAW_LEN, 460
 	@ The tag reader's fields, which end at 0x24. The patch keeps its variables in the unused bytes after them.
@@ -33,6 +36,7 @@
 	.equ TRACK, 0x28
 	.equ TRACKS, 0x29
 	.equ SENT, 0x2a			@ 0 until the receiver has the tags of this song, then the settings it has
+	.equ CHOSEN, 0x2b		@ 1 after a receiver's choice, for settings.s
 
 @ End of the check that runs four times a second. The stock code only sets the byte at LINK + 1.
 	.section .p00110ba4, "ax"
@@ -409,25 +413,66 @@ utf8:	adds	r4, #3			@ the module drops a character that is cut here
 9:	add	sp, #148
 	pop	{r4, r5, r6, pc}
 
-@ r6: STATE. Takes over a receiver's choice, which the engine uses for the next song like one from its own menu.
-@ Returns 0x80 | paused << 5 | shuffle | repeat.
+@ r5: FIELDS, r6: STATE. Takes over a receiver's choice, which the engine uses for the next song like one from its
+@ own menu. Returns 0x80 | paused << 5 | shuffle | repeat.
 	.org	0x340 - 0x2a0
 settings:
-	ldr	r1, =PACKETS
-	ldrb	r0, [r1, #REQUEST]
+	ldr	r1, =REQUEST
+	ldrb	r0, [r1]
 	bic	r2, r0, #0x13
 	cmp	r2, #0x80
-	bne	1f
+	bne	report
 	and	r2, r0, #3
 	cmp	r2, #3
-	beq	1f
-	and	r0, #0x10
+	beq	report
+	movs	r3, #0
+	strb	r3, [r1]
+	ldr	r1, =LINK
+	ldrb	r3, [r1, #IN_FOLDER]
+	ldrb	ip, [r6, #REPEAT]
+	cmp	ip, #4
+	it	lo
+	cmplo	r3, #1
+	blo	1f
+	cmp	r2, #1
+	itt	ne
+	lsrne	r2, r2, #1
+	rsbne	r2, r2, #5
+1:	and	r0, #0x10
 	strb	r0, [r6, #SHUFFLE]
 	strb	r2, [r6, #REPEAT]
+	movs	r3, #1
+	strb	r3, [r5, #CHOSEN]
+	ldr	r1, [r1, #APP_SETTINGS - LINK]
+	ldr	r3, =MUSIC_SETTINGS
+	cmp	r1, r3
+	bne	report
+	ldrh	r1, [r3]		@ 0x55aa in a block that is loaded
+	movw	ip, #0x55aa
+	cmp	r1, ip
+	bne	report
+	strb	r2, [r3, #0x2d]
+	strb	r0, [r3, #0x2e]
+	ldr	r1, =0x110274		@ code of the open app, here from music.ap
+	ldr	r1, [r1]
+	ldr	r2, =0xf2404604
+	cmp	r1, r2
+	bne	report
+	mov	r1, #0x200000		@ its variables
 	movs	r0, #0
-	strb	r0, [r1, #REQUEST]
-1:	ldrb	r0, [r6, #SHUFFLE]
+	strb	r0, [r1, #0xa]		@ "shuffle all" was chosen from a list
+	ldrb	r0, [r1, #0x1d]
+	orr	r0, #2			@ draw the repeat icon
+	strb	r0, [r1, #0x1d]
+	movs	r0, #1
+	strb	r0, [r1, #3]
+report:
 	ldrb	r1, [r6, #REPEAT]
+	lsls	r1, r1, #1
+	movw	r0, #2 << 8 | 2 << 4 | 1 << 2	@ two bits for each repeat mode
+	lsrs	r0, r1
+	and	r0, #3
+	ldrb	r1, [r6, #SHUFFLE]
 	orrs	r0, r1
 	ldrb	r1, [r6]
 	and	r1, #4			@ paused
