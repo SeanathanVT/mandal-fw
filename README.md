@@ -8,17 +8,17 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 
 ## What gets better
 
-Compared with stock firmware 20250704. ✅ works on the test unit. 🧪 is built and passes simulated tests, but has not been checked on a player yet.
+Compared with stock firmware 20250704. "Works" means it works on the test unit. "Untested" means it is built and passes simulated tests, but has not been checked on a player yet.
 
 ### On the player
 
-| | Stock | With Mandal |
-|---|---|---|
-| ✅ Song titles | Always the file name | The title from the song's tags. The file name is used only if there is none |
-| ✅ Album order | Often alphabetical by file name | By track number |
-| 🧪 Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 |
-| 🧪 Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file |
-| ✅ Version in System Info | `AGP-M3-V1.0` | `MDL-` and the Mandal version, so you can tell it is installed |
+| | Stock | With Mandal | Status |
+|---|---|---|---|
+| Song titles | Always the file name | The title from the song's tags. The file name is used only if there is none | Works |
+| Album order | Often alphabetical by file name | By track number | Works |
+| Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Untested |
+| Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Untested |
+| Version in System Info | `AGP-M3-V1.0` | `MDL-` and the Mandal version, so you can tell it is installed | Works |
 
 Song lists change after the player rebuilds its music library.
 
@@ -26,16 +26,16 @@ Song lists change after the player rebuilds its music library.
 
 Stock sends no song info at all. What you see also depends on what your device can show.
 
-| | With Mandal |
-|---|---|
-| ✅ Title, artist and album | Shown, and updated with each song |
-| ✅ Track number | Sent, with the album's number of tracks if the song's tag has it, such as `3/12` |
-| ✅ Song length and position | Sent, and right after you skip within a song |
-| ✅ Connecting during a song | The current song is shown, not the one before it |
-| ✅ Bluetooth name | `AGPTEK M3PL` instead of `ZS285AH_TARNS` |
-| 🧪 Genre | Sent, up to 40 characters |
-| 🧪 Long names | Up to 72 characters of the title and 52 of the artist and album. Some file types and non-English letters fit fewer |
-| 🧪 Progress display | Regular position updates for devices that ask for them |
+| | With Mandal | Status |
+|---|---|---|
+| Title, artist and album | Shown, and updated with each song | Works |
+| Track number | Sent, with the album's number of tracks if the song's tag has it, such as `3/12` | Works |
+| Song length and position | Sent, and right after you skip within a song | Works |
+| Connecting during a song | The current song is shown, not the one before it | Works |
+| Bluetooth name | `AGPTEK M3PL` instead of `ZS285AH_TARNS` | Works |
+| Genre | Sent, up to 40 characters | Untested |
+| Long names | Up to 72 characters of the title and 52 of the artist and album. Some file types and non-English letters fit fewer | Untested |
+| Progress display | Regular position updates for devices that ask for them | Untested |
 
 ### Not possible yet
 
