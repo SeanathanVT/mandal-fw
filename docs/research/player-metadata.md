@@ -1,0 +1,153 @@
+# Track metadata in the player
+
+How the player reads, stores, shows and sends song tags, and a patch for its two main faults.
+**The patch is built and passes its emulator tests. It has not run on hardware.**
+
+Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
+([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:
+[avrcp-module-patch.md](avrcp-module-patch.md).
+
+---
+
+## The path of a tag
+
+```text
+file ─┬─ playlist.ap ── MUSIC.LIB ── song, artist, album and genre lists
+      ├─ music.ap ───── now-playing screen, dialogs
+      └─ mengine.ap ─── btengine.ap ── UART 0x31 ── module ── AVRCP ── receiver
+```
+
+**Confirmed** (every call to the reader in the 20250704 apps): each app has its own copy of one tag reader and opens
+the file again. Nothing is passed from the library to the other two.
+
+| App | Reader | Called from | Result goes to |
+|---|---|---|---|
+| `playlist.ap` | `0x1c02204c` | `0x1804119c` music scan, `0x1806115c` audiobook scan | `MUSIC.LIB` |
+| `music.ap` | `0x1c0e2000` | `0x180c1000` | Now-playing screen: title, artist, album |
+| | | `0x182c148c` | Title in the add, delete and playlist dialogs |
+| | | `0x181811a8` | One field for Audible files |
+| | | `0x1c062076` | A record with path and tags |
+| `mainmenu.AP` | `0x1c102000` | `0x18061094`, `0x1c062076` | Title |
+| `mengine.ap` | `0x1d091e00` | `0x1a171600` | Bluetooth |
+
+The Bluetooth sender runs at each normal playback start (`0x1a0b1844`) while Bluetooth is the output. It converts the
+text to UTF-8 (`0x1a1718a0`) and hands it to `btengine.ap` ([bluetooth.md](bluetooth.md#track-metadata-path)).
+
+## Faults in the stock player
+
+**Confirmed** (code read, then run in an ARM emulator):
+
+1. **The title is always the file name.** The reader fetches the title tag, then writes the file name over it without a
+   check. It fills in artist, album and genre only when they are empty. This code is in all four apps. `playlist.ap`
+   does it a second time after the reader returns (`0x18041006`). This explains the file names in the lists, on the
+   now-playing screen and on a receiver.
+2. **Albums play in title order when track numbers are UTF-16.** The scan's number parser (`0x180410a4`) reads one-byte
+   digits only. ID3 UTF-16, ID3v2.4 UTF-8 and FLAC track numbers reach it as UTF-16, so all songs get "no number", and
+   the sort falls back to the title, which is the file name.
+3. **Disc numbers are ignored.**
+4. **A one-character UTF-8 tag makes the reader write to address 1** (`strb r0, [r7, #1]` with `r7` = 0, `playlist.ap`
+   `0x1c950f10`). Track "2" in ID3v2.4 is enough. **Hypothesis:** the hardware ignores the write, because address 1 is not
+   RAM. Playing such a file on a stock unit would confirm it.
+5. **Similar album names merge.** The library compares the first 8 bytes of artist, album and genre, ignoring case.
+   "Greatest Hits 1980" and "Greatest Hits 1990" become one album, and so do equal album names by two artists.
+
+The order of faults 1 and 2 matters: with only the title fixed, those albums would play in alphabetical order.
+
+## The patch
+
+[`tools/player_patch.py`](../../tools/player_patch.py) builds an `UPGRADE.HEX` from the stock `.fw`. Sources are in
+[`patches/player_tags/`](../../patches/player_tags/). No file changes size.
+
+| App | File offset | Change |
+|---|---|---|
+| all four | `0xc5d4`, `0x2add4`, `0x185d4`, `0x175d4` | The file name is used only when the title is empty |
+| all four | `0x15d0c`, `0x3890c`, `0x1c90c`, `0x2410c` | A one-character UTF-8 tag no longer writes to address 1 |
+| `playlist.ap` | `0x4004` | The same title rule in the scan |
+| `playlist.ap` | `0x4270`, `0x19d16`-`0x1b340` | The reader's spare field (`TENC`, `TEN`) reads the disc number: `TPOS`, `TPA`, `DISC`, `DISCNUMBER` |
+| `playlist.ap` | `0x40a4` | New sort number: track number, plus 36 for each disc after the first |
+| `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
+
+Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
+
+- A song without a track number uses the digits that start its file name. Without those, it sorts after the others by title.
+- The sort number is one byte. Discs mix if one before the last has more than 36 tracks, and numbers above 254 count as 254.
+- The AVRCP specification asks a player without a title to identify the track in another way (1.6.3, Appendix E). The
+  file name does that.
+- The lists change only after the player rebuilds its library.
+
+[`tests/test_player_tags.py`](../../tests/test_player_tags.py) runs the stock and patched readers of all four apps, and
+the scan and sort of `playlist.ap`, on generated files. System calls and storage helpers are replaced, so real file
+access, screens and timing are not covered.
+
+**Revert:** flash the stock `UPGRADE.HEX` ([first-patch.md](first-patch.md#rebuild--flash-procedure)).
+
+**Gate:** no main-firmware image has been flashed yet. The stock reflash test comes first
+([recovery.md](../recovery.md)), then a flash of this image with its own approval.
+
+## Formats
+
+**Confirmed** (stock reader in the emulator). Title means the tag that is read before the file name replaces it.
+
+| Format | Title, artist, album | Genre | Track number |
+|---|---|---|---|
+| MP3, ID3v2.3 and v2.4 | Yes | Yes; a bare number such as `17` stays a number | Yes |
+| MP3, ID3v2.2 | Yes | No, the table has `XXX` in place of `TCO` | Yes |
+| MP3, ID3v1 | Yes | Yes | Yes |
+| MP3, APEv2 tag only | No | No | No |
+| FLAC | Yes | Yes | Yes |
+| Ogg Vorbis | Yes, but non-ASCII text is garbled | Yes | No |
+| Ogg Opus | No | No | No |
+| APE | Yes, but non-ASCII text is garbled | Yes | Yes |
+| M4A, AAC | Yes | No | Yes |
+| WMA | Yes | Yes | Yes |
+| WAV | No, never opened for tags | No | No |
+
+ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropped. Of several artists, the first is kept.
+
+## Text limits
+
+**Confirmed** (buffer sizes in each caller, emulator):
+
+| Where | Title | Artist, album | Genre |
+|---|---|---|---|
+| Library | 56 bytes | 28 bytes | 28 bytes |
+| Now playing | 92 bytes | 52 bytes | not read |
+| Bluetooth | 92 bytes | 52 bytes | 20 bytes |
+
+UTF-16 text takes two bytes per character, plus four for the byte-order mark and the end. The track number field holds
+two UTF-16 digits, so track 103 is read as 10.
+
+## Library file
+
+**Confirmed** (`playlist.ap` scan and sort run in the emulator): `MUSIC.LIB` has a 512-byte header, one 256-byte record per
+song (at most 4,000), and sorted index tables.
+
+| Record offset | Contents |
+|---|---|
+| `0x00` | Title, 56 bytes |
+| `0x38`, `0x54`, `0x70` | Artist, album, genre, 28 bytes each |
+| `0x8c` | Track number text, 8 bytes |
+| `0x9a` | Sort number, u16 |
+| `0x9c`, `0xa8` | File position |
+| `0xf4` | Unused, 12 bytes. The patch stores the disc number text in the first 8 |
+
+## What Bluetooth still lacks
+
+Attribute numbers are from the AVRCP specification 1.6.3, Appendix E. Only the title is mandatory.
+
+| Attribute | State | What it needs |
+|---|---|---|
+| 1 title | File name in stock, tag with this patch | A flash |
+| 2 artist, 3 album, 6 genre, 7 playing time | Sent | - |
+| 4 track number | Not sent | The reader already returns it; `mengine.ap` ignores it. A new `0x31` sub-ID in `mengine.ap` and `btengine.ap`, and a field in the module patch |
+| 5 total tracks | Not sent | The same, where the tag has the form `3/12`. The UTF-16 field must grow, because it cuts that to `3/` |
+| 8 cover art | Not sent | An image path from the player over the 115200 baud UART, and an image server in the module. Neither exists |
+
+**Hypothesis:** the shared buffer and the banks of both apps have room for the track number. Building the change would
+confirm it.
+
+## Overlays
+
+**Confirmed** (tables at file offsets `0x80c`-`0x2800`): an `.ap` file holds code banks, listed as `{file offset, address, size}`.
+Address bits above 17 are the bank number, and banks with the same low bits share RAM. The system copies a bank from
+flash at each switch, which also resets its variables. The rest of the format is in [module-re.md](module-re.md).

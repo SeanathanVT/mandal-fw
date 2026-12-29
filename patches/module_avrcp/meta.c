@@ -1,0 +1,236 @@
+/* Serve the player's track info to Bluetooth receivers over AVRCP. */
+#include "module.h"
+
+#define work_init   FN(void,0xbf077844,void*,void*)
+#define work_submit FN(int,0xbf07791c,void*,void*,int)
+/* Inlined into vendor(), these would add their stack frames to every request passed on. */
+#define NOINLINE __attribute__((noinline))
+#define WORK_Q ((void *)0xbfc293f8)
+struct reg { u32 *sess; u32 conn; u8 tid; };
+struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[21]; };
+/* The player fills one tags entry while replies use the other, so they never mix two tracks. */
+struct meta {
+	u32 work[16]; struct reg track[2], status[2]; u32 pos, since;
+	u8 playing, known, cur, filling; struct tags tags[2];
+};
+enum { PLAYBACK_STATUS = 1, TRACK_CHANGED = 2 };
+enum { ACCEPTED = 9, REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15 };
+enum { INVALID_COMMAND = 0, INVALID_PARAMETER = 1 };
+/* A 4-byte alignment gap after .bss; module_patch.py extends the startup clear over it. */
+#define META (*(struct meta *volatile *)0xbfc2b53c)
+
+/* The host sends UTF-8, but may cut a character short, keep a byte-order mark or
+ * encode surrogates. Cleans in place; the result is never longer. */
+static void clean_utf8(u8 *p, int n)
+{
+	u8 *d = p; int i, j, k, c;
+	for (i = 0; i < n && (c = p[i]); i += k) {
+		k = c < 0x80 ? 1 : c < 0xc2 ? 0 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : c < 0xf5 ? 4 : 0;
+		if (i + k > n) break;
+		for (j = 1; j < k; j++) {
+			if (!p[i + j]) goto end;
+			if ((p[i + j] & 0xc0) != 0x80) k = 0;
+		}
+		if (k == 3 && c == 0xef && p[i + 1] == 0xbb && p[i + 2] == 0xbf) continue;
+		/* shortcut: characters above U+FFFF (emoji) become '?', decode the pair if that matters */
+		if (k == 3 && c == 0xed && p[i + 1] >= 0xa0) { if (p[i + 1] < 0xb0) *d++ = '?'; continue; }
+		if (k == 3 && c == 0xe0 && p[i + 1] < 0xa0) k = 0;
+		if (k == 4 && ((c == 0xf0 && p[i + 1] < 0x90) || (c == 0xf4 && p[i + 1] > 0x8f))) k = 0;
+		if (!k) { *d++ = '?'; k = 1; continue; }
+		for (j = 0; j < k; j++) *d++ = p[i + j];
+	}
+end:
+	*d = 0;
+}
+
+static u8 *event_pdu(u8 *sess, int ctype, int event)
+{
+	struct meta *m = META; u32 id = m && m->known ? 0 : 0xffffffff; u8 *b = pdu_new(sess, 1, ctype, 0x31);
+	if (!b) return b;
+	add_be16(b + 8, event == TRACK_CHANGED ? 9 : 2); add_u8(b + 8, event);
+	if (event == TRACK_CHANGED) { add_be32(b + 8, id); add_be32(b + 8, id); }
+	else add_u8(b + 8, sess[148]);
+	return b;
+}
+
+static void remember(struct reg *r, u8 *sess)
+{
+	if (r->sess && r->sess != (u32 *)sess && (r[1].sess == (u32 *)sess || !r[1].sess)) r++;
+	r->conn = *(u32 *)sess; r->tid = sess[146]; r->sess = (u32 *)sess;
+}
+
+/* One change notice per registration, with the transaction label of that registration. */
+static void send_change(struct reg *r, int event)
+{
+	u8 *sess = (u8 *)r->sess, *b, old;
+	if (!sess) return;
+	if (*r->sess == r->conn) {
+		old = sess[146]; sess[146] = r->tid;
+		b = event_pdu(sess, CHANGED, event);
+		sess[146] = old;
+		if (b) pdu_send(sess, b);
+	}
+	r->sess = 0;
+}
+
+static void notify(void *w)
+{
+	send_change(&META->track[0], TRACK_CHANGED);
+	send_change(&META->track[1], TRACK_CHANGED);
+}
+
+/* First use allocates; with too little memory left, the next call tries again. */
+static struct meta *get_meta(void)
+{
+	struct meta *m = META; u32 i;
+	if (!m && (m = try_malloc(sizeof(*m)))) {
+		for (i = 0; i < sizeof(*m); i++) ((u8 *)m)[i] = 0;
+		work_init(m->work, (void *)notify);
+		META = m;
+	}
+	return m;
+}
+
+/* Called for each UART command 0x31 (track info), with sub-ID and text still in the receive ring. */
+void meta_rx(void *pkt)
+{
+	struct meta *m = get_meta(); struct tags *t; u8 *d; int i, n, max, sub = rx_byte(4, pkt);
+	if (!m) return;
+	n = (rx_byte(1, pkt) << 8 | rx_byte(2, pkt)) - 2;
+	if (sub == 0xff) {
+		if (!m->filling) return; /* the player repeats a command when it misses the answer */
+		m->filling = 0; m->cur ^= 1; m->known = 1; m->pos = 0; m->since = uptime();
+		work_submit(WORK_Q, m->work, 0);
+		return;
+	}
+	t = &m->tags[!m->cur];
+	if (!sub || !m->filling) { t->title[0] = t->album[0] = t->genre[0] = t->artist[0] = 0; t->secs = 0; m->filling = 1; }
+	if (sub == 1) { if (n >= 2) t->secs = rx_byte(5, pkt) << 8 | rx_byte(6, pkt); return; }
+	if (sub == 2) { d = t->title; max = 72; }
+	else if (sub == 3) { d = t->album; max = 52; }
+	else if (sub == 4) { d = t->genre; max = 20; }
+	else if (sub == 5) { d = t->artist; max = 52; }
+	else return;
+	if (n > max) n = max;
+	for (i = 0; i < n; i++) d[i] = rx_byte(5 + i, pkt);
+	clean_utf8(d, n);
+}
+
+static const u8 *attr(struct tags *t, u32 id, u8 *num, u32 *len)
+{
+	const u8 *s = 0; u32 v, n = 0;
+	if (t) {
+		if (id == 1) s = t->title;
+		else if (id == 2) s = t->artist;
+		else if (id == 3) s = t->album;
+		else if (id == 6) s = t->genre;
+		else if (id == 7 && t->secs) {
+			num[11] = 0; s = num + 11; v = t->secs * 1000u;
+			while (v) { *(u8 *)--s = '0' + v % 10; v /= 10; }
+		}
+	}
+	if (s) while (s[n]) n++;
+	*len = n; return s;
+}
+
+/* Replaces the firmware's sender (0xbf04c7ac), which labels every notice like the latest registration of any event. */
+int play_state(u8 *sess, int state)
+{
+	struct meta *m = get_meta(); struct reg *r; u32 now; u8 status = state == 7 ? 1 : state == 9 ? 2 : 0;
+	if (!m) return old_play_state(sess, state);
+	if ((status == 1) != m->playing) {
+		now = uptime();
+		if (m->playing) m->pos += now - m->since;
+		m->since = now; m->playing = status == 1;
+	}
+	if (sess[148] == status) return 0;
+	sess[148] = status;
+	r = m->status;
+	if (r->sess != (u32 *)sess) r++;
+	if (r->sess == (u32 *)sess) send_change(r, PLAYBACK_STATUS);
+	return 0;
+}
+
+static NOINLINE void send_play_status(u8 *sess)
+{
+	struct meta *m = META; u32 len = 0xffffffff, pos = len; u8 *b = pdu_new(sess, 1, STABLE, 0x30);
+	if (!b) return;
+	if (m && m->known && m->tags[m->cur].secs) {
+		len = m->tags[m->cur].secs * 1000u;
+		pos = m->pos + (m->playing ? uptime() - m->since : 0);
+		if (pos > len) pos = len;
+	}
+	add_be16(b + 8, 9); add_be32(b + 8, len); add_be32(b + 8, pos); add_u8(b + 8, sess[148]);
+	pdu_send(sess, b);
+}
+
+static NOINLINE void answer(void *sess, int pdu, int ctype, int error)
+{
+	u8 *b = pdu_new(sess, 1, ctype, pdu);
+	if (!b) return;
+	add_be16(b + 8, ctype == REJECTED);
+	if (ctype == REJECTED) add_u8(b + 8, error);
+	pdu_send(sess, b);
+}
+
+static NOINLINE void register_track_change(void *sess)
+{
+	struct meta *m = get_meta(); u8 *b = event_pdu(sess, INTERIM, TRACK_CHANGED);
+	if (!b) return;
+	if (m) remember(m->track, sess);
+	pdu_send(sess, b);
+}
+
+static NOINLINE void register_play_status(void *sess, u8 *in)
+{
+	struct meta *m = get_meta();
+	old_vendor(sess, in, 0);
+	if (m) remember(m->status, sess);
+}
+
+/* p is the AV/C frame: the attribute count is at 18, the requested IDs follow. */
+static NOINLINE void send_attributes(void *sess, const u8 *p, u32 inlen)
+{
+	struct meta *m = META; struct tags *t = m && m->known ? &m->tags[m->cur] : 0;
+	u8 *b, *head, num[12]; void *sb; const u8 *s; u32 i, id, len, left, plen = 3, cnt = 0, n = inlen < 19 ? 0 : p[18];
+	if (inlen < 19 + 4 * n) { answer(sess, 0x20, REJECTED, INVALID_PARAMETER); return; }
+	if (!(b = pdu_new(sess, 1, STABLE, 0x20))) return;
+	sb = b + 8; left = room(sb);
+	/* Length and count are filled in last, so they match the text even if it changes meanwhile. */
+	head = *(u8 **)sb + *(u16 *)(b + 12);
+	add_be16(sb, 0); add_u8(sb, 0);
+	for (i = 0; i < (n ? n : 7); i++) {
+		id = n ? be32(p + 19 + 4 * i) : i + 1;
+		s = attr(t, id, num, &len);
+		if (!n && !len && id != 1) continue; /* the title is mandatory */
+		if (plen + 8 + len > left) break;
+		plen += 8 + len; cnt++;
+		add_be32(sb, id); add_be16(sb, 0x6a); add_be16(sb, len);
+		if (len) add_mem(sb, s, len);
+	}
+	head[0] = (plen - 2) >> 8; head[1] = plen - 2; head[2] = cnt;
+	pdu_send(sess, b);
+}
+
+/* Replaces the AVRCP vendor-command handler; anything it does not serve goes to the original. */
+void vendor(void *sess, u8 *in, int is_rsp)
+{
+	u8 *p = *(u8 **)(in + 8); u32 inlen = *(u16 *)(in + 12);
+	if (!is_rsp && inlen >= 10) {
+		switch (p[6]) {
+		case 0x10: *(u16 *)((u8 *)sess + 128) |= 1 << TRACK_CHANGED; break;
+		case 0x31:
+			if (inlen < 11) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
+			if (p[10] == TRACK_CHANGED) { register_track_change(sess); return; }
+			if (p[10] == PLAYBACK_STATUS) { register_play_status(sess, in); return; }
+			break;
+		case 0x50: break;
+		case 0x20: send_attributes(sess, p, inlen); return;
+		case 0x30: send_play_status(sess); return;
+		case 0x17: case 0x18: answer(sess, p[6], ACCEPTED, 0); return; /* character sets, battery level */
+		case 0x40: case 0x41: answer(sess, p[6], REJECTED, INVALID_PARAMETER); return; /* no reply is ever split */
+		default: answer(sess, p[6], REJECTED, INVALID_COMMAND); return;
+		}
+	}
+	old_vendor(sess, in, is_rsp);
+}

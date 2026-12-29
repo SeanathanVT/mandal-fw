@@ -10,11 +10,16 @@ The scan (no capstone needed, just arm-none-eabi-objdump):
      store is only attributed to the NAND controller when the base register provably
      holds base 0xC0150000 at that point (register liveness kills false positives).
   2. Every store into the command block is classified against the ground-truth opcode
-     table below. Anything unresolved or unrecognized fails closed.
+     table below. An unresolved or unrecognized opcode fails closed.
   3. Patch-site integrity: the two patched functions must begin with the no-op.
   4. Reachability: the original bodies of the two patched functions are dead code;
      the scan proves nothing outside them branches or points into them, then ignores
      the dangerous stores those bodies still contain.
+
+Limits: the sweep follows only a base address loaded straight from a literal pool. It
+misses a store through a copied, computed or movw/movt-built address, so a PASS holds for
+the 12 vendor drivers this was checked on (fwscf644..fwscf655), not for arbitrary code.
+adfu_dryrun.py accepts only those, by SHA-256.
 
 Ground truth (M3PL, docs/research/adfu-dump-design.md): the two NAND-content-changing
 issuers — erase 0xd060 (file 0x3fa0) and program 0x80 (file 0x4b44) — are byte-identical

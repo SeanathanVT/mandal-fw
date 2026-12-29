@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Patch the player's own apps so that song titles come from tags and albums play in track order.
+
+Design and evidence: docs/research/player-metadata.md. Talks to no device.
+Needs the arm-none-eabi binutils.
+
+Usage: player_patch.py <stock.fw> <outdir>
+Writes the four patched apps to <outdir>/apps, then runs repack.py, which
+builds and checks <outdir>/UPGRADE.HEX. Only firmware 20250704 is supported.
+"""
+
+import argparse
+import hashlib
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import fwu  # noqa: E402
+import repack  # noqa: E402
+
+SOURCES = ROOT / "patches" / "player_tags"
+# {app: (stock sha256, file offset of the title code, file offset of the UTF-8 branch)}
+APPS = {
+    "mengine.ap": ("bcd1295b25638599202175f85d00acdf37d6bf5df38655b7180f9cfda8c8353c", 0xC5D4, 0x15D0C),
+    "music.ap": ("e08155e7884fc184cf8c8e9943b24a12b9831eafd8c5e86d9741eb3e7da4d7e6", 0x2ADD4, 0x3890C),
+    "playlist.ap": ("6e0091a0283561d833e1291d92e8fc19d63f43405d98061664fa197ac371ddce", 0x185D4, 0x1C90C),
+    "mainmenu.AP": ("bc8622e062b93103b17dfe14e23293580aa1b6380ae993e9d2066834ef00c1a0", 0x175D4, 0x2410C),
+}
+TITLE_LEN = 14
+# A one-character UTF-8 tag makes the stock reader write to address 1. Always skip that code: bne to b.
+UTF8_BRANCH = (b"\x02\xd1", b"\x02\xe0")
+# {section in playlist.s: (file offset, bytes available)}
+SCAN = {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE)}
+# {file offset: (stock bytes, new bytes)} in playlist.ap
+SCAN_DATA = {
+    # The reader's spare field becomes the disc number.
+    0x19D16: (b"TENC", b"TPOS"),
+    0x19D2F: (b"TEN", b"TPA"),
+    0x1AC5D: (b"XXXXX", b"DISC\0"),
+    0x1AC6F: (b"\x05", b"\x04"),
+    0x1B322: (bytes(12), b"DISCNUMBER=\0"),
+    0x1B340: (b"\0", b"\x0b"),
+    # Compare the one-byte sort keys as unsigned: ldrsb to ldrb.
+    0x9C14: (b"\x76\x56", b"\x76\x5c"),
+    0x9C1A: (b"\xbf\x56", b"\xbf\x5c"),
+    0x9C28: (b"\x76\x56", b"\x76\x5c"),
+    0x9C2E: (b"\xbf\x56", b"\xbf\x5c"),
+}
+
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit("error: " + message)
+
+
+def assemble(source):
+    """{section: bytes}. The code has no absolute references, so it needs no linker."""
+    with tempfile.TemporaryDirectory() as tmp:
+        obj, binary = str(Path(tmp) / "p.o"), Path(tmp) / "p.bin"
+
+        def run(tool, *args):
+            return subprocess.run(["arm-none-eabi-" + tool, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+        run("as", "--fatal-warnings", str(SOURCES / source), "-o", obj)
+        require("RELOCATION RECORDS" not in run("objdump", "-r", obj), source + " needs a linker")
+        out = {}
+        for name in re.findall(r"\.p[0-9a-f]{8}\b", run("objdump", "-h", obj)) or [".text"]:
+            run("objcopy", "-O", "binary", "-j", name, obj, str(binary))
+            out[name] = binary.read_bytes()
+        return out
+
+
+def patch(name, stock):
+    """The patched app; the caller has checked the hash of the stock one."""
+    out = bytearray(stock)
+
+    def put(offset, new, room):
+        require(len(new) <= room, "%s: code at %#x is too large" % (name, offset))
+        out[offset:offset + len(new)] = new
+
+    def replace(offset, old, new):
+        require(stock[offset:offset + len(old)] == old, "unexpected bytes at %#x" % offset)
+        put(offset, new, len(old))
+
+    put(APPS[name][1], assemble("title.s")[".text"], TITLE_LEN)
+    replace(APPS[name][2], *UTF8_BRANCH)
+    if name == "playlist.ap":
+        for section, code in assemble("playlist.s").items():
+            put(SCAN[section][0], code, SCAN[section][1])
+        for offset, (old, new) in SCAN_DATA.items():
+            replace(offset, old, new)
+    return bytes(out)
+
+
+def stock_apps(fw):
+    """{app: bytes} from a stock .fw, with every hash checked."""
+    require(fw[:16] == fwu.FWU_SIG, "not a firmware package")
+    plain, _, _ = fwu.decrypt_body(fw, fwu.get_key(fw)[0])
+    files = dict(repack.FirmwareDB(plain).files("FWIM"))
+    for name, (digest, *_) in APPS.items():
+        require(hashlib.sha256(files.get(name, b"")).hexdigest() == digest, "%s is not from firmware 20250704" % name)
+    return {name: files[name] for name in APPS}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("fw", type=Path)
+    ap.add_argument("outdir", type=Path)
+    args = ap.parse_args()
+    apps = args.outdir / "apps"
+    stock = stock_apps(args.fw.read_bytes())
+    apps.mkdir(parents=True, exist_ok=True)
+    replace = []
+    for name, data in stock.items():
+        new = patch(name, data)
+        (apps / name).write_bytes(new)
+        print("%-12s %s  %d bytes changed" % (name, hashlib.sha256(new).hexdigest(), sum(a != b for a, b in zip(data, new))))
+        replace += ["--replace", "%s=%s" % (name, apps / name)]
+    sys.stdout.flush()
+    return subprocess.run([sys.executable, str(ROOT / "tools" / "repack.py"), str(args.fw), str(args.outdir), *replace]).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())
