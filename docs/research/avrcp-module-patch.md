@@ -86,7 +86,8 @@ receiver is connected (`0xbf04cf94`), so every connection starts as "stopped", a
 whenever a song is loaded and no sound is sent. The player also reports a pause, so the position stops if the connection was lost
 during a song. **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
 "paused" in its first answer. **Open fault:** in that capture the position was the song's full length (94 of 94 seconds), and stayed there
-when playback resumed, until the next song. The player had sent no new tags or position that the capture shows. The cause is not known.
+when sound started again, until the next song. The capture shows no new tags or position from the player in between. **Hypothesis:** the
+player's engine was not running, so the module served its old song. A capture of a song paused, disconnected and reconnected would confirm it.
 
 ### Shuffle and repeat
 
@@ -143,8 +144,8 @@ A new song completes up to five registrations, in this order: `TrackReachedEnd`,
 **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `trace` log): a Sonos registers for `NowPlayingContentChanged`. A new song
 completes `TrackChanged`, then `NowPlayingContentChanged`, and the Sonos registers for both again. It asks for the tags once, 16 ms after
 the notices. A laptop (BlueZ) registers for the position as well, and gets position 0, `TrackChanged` and `NowPlayingContentChanged` in this
-order within 9 ms, at all four new songs of a `btmon` capture. At the first of them, a notice with 4 seconds followed 56 ms later, and the
-position was back at 0 after another 26 ms. The start and end notices pass their emulator tests only.
+order within 9 ms, at all four new songs of a `btmon` capture. The first song of two captures
+also got a notice with 4 seconds 56 to 59 ms later, and was back at 0 within another 26 ms. The cause is not known. The start and end notices pass their emulator tests only.
 
 ### Service record
 
@@ -167,7 +168,8 @@ The reason is in the traces of
   So the record needs both.
 
 The new table is in the patch (`target_record`). The stock code that registers the record (`0xbf045b1c`) gets its address and length.
-Emulator tests only: the module's own SDP server returns all eight attributes, also in several parts to a receiver with a small limit.
+**Confirmed** (spare unit, 2026-12-29, version code `0x7070c`): a `btmon` capture of a new pairing shows both names. In the emulator, the module's own
+SDP server returns all eight attributes, also in several parts to a receiver with a small limit.
 
 ### Compared with the specification
 
