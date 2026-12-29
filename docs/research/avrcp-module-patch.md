@@ -136,7 +136,9 @@ A new song completes up to five registrations, in this order: `TrackReachedEnd`,
   it changes with every song. For a fixed list of several songs, a new song alone should not complete this event (6.9.5). A Pixel 4
   sends it with every song as well (Koensayr, Trace 82).
 
-Emulator tests only.
+**Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `trace` log): a Sonos registers for `NowPlayingContentChanged`. A new song
+completes `TrackChanged`, then `NowPlayingContentChanged`, and the Sonos registers for both again. It asks for the tags once, 16 ms after
+the notices. The other three notices pass their emulator tests only.
 
 ### Service record
 
