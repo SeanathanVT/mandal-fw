@@ -69,5 +69,5 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 8. ~~Phase 5 test with a new alarm sound~~ Dropped 2026-12-29 ([first-patch.md](first-patch.md)): the player patch (item 12) is the first patch.
 9. ~~Module identification: capture `btmon`~~ Done 2026-12-25 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 10. Finish the metadata checks on the spare unit with the second version of `meta` (installed 2026-12-29): play status, position, track changes, a resumed track, non-English tags, and long playback. `dump` and `meta` were flashed on 2026-12-29 ([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)). The original module firmware is gone from that unit, because a new image erases the old one at its first start. Any further flash needs its own approval.
-11. Compare the [first song's delay](avrcp-module-patch.md#changes-in-meta) on a Sonos with the same test from a phone.
+11. Connect a Sonos while a song already plays, to test the cause of the [first song's delay](avrcp-module-patch.md#changes-in-meta).
 12. Player patch ([player-metadata.md](player-metadata.md#the-patch)): installed on the spare unit 2026-12-29; titles and album order are right. Still open: confirm the revert, which completes the Phase 5 test.

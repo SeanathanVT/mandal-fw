@@ -138,8 +138,11 @@ within a track makes the position wrong.
 - **A Sonos shows the first song late, together with its sound.** After connecting, both start about 14 to 18 seconds into the
   first song (human timing), also when the player was connected for 88 seconds before it. The log shows the Sonos asking for the
   tags and getting them within 30 ms of the song's notice. In the second `btmon` capture, the first song's audio leaves the
-  player within 0.5 seconds of its notice. So the delay is in the Sonos. **Hypothesis:** the player's silent stream between
-  connecting and the first song causes it. A phone that starts its first song much faster on the same Sonos would support that.
+  player within 0.5 seconds of its notice. A phone plays its first song on the same Sonos almost at once.
+  **Confirmed** (static analysis): the module opens the audio stream 2 seconds after any receiver connects, whether or not
+  music plays (`0xbf03f94c`, called every 10 ms from `0xbf03fd44`), and suspends it when its line input stops. **Hypothesis:**
+  the silence sent before the first song makes the Sonos slow to react. A quick start with a song already playing when the Sonos
+  connects would confirm it.
 
 The two captures are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
 
