@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). The `dump` image runs on the spare unit; `meta` has not run on hardware. Next: flash `meta` on the spare unit ([module-flash.md](../module-flash.md)), and the Phase 4 stock reflash test.)
+Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It runs on the spare unit, and a Sonos shows title and artist. Next: finish the metadata checks on the spare unit, and the Phase 4 stock reflash test.)
 
 ## Confirmed
 
@@ -63,4 +63,4 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 7. Phase 4 test: run the recovery paths in [recovery.md](../recovery.md) §5 on a healthy unit and record the outcome in §6.
 8. Phase 5 test: flash the patched `UPGRADE.HEX` (new `alarm1.mp3`), confirm the alarm sound and the revert ([first-patch.md](first-patch.md)).
 9. ~~Module identification: capture `btmon`~~ Done 2026-12-25 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
-10. Flash `meta` on the spare unit ([module-flash.md](../module-flash.md) step 8). `dump` was flashed and the module's flash was read (2026-12-29). The original module firmware is gone from that unit, because a new image erases the old one at its first start ([avrcp-module-patch.md](avrcp-module-patch.md#backup-and-recovery-2026-12-25)). Flashing `meta` needs another exception to hard rule 2 and its own approval.
+10. Finish the metadata checks on the spare unit: album, track changes, a resumed track, non-English tags, and long playback. `dump` and `meta` were flashed on 2026-12-29 ([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)). The original module firmware is gone from that unit, because a new image erases the old one at its first start. Any further flash needs its own approval.

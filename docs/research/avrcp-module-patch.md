@@ -1,7 +1,7 @@
 # AVRCP module patch
 
 A patch to the ATS2851 module firmware that serves track metadata over AVRCP. It is built and passes
-its emulator tests. **The metadata patch has not run on hardware, and nothing here is approved for flashing**; see
+its emulator tests. **It runs on one spare unit, and a Sonos shows its track info. Nothing here is approved for flashing another unit**; see
 [Gates](#gates-before-any-flash).
 
 Date: 2026-12-26. Target image: the A09/A16 `btupg.hex` (7.7.0_2211110908, sha256 `83518a9a…`),
@@ -72,6 +72,18 @@ host finishes sending a track. `0x32` (elapsed time) is out of scope.
   tags with a UTF-8 byte-order mark through, and converts anything else through a code page. It encodes
   surrogates one by one and can cut a character at the field limit, so the module code repairs the text.
   Characters above U+FFFF, such as emoji, become `?`.
+
+**Confirmed** (spare unit, 2026-12-29):
+
+- A Sonos shows title and artist from the player (human field test). The stock player showed none
+  ([STATUS.md](STATUS.md)).
+- In a `btmon` capture, the module accepts the `TrackChanged` registration and answers GetElementAttributes. The
+  stock module did not offer `TrackChanged`. Audio ran for 104 seconds with no gap over 0.25 seconds.
+- In that capture the replies held no attributes, also 6 seconds after playback started. **Hypothesis:** the
+  player sends tags only when it opens a track while connected (`mengine.ap` `0x115800` checks the connection
+  first), so a resumed track has none. A capture of a resumed track and then a newly opened one would confirm it.
+
+Cover art is not possible with this patch: the player's `0x31` command carries only text and the total time.
 
 ## Changes in `dump`
 
@@ -206,4 +218,5 @@ Each step needs the human's approval and stops the sequence if it fails. Each ne
 2. The original, rebuilt by `module_check.py --restore`: Bluetooth works as it did before `dump`. This proves the
    way back, for as long as the module starts and accepts upgrades. It needs a backup through the board, so the
    spare unit cannot do it.
-3. `meta`: a receiver shows title, artist and album, and follows track changes.
+3. `meta`: a receiver shows title, artist and album, and follows track changes. **Installed** on the spare unit;
+   title and artist appear on a Sonos.

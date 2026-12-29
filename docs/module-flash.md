@@ -1,7 +1,7 @@
 # Flashing the Bluetooth module (spare unit only)
 
 How to install the `dump` image on a spare M3PL, check its Bluetooth module, and then try the track
-metadata patch. **Steps 1 to 6 have run on one spare unit (2026-12-29). Steps 7 and 8 have not.** What the images
+metadata patch. **All steps except 7 have run on one spare unit (2026-12-29).** What the images
 change, and why:
 [avrcp-module-patch.md](research/avrcp-module-patch.md).
 
@@ -26,6 +26,8 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
   writes slot 0. During that flash, slot 0 has no boot code. Only the chip's boot ROM decides whether the module
   still starts after a power cut then, and nobody has read that ROM
   ([details](research/avrcp-module-patch.md#backup-and-recovery-2026-12-25)).
+- Disconnect every Bluetooth device before a flash, and turn off Bluetooth on paired ones so that they do not
+  reconnect. On the spare unit, `meta` failed once, probably with a laptop connected, and installed with nothing connected.
 - Restart the player right before each flash, and play nothing in between. The module can crash if it runs
   out of memory during an upgrade.
 - At any **Stop**, change nothing more on the player and keep every file.
@@ -209,8 +211,10 @@ Repeat step 3 with `original.hex`, then step 4. Bluetooth should behave exactly 
 
 ## 8. Flash `meta`
 
-Repeat step 3 with `meta.hex`, then step 4. Play a tagged track to a receiver that shows metadata. The
-title, artist and album should appear and follow track changes.
+Repeat step 3 with `meta.hex`, then step 4. Connect a receiver that shows metadata, then choose a tagged track
+from the file list. The title, artist and album should appear and follow track changes. There is no cover art.
+
+A Linux laptop is a poor receiver for this test: BlueZ closed the control channel after about 3.5 seconds.
 
 ## Undo
 
