@@ -32,8 +32,7 @@ resolves it by name). Stock file is ID3v2.3 with a TIT2 tag; the player's own su
 
 Why it is low-risk: media file, decoded by the same player that ships it; no fixed-size or
 offset constraint in the LFI (per-file length is a u32, data zero-padded to 512 B, checksums
-recomputed at build); revert = re-run without `--replace`, or reflash stock
-([recovery.md](../recovery.md)).
+recomputed at build); revert = re-run without `--replace`.
 
 Residual risk: if `alarm.ap` rejects the replacement's format, the alarm may stay silent until
 reflash — the rest of the firmware is untouched. **Hypothesis** that any in-range MP3 plays;
@@ -41,14 +40,14 @@ would confirm: the flash test.
 
 ## Rebuild + flash procedure
 
-1. `python3 tools/repack.py '<stock.fw>' work/patched --replace alarm1.mp3=/path/to/new.mp3`
+1. `python3 tools/repack.py '<stock.fw>' work/patched --from-device <lfi_full.bin> --replace alarm1.mp3=/path/to/new.mp3`,
+   with the backup of the unit to flash ([why](firmware-map.md#touch-controller-firmware))
    — prints replaced names, verifies the LFI and replays the updater checks, writes
    `UPGRADE.HEX` (exits nonzero on any failure).
 2. Copy `UPGRADE.HEX` to the root of the player's internal disk (MSC mode).
-3. On the player: Tools → Firmware upgrade. It decrypts, checks the NAND ID, writes, reads
-   back and verifies before reporting success.
-4. Set an alarm and listen for the new sound. Revert: repeat 1–3 with the stock file, or
-   reflash stock per [recovery.md](../recovery.md).
+3. Write it to the player. **Blocked:** the menu for this is hidden on the M3PL
+   ([recovery.md](../recovery.md#2-on-device-self-update-upgradehex)).
+4. Set an alarm and listen for the new sound. Revert: repeat 1–3 without `--replace`.
 
 ## Verification already done (script, not device)
 
@@ -64,6 +63,6 @@ would confirm: the flash test.
 - ~~The read-only ADFU dry-run backup (hard rule 2) is the current prerequisite~~ **Done
   2026-12-23:** the complete backup is verified (`work/2026-12-23T20-32-36/lfi_full.bin`,
   sha256 `7bd8be19…908`; [firmware-manifest.md](../firmware-manifest.md)). The prerequisite
-  is satisfied; the flash may proceed.
+  is satisfied for that unit. The [stock reflash test](../recovery.md#5-stock-reflash-test) comes first.
 - Otherwise nothing agent-side. The human runs steps 1–4; outcome recorded in
   [recovery.md](../recovery.md) §6 and STATUS.md.

@@ -42,6 +42,10 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 
 - **Player tag path mapped, patch built and emulated** ([player-metadata.md](player-metadata.md), 2026-12-29): the player overwrites every song title with the file name, and sorts albums by it when track numbers are UTF-16. [`tools/player_patch.py`](../../tools/player_patch.py) fixes both in four apps. Not run on hardware.
 
+- **The stock package can overwrite the touch controller's firmware** ([firmware-map.md](firmware-map.md#touch-controller-firmware), 2026-12-29): at startup the player writes `ctsxx.bin` to the chip when the versions differ, and the package holds an older version than the units. Images for flashing must be built with `--from-device`. This replaces the 2026-12-24 decision to build from the stock files by default.
+
+- **The main firmware upgrade menu is hidden on the M3PL** ([recovery.md](../recovery.md#2-on-device-self-update-upgradehex), 2026-12-29): the code is there, but no menu lists it. The path in earlier notes came from the A02.
+
 ## Open
 
 - Exact SoC part and ARM core: the vendor page names an Actions 2157 ([platform.md](platform.md)). ATJ2157 / Cortex-M4F is a strong Hypothesis; an `adfu_info` chip query would confirm it.
@@ -62,7 +66,7 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 4. ~~Device's current firmware version~~ Done 2026-12-19: `Ver: AGP-M3-V1.0`, `Date: 2025-07-04` — matches the analyzed 20250704 build.
 5. ~~Decide on REA install~~ **Done 2026-12-19** ([rea.md](rea.md)); MCP tools need an OpenCode restart to appear in a session started before the install.
 6. ~~ADFU dry-run device session~~ **Done 2026-12-23:** complete read-only backup verified (`work/2026-12-23T20-32-36/lfi_full.bin`, 96,213 sectors, sha256 `7bd8be19…908`), the hard-rule-2 prerequisite for items 7-8 satisfied. The session-paths + read-sizing fixes merged in PR #5 (`00bc8ac`); unit tests 32/32.
-7. Phase 4 test: run the recovery paths in [recovery.md](../recovery.md) §5 on a healthy unit and record the outcome in §6.
+7. Phase 4 test: back up the spare unit, then run the [stock reflash test](../recovery.md#5-stock-reflash-test) with an image built from that backup. The backup is done (2026-12-29, identical to the earlier units). The flash is blocked: the upgrade menu is hidden, so it needs a USB writer.
 8. Phase 5 test: flash the patched `UPGRADE.HEX` (new `alarm1.mp3`), confirm the alarm sound and the revert ([first-patch.md](first-patch.md)).
 9. ~~Module identification: capture `btmon`~~ Done 2026-12-25 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 10. Finish the metadata checks on the spare unit with the second version of `meta` (installed 2026-12-29): play status, position, track changes, a resumed track, non-English tags, and long playback. `dump` and `meta` were flashed on 2026-12-29 ([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)). The original module firmware is gone from that unit, because a new image erases the old one at its first start. Any further flash needs its own approval.

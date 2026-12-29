@@ -9,6 +9,7 @@ import struct
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import player_patch as pp
@@ -379,6 +380,14 @@ class TestLibrary(unittest.TestCase):
 
 @unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
 class TestPatch(unittest.TestCase):
+    def test_backup_must_hold_the_stock_apps(self):
+        files = [(name, data.ljust(len(data) + 100, b"\0")) for name, data in STOCK_APPS.items()]
+        with mock.patch.object(pp.repack, "lfi_device_files", lambda lfi: files):
+            pp.check_device(b"", STOCK_APPS)
+            files[2] = (files[2][0], PATCHED_APPS[files[2][0]])
+            with self.assertRaises(SystemExit):
+                pp.check_device(b"", STOCK_APPS)
+
     def test_only_the_listed_places_change(self):
         for name, stock in STOCK_APPS.items():
             spans = [(pp.APPS[name][1], pp.TITLE_LEN), (pp.APPS[name][2], 2)]

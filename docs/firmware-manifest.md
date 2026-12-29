@@ -31,7 +31,7 @@ Built by `tools/repack.py`; all checks script-verified ([INVESTIGATION.md](INVES
 |---|---|---|---|
 | M3PL `repacked.fw` (no-op) | `2fb58b38bce3f8c3237c12015e60d023c1afdf4a401244f6e6109490a466bc87` | 51,116,032 | byte-identical to stock |
 | M3PL `FWIMAGE.FW` (LFI) | `8b9a6eb73bdb1695bc74ab1cf6e605c4c5f0df0e0513905f23fad6fcaec82029` | 49,255,936 | dir sum `0x6eaec5ff`, 141 files |
-| M3PL `UPGRADE.HEX` | `04767f8f83b7d06db4e96fbc21abea736cdfd649f6cd7c6e6cc71dc8573375e0` | 49,299,456 | updater-check replay passes; device acceptance pending (Phase 4/5) |
+| M3PL `UPGRADE.HEX` | `04767f8f83b7d06db4e96fbc21abea736cdfd649f6cd7c6e6cc71dc8573375e0` | 49,299,456 | updater-check replay passes. Do not flash it: it holds older [touch controller firmware](research/firmware-map.md#touch-controller-firmware) |
 | A02 `FWIMAGE.FW` (control) | `221e6b23e2fb3c7ab25c855fa321c278703f8dc6b060d9f4aa92d00c17c2c462` | 58,980,352 | dir sum `0x3f85b825` = a02-os `STOCK_LFI_DIR_SUM` read from a real player's NAND |
 
 ## Device backup (ADFU dry-run, 2026-12-23)

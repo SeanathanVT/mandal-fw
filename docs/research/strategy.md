@@ -28,7 +28,7 @@ The update container is fully understood without touching the device:
   against the AGPTEK A02 stock firmware and the a02-os hash pins. **Confirmed.**
 - **Body:** SQLite firmware database; `FileTable` holds 174 files (141 `FWIM` modules,
   `ADFUS` loader, per-NAND tables). **Confirmed.**
-- **On-device updater:** `FWIM/fwupdate.AP` (76,800 B) and `FWIM/FWDec.al` are present in
+- **On-device updater** (its menu is [hidden on the M3PL](../recovery.md#2-on-device-self-update-upgradehex)): `FWIM/fwupdate.AP` (76,800 B) and `FWIM/FWDec.al` are present in
   the M3PL — the same pair a02-os reversed on the A02: Tools → Firmware upgrade →
   `tools.ap` finds `UPGRADE.HEX` in the internal-disk root → `fwupdate.AP` decrypts it via
   `FWDec.al`, extracts `FWIMAGE.FW` (the LFI) + `FLASH_ID.BIN`, checks the NAND ID, writes
