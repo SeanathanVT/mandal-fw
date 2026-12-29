@@ -64,6 +64,25 @@ Three faults of the stock image are fixed (**Confirmed** in its code):
 New tags replace the old ones in one step when the player has sent all of them, so a query during a track change
 never returns a blank or mixed track. `TrackChanged` reports `0xffffffffffffffff` until the first track is known.
 
+### Compared with the specification
+
+Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AVRCP.ICS.p20` (Table 7), for a category 1 Target:
+
+| Requirement | Status | `meta` |
+|---|---|---|
+| GetCapabilities, GetElementAttributes, GetPlayStatus, RegisterNotification | Mandatory | Yes |
+| `PlaybackStatusChanged`, `TrackChanged` | Mandatory | Yes |
+| Title attribute | Mandatory | Yes |
+| Continue and abort | Mandatory | Always rejected, because no reply is split |
+| SetAddressedPlayer, `AddressedPlayerChanged`, `AvailablePlayersChanged` | Mandatory | **No** |
+| Player list: GetFolderItems, GetTotalNumberOfItems, on a browsing channel | Mandatory | **No** |
+| `PlaybackPositionChanged`, player settings, group navigation, browsing, cover art | Optional | No |
+
+So `meta` is not fully compliant. SetAddressedPlayer and its two events need only fixed answers for a single player.
+The player list needs a second L2CAP channel in Enhanced Retransmission Mode. **Hypothesis:** the module's stack cannot
+open one without new code. Its log strings name a handler for one channel option, the MTU (`l2cap_br_conf_opt_mtu`),
+and none for retransmission modes. Disassembly of the channel setup would confirm it.
+
 **The position is the module's own clock.** It starts at each track change and stops on pause. The module accepts an
 elapsed time from the player (`0x32`), but no sender was found in the player's applications (20250704), so seeking
 within a track makes the position wrong.
@@ -92,7 +111,7 @@ within a track makes the position wrong.
   the patch passes on take up to 56 bytes more than in the stock image, on a 1,536-byte stack.
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 258 bytes.
-- **The host sends UTF-8.** `mengine.ap` (`0x115aa0`) converts UTF-16 tags to UTF-8 (`0x115ba8`), passes
+- **The host sends UTF-8.** `mengine.ap` (`0x1a1718a0`) converts UTF-16 tags to UTF-8, passes
   tags with a UTF-8 byte-order mark through, and converts anything else through a code page. It encodes
   surrogates one by one and can cut a character at the field limit, so the module code repairs the text.
   Characters above U+FFFF, such as emoji, become `?`.
@@ -108,16 +127,12 @@ within a track makes the position wrong.
   adding that time itself, or needs something else from the module.
 - **The first notice comes with the first song.** The player opens the audio stream on connecting and sends
   silence. The replies hold no attributes until a song starts.
-- **The title is always the file name.** **Confirmed** (`mengine.ap` 20250704, sha256 `bcd1295b2563…`, file offset
-  `0xc5ce`): the player reads the title tag (`TIT2`), then writes the file name over it without a check. It fills in
-  artist, album and genre only when they are empty. The same code is in `music.ap` (`0x2adce`), `playlist.ap`
-  (`0x185ce`) and `mainmenu.AP` (`0x175ce`). The module cannot correct this, because it never receives the tag.
-- **The player can read track numbers.** **Confirmed** (same code): its tag reader has a slot for `TRCK`, which
-  `mengine.ap` leaves unused (`0x1159f2`).
-- **The player cuts the text before it sends it.** `mengine.ap` (`0x115aa0`) reads at most 92 bytes of UTF-16 for the
-  title, 52 for the artist and album and 20 for the genre. That is about 45, 26 and 10 characters.
+- **The title is always the file name, and the player cuts long text.** Both happen in the player, before the module
+  gets the text. Cause, limits and a player patch: [player-metadata.md](player-metadata.md).
+- **The second version of `meta` runs** (version code `0x70704`). A Sonos shows title, artist and album. Play status,
+  position and the other new answers have not been checked on hardware.
 
-These results are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
+The two captures are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
 
 Cover art is not possible with this patch: the player's `0x31` command carries only text and the total time.
 
@@ -254,5 +269,5 @@ Each step needs the human's approval and stops the sequence if it fails. Each ne
 2. The original, rebuilt by `module_check.py --restore`: Bluetooth works as it did before `dump`. This proves the
    way back, for as long as the module starts and accepts upgrades. It needs a backup through the board, so the
    spare unit cannot do it.
-3. `meta`: a receiver shows title, artist and album, and follows track changes. **Installed** on the spare unit;
-   title and artist appear on a Sonos.
+3. `meta`: a receiver shows title, artist and album, and follows track changes. **Installed** on the spare unit, second
+   version; all three appear on a Sonos.

@@ -130,6 +130,8 @@ The banked code, which holds the track-info sender, is absent from it.
 
 ### Track metadata path
 
+How the player gets the tags from the file: [player-metadata.md](player-metadata.md).
+
 **Confirmed** (raw Thumb-2 disassembly, firmware 20250704):
 
 1. `mengine.ap` (base `0x10e000`) copies four tag strings into a shared buffer at `0x304e00`

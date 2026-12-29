@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It runs on the spare unit, and a Sonos shows title and artist. Next: finish the metadata checks on the spare unit, and the Phase 4 stock reflash test.)
+Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is built and passes its emulator tests ([avrcp-module-patch.md](avrcp-module-patch.md)). It runs on the spare unit, and a Sonos shows title, artist and album. A player patch for song titles and album order is built and passes its emulator tests ([player-metadata.md](player-metadata.md)). Next: the Phase 4 stock reflash test.)
 
 ## Confirmed
 
@@ -40,6 +40,8 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 
 - **Module backup tools built and emulated** ([module-recovery.md](module-recovery.md#offline-checks), 2026-12-26): [`tools/module_shell.py`](../../tools/module_shell.py) reads the flash through the debug shell, and the emulated A09/A16 shell code answers its commands. [`tools/module_adfu.py`](../../tools/module_adfu.py) reads it over USB in recovery mode with a read-only RAM program; the boot ROM side is simulated. Not run on hardware. No tool writes the module's flash through the board.
 
+- **Player tag path mapped, patch built and emulated** ([player-metadata.md](player-metadata.md), 2026-12-29): the player overwrites every song title with the file name, and sorts albums by it when track numbers are UTF-16. [`tools/player_patch.py`](../../tools/player_patch.py) fixes both in four apps. Not run on hardware.
+
 ## Open
 
 - Exact SoC part and ARM core: the vendor page names an Actions 2157 ([platform.md](platform.md)). ATJ2157 / Cortex-M4F is a strong Hypothesis; an `adfu_info` chip query would confirm it.
@@ -63,5 +65,5 @@ Last updated: 2026-12-29 (The AVRCP metadata patch for the ATS2851 module is bui
 7. Phase 4 test: run the recovery paths in [recovery.md](../recovery.md) §5 on a healthy unit and record the outcome in §6.
 8. Phase 5 test: flash the patched `UPGRADE.HEX` (new `alarm1.mp3`), confirm the alarm sound and the revert ([first-patch.md](first-patch.md)).
 9. ~~Module identification: capture `btmon`~~ Done 2026-12-25 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
-10. Flash the second version of `meta` (play status, position, an answer to every request), then finish the metadata checks on the spare unit: album, track changes, a resumed track, non-English tags, and long playback. `dump` and `meta` were flashed on 2026-12-29 ([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)). The original module firmware is gone from that unit, because a new image erases the old one at its first start. Any further flash needs its own approval.
-11. Main firmware: keep the title tag instead of the file name ([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)). The edit can be built and checked offline. Flashing it waits for the Phase 4 stock reflash test (item 7).
+10. Finish the metadata checks on the spare unit with the second version of `meta` (installed 2026-12-29): play status, position, track changes, a resumed track, non-English tags, and long playback. `dump` and `meta` were flashed on 2026-12-29 ([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)). The original module firmware is gone from that unit, because a new image erases the old one at its first start. Any further flash needs its own approval.
+11. Player patch ([player-metadata.md](player-metadata.md#the-patch)): flash it on the spare unit after the Phase 4 stock reflash test (item 7), rebuild the library, then check titles and album order.
