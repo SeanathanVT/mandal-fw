@@ -2,8 +2,8 @@
 """WRITES THE PLAYER'S FLASH: replace the firmware image (LFI) over USB recovery (ADFU).
 
 Port of the a02-os writer. Only the image is written, never the boot records. The image
-must match the unit's own backup everywhere except the apps that tools/player_patch.py
-changes, which also keeps the unit's touch controller firmware.
+must match the unit's own backup everywhere except the apps and the version text that
+tools/player_patch.py changes, which also keeps the unit's touch controller firmware.
 
 Before the first write the whole image is read from the unit and compared with the backup.
 After it, the image is read back and compared, and written again on a mismatch. The final
@@ -54,7 +54,7 @@ Only if the player was already unplugged or switched off: put it in USB recovery
 
 
 def check_image(image: bytes, backup: bytes) -> list[str]:
-    """Names of the apps that differ; raises ValueError on any other difference."""
+    """Names of the files that differ; raises ValueError on any other difference."""
     repack.parse_lfi(image)
     entries = repack.parse_lfi(backup)
     if len(image) != len(backup) or len(backup) != repack.lfi_device_extent(backup):
@@ -68,9 +68,12 @@ def check_image(image: bytes, backup: bytes) -> list[str]:
         if image[start:end] == backup[start:end]:
             continue
         changed.append(name)
+        checksum = 0x200 + i * 0x20 + 0x1C
         if name.upper() in PATCHED_APPS:
-            checksum = 0x200 + i * 0x20 + 0x1C
             spans += [(start, end), (checksum, checksum + 4)]
+        elif name.upper() == player_patch.CONFIG.upper():
+            first, last = player_patch.version_span(backup[start:end])
+            spans += [(start + first, start + last), (checksum, checksum + 4)]
     for start, end in spans:
         allowed[start:end] = image[start:end]
     if allowed != image:
@@ -169,7 +172,7 @@ def flash(runner, db, files, image: bytes, backup: bytes, workdir: Path, retry=N
         except ValueError as e:
             adfu_dryrun._stop("refusing this image: %s" % e)
         print("image sha256 %s" % repack.sha256(image))
-        print("changed apps: %s" % (", ".join(changed) or "none"))
+        print("changed files: %s" % (", ".join(changed) or "none"))
         call, session = prepare(runner, db, files, image, backup, workdir, retry)
         advice = KEEP_ON
         # actions_dump inherits this, so Ctrl-C cannot cut a transfer short

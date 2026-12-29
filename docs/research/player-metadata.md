@@ -70,6 +70,11 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 
 Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
 
+**Version text.** System Info shows `MDL-` and the value of `--version` (default `dev`) instead of `AGP-M3-V1.0`. The date stays
+`2025/07/04`, so it still names the stock firmware below the patch. **Confirmed** (static): both texts are entries `0x94` and
+`0x95` of `config.bin`, and among the `.ap` apps only the About screens of `setting.ap` read them (`0x180a15c6`, `0x182612fc`). The new
+text stays inside the 12 bytes of the old one, so it holds at most 11 characters. **Hypothesis:** the screen shows it; would confirm: a flash.
+
 - A song without a track number uses the digits that start its file name. Without those, it sorts after the others by title.
 - The sort number is one byte. Discs mix if one before the last has more than 36 tracks, and numbers above 254 count as 254.
 - The AVRCP specification asks a player without a title to identify the track in another way (1.6.3, Appendix E). The

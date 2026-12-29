@@ -14,9 +14,19 @@ import repack
 from test_adfu_dryrun import _dryrun_db, _files, _hexdump, _hw_scan_out, _quiet
 
 
+def _config(version=b"AGP-M3-V1.0", other=b"\x01"):
+    """A config.bin with only the version entry filled in."""
+    config = bytearray(1536)
+    struct.pack_into("<II", config, 16 + 0x94 * 8, 1300, 12)
+    config[1300:1312] = version.ljust(12, b"\0")
+    config[1312:1313] = other
+    return bytes(config)
+
+
 def _lfi(**changed):
-    """A small image: a patched app, the touch firmware and the app that installs it."""
-    files = {"MUSIC.AP": b"\x11" * 1024, "CTSXX.BIN": b"\x07" * 512, "CONFIG.AP": b"\x22" * 512}
+    """A small image: a patched app, the version text, the touch firmware and the app that installs it."""
+    files = {"MUSIC.AP": b"\x11" * 1024, "CTSXX.BIN": b"\x07" * 512, "CONFIG.AP": b"\x22" * 512,
+             "CONFIG.BIN": _config()}
     files.update({k.replace("_", "."): v for k, v in changed.items()})
     return repack.build_lfi(_dryrun_db(), files=list(files.items()))
 
@@ -143,6 +153,15 @@ class TestFlash(unittest.TestCase):
             player = FakePlayer(current)
             self.flash(player, image=self.backup)
             self.assertEqual(player.finalized, [self.backup])
+
+    def test_only_the_version_text_of_config_bin_may_change(self):
+        image = _lfi(MUSIC_AP=b"\x33" * 1024, CONFIG_BIN=_config(b"MDL-0.5.0"))
+        player = FakePlayer(self.backup)
+        self.flash(player, image=image)
+        self.assertEqual(player.finalized, [image])
+        player = FakePlayer(self.backup)
+        self.stops(player, "CONFIG.BIN", image=_lfi(CONFIG_BIN=_config(b"MDL-0.5.0", b"\x02")))
+        self.assertEqual(player.calls, [])
 
     def test_refuses_other_changes_in_the_image(self):
         broken = bytearray(self.patched)
