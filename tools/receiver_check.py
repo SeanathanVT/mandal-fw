@@ -293,7 +293,8 @@ class Check:
         self.r.pump(9)
         at = [(t, struct.unpack(">I", v)[0]) for t, ctype, event, v in self.r.events if event == POSITION and ctype == 13]
         state = self.r.status()[2]
-        self.result("A song that plays is reported as playing", state == 1, STATES.get(state, str(state)))
+        told = self.r.values.get(STATUS, b"\xff")[0]
+        self.result("A song that plays is reported as playing", state == told == 1, "answer: %s, notice: %s" % (STATES.get(state, state), STATES.get(told, told)))
         steps = [(b[0] - a[0], (b[1] - a[1]) / 1000) for a, b in zip(at, at[1:])]
         self.result("Progress display", len(at) >= 3 and all(1.4 < t < 3 and abs(t - p) < 0.6 for t, p in steps),
                     "%d updates, positions %s s" % (len(at), " ".join("%.1f" % (p / 1000) for _, p in at)))

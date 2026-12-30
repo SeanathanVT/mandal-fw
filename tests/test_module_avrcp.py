@@ -1125,6 +1125,11 @@ class TestMetadata(unittest.TestCase):
             self.assertEqual(self.m.play_state(state), [])
         self.assertEqual(self.m.play_state(7), [(5, 13, 0x31, b"\1\1")])
 
+    def keep_session(self, session):
+        """frame() clears the session; the firmware does not."""
+        write = self.m.write
+        return lambda address, data: None if address == session and len(data) == 256 else write(address, data)
+
     def test_a_receiver_that_connects_during_a_song_is_told_it_plays(self):
         """Its AVRCP channel can open after the sound has started. The firmware tells only open channels about that."""
         def register(label, session):
@@ -1135,10 +1140,30 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(register(4, late), [b"\1\0"], "sound without a song")
         self.m.track(b"One", seconds=100)
         self.m.settings()
-        self.m.work()
+        with mock.patch.object(self.m, "write", self.keep_session(late)):
+            self.m.avrcp(0x30, b"", session=late)  # a poll before the notice
+        self.assertEqual(self.m.work(), [(4, 13, 0x31, b"\1\1")], "a receiver that only waits for notices")
+        register(4, late)
+        self.m.track(b"Two", seconds=100)
+        self.assertEqual(self.m.work(), [], "already known")
         self.assertEqual((self.m.play_status()[2], register(4, late)), (1, [b"\1\1"]))
         self.m.settings(paused=True)
         self.assertEqual(self.m.work() + self.m.play_state(9, late), [(4, 13, 0x31, b"\1\2")], "one notice")
+
+    def test_a_song_that_goes_on_after_a_reconnect_is_announced(self):
+        """The first answer is "paused", and the player's report comes later. The firmware may stay silent."""
+        self.volume_callbacks()
+        self.m.track(b"One", seconds=100)
+        self.m.settings(paused=True)
+        self.m.work()
+        with mock.patch.object(self.m, "write", self.keep_session(SESSION)):
+            self.assertEqual([r[3] for r in self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3, label=4)], [b"\1\2"])
+            self.ask_position(2, label=6)
+            self.m.work()
+            self.m.settings()
+            self.m.seconds(30)
+            self.assertEqual(self.m.work(), [(4, 13, 0x31, b"\1\1"), (6, 13, 0x31, b"\5" + struct.pack(">I", 30000))])
+            self.assertEqual(self.m.play_state(7), [], "already known")
 
     def test_a_pause_reported_after_the_registration_is_announced(self):
         """The player sends a paused song only after the connection, so the first answer can be too early."""
@@ -1150,8 +1175,7 @@ class TestMetadata(unittest.TestCase):
         self.m.settings(paused=True)
         self.assertEqual(self.m.work(), [], "no song yet")
         self.m.track(b"One", seconds=100)
-        self.m.settings()
-        self.assertEqual(self.m.work(), [], "a song that is about to play")
+        self.assertEqual(self.m.work(), [], "a song without sound")
         self.m.settings(paused=True)
         self.assertEqual(self.m.work(), [(4, 13, 0x31, b"\1\2"), (6, 13, 0x31, b"\1\2")])
         self.assertEqual([r[3] for r in register(4)], [b"\1\2"])

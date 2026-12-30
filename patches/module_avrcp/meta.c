@@ -95,7 +95,7 @@ static u8 setting(u8 mode, u32 id) { return 1 + (id == REPEAT_ATTRIBUTE ? mode &
 static u8 play_status(u8 *sess)
 {
 	struct meta *m = META;
-	if (m && m->known && m->playing) sess[148] = PLAYING;
+	if (m && m->known && m->playing) return PLAYING;
 	return sess[148] == STOPPED && m && m->known ? PAUSED : sess[148];
 }
 
@@ -133,7 +133,10 @@ static NOINLINE u8 *event_pdu(u8 *sess, int ctype, int event)
 	add_be16(b + 8, sizes[event]);
 	add_u8(b + 8, event);
 	if (event == TRACK_CHANGED) { add_be32(b + 8, id); add_be32(b + 8, id); }
-	else if (event == PLAYBACK_STATUS) add_u8(b + 8, play_status(sess));
+	else if (event == PLAYBACK_STATUS) {
+		if (play_status(sess) == PLAYING) ((u8 *)sess)[148] = PLAYING; /* not for a poll, which must not replace the notice */
+		add_u8(b + 8, play_status(sess));
+	}
 	else if (event == POSITION_CHANGED) add_be32(b + 8, position(m));
 	else if (event == BATTERY_CHANGED) add_u8(b + 8, m ? m->charge : 0);
 	else if (event == SYSTEM_STATUS) add_u8(b + 8, 0); /* on */
@@ -169,10 +172,27 @@ static NOINLINE void send_change(struct reg *r, int event)
 
 static NOINLINE void send_changes(struct reg *r, int event) { send_change(r, event); send_change(r + 1, event); }
 
+/* A new play state also ends the registration for the position. */
+static NOINLINE void send_play_state(struct meta *m, u32 *sess)
+{
+	int i;
+	for (i = 0; i < 2; i++) if (m->status[i].sess == sess) send_change(&m->status[i], PLAYBACK_STATUS);
+	for (i = 0; i < 2; i++) if (m->position[i].sess == sess) send_change(&m->position[i], POSITION_CHANGED);
+}
+
+/* A receiver can register before the song or the player's report arrives, and the firmware may announce no change after that. */
+static NOINLINE void correct_status(struct meta *m)
+{
+	u32 *sess; int i;
+	for (i = 0; i < 2; i++)
+		if ((sess = m->status[i].sess) && ((u8 *)sess)[148] != play_status((u8 *)sess)) send_play_state(m, sess);
+}
+
 static void notify(void *w)
 {
 	struct meta *m = META;
 	if (m->ended == END_DUE) { m->ended = NOT_ENDED; send_changes(m->end, TRACK_END); }
+	if (m->playing) correct_status(m); /* else the sound is about to start */
 	send_changes(m->position, POSITION_CHANGED);
 	send_changes(m->track, TRACK_CHANGED);
 	send_changes(m->start, TRACK_START);
@@ -189,9 +209,7 @@ static void tick(void *w)
 	if (changed & 1) send_changes(m->settings, SETTINGS_CHANGED);
 	if (changed & 2) send_changes(m->battery, BATTERY_CHANGED);
 	if (changed & 4) send_changes(m->start, TRACK_START);
-	/* A receiver that registered before the paused song arrived was told "stopped". */
-	for (i = 0; i < 2 && changed & 8 && m->known; i++)
-		if (m->status[i].sess && ((u8 *)m->status[i].sess)[148] == STOPPED) send_change(&m->status[i], PLAYBACK_STATUS);
+	if (changed & 8 && m->known) correct_status(m);
 	for (i = 0; i < 2; i++) {
 		if (!m->position[i].sess) continue;
 		left = m->position[i].due - uptime();
@@ -288,13 +306,13 @@ void meta_rx(void *pkt)
 static NOINLINE void settings_rx(struct meta *m, u8 v)
 {
 	u8 mode = v & (SHUFFLE | REPEAT), charge = BATTERY(v);
+	if (v & IS_PAUSED || !m->playing) m->changed |= 8;
 	run_clock(m, !(v & IS_PAUSED));
 	/* AVRCP has no value for the player's repeat 3, which plays the start of each song. */
 	if ((v & REPEAT) == REPEAT) mode = v & SHUFFLE;
 	m->want = 0;
 	if (mode != m->mode) m->changed |= 1;
 	if (charge != m->charge) m->changed |= 2;
-	if (v & IS_PAUSED) m->changed |= 8;
 	m->mode = mode; m->charge = charge;
 	if (m->changed) work_submit(WORK_Q, m->tick, 0);
 }
@@ -335,19 +353,14 @@ static const u8 *attr(struct tags *t, u32 id, u8 *num, u32 *len)
 /* Replaces the firmware's sender (0xbf04c7ac), which labels every notice like the latest registration of any event. */
 int play_state(u8 *sess, int state)
 {
-	struct meta *m = get_meta(); struct reg *r; u8 status;
+	struct meta *m = get_meta(); u8 status;
 	if (!m) return old_play_state(sess, state);
 	status = state == 7 ? PLAYING : state == 9 || m->known ? PAUSED : STOPPED;
 	run_clock(m, status == PLAYING);
 	if (sess[148] == status) return 0;
 	sess[148] = status;
 	if (status != PLAYING && !m->ended && at_end(m)) { m->ended = END_SENT; send_changes(m->end, TRACK_END); }
-	r = m->status;
-	if (r->sess != (u32 *)sess) r++;
-	if (r->sess == (u32 *)sess) send_change(r, PLAYBACK_STATUS);
-	r = m->position;
-	if (r->sess != (u32 *)sess) r++;
-	if (r->sess == (u32 *)sess) send_change(r, POSITION_CHANGED);
+	send_play_state(m, (u32 *)sess);
 	return 0;
 }
 

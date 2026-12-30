@@ -102,10 +102,10 @@ during a song. **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `b
 "paused" in its first answer. In that capture the position was the song's full length (94 of 94 seconds), and stayed there
 when sound started again, until the next song. The likely cause is fixed since, in the emulator only: [avrcp-gaps.md](avrcp-gaps.md#wrong-position).
 
-**A receiver whose AVRCP channel opens after the sound has started** missed the change to "playing". **Confirmed** (emulator): the patch told it "paused" for the whole
-song, while the position went on. The patch now answers "playing" when a song is loaded and its clock runs. On the spare unit (version code `0x70713`, without this fix),
-[`receiver_check.py`](../../tools/receiver_check.py) asked for a song that was already playing, and in the emulator it does the same only without the fix. **Hypothesis:** this is the same fault. The log of
-that test, or a test with the fix, would confirm it.
+**A receiver whose AVRCP channel opens after the sound has started** misses the change to "playing". **Confirmed** (spare unit, 2026-12-30, version code `0x70713`, log of
+[`receiver_check.py`](../../tools/receiver_check.py)): the laptop was told "stopped" when it registered and "paused" when it asked during a song, and got no notice of the play status in that
+connection. The position went on. The patch takes "playing" from the player's report and the running clock, and sends the notice when the song or the report
+arrives after the registration (**Confirmed**, emulator). A test on the spare unit would confirm the fix there.
 
 ### Shuffle and repeat
 
