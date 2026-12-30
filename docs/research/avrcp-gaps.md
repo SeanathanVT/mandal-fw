@@ -5,6 +5,8 @@ This is a code reading. Four gaps found are built since: the play status after c
 [shuffle and repeat](avrcp-module-patch.md#shuffle-and-repeat), the [battery status](avrcp-module-patch.md#battery-status),
 and the [notices for the start and end of a song, the system status and the song list](avrcp-module-patch.md#notices-at-a-new-song).
 
+Five [faults in what is served](#faults-in-what-is-served) are listed too, each with a tried fix.
+
 Date: 2026-12-29. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
 Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 
@@ -21,6 +23,62 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
 The module patch has 2,344 of its 6,532 bytes free, `trace` has 1,400.
+
+## Faults in what is served
+
+Found by sending whole frames through the module's receive function (`0xbf04c098`) in the emulator, and by reading the `btmon` captures.
+None is fixed yet.
+
+| Fault | Origin | Effect | Fix |
+|---|---|---|---|
+| The Controller record declares category 1, not 2 | Stock | BlueZ refuses the player's volume | `0xbf0b05a0`: `0x0001` to `0x0002` |
+| The Target record declares category 2 as well | Stock | Volume buttons are mandatory for it, and the player has none | `0xbf0b00a4`: `0x0013` to `0x0011`; event `0x0d` leaves GetCapabilities |
+| Every button is accepted | Stock | A receiver is told that rewind or mute worked | Not implemented, for all but the five that work |
+| Commands of other companies are answered as AVRCP | Stock and patch | Wrong answer to a vendor's own command | Not implemented |
+| The position is wrong at two moments | Patch | See [below](#wrong-position) | One line in each patch |
+
+### Volume category
+
+The sender of SetAbsoluteVolume is a category 2 Controller. Table 4.5 excludes the command and its event without category 2.
+
+**Confirmed:**
+
+- The module's Controller record (`0x110e`, `0x110f`, table `0xbf0b053c`) has the features `0x0001`, in the emulator and in a capture.
+- BlueZ 5.86 and 5.88 answer SetAbsoluteVolume with "invalid parameter" unless that record has category 2 (`avrcp_volume_supported` in
+  `profiles/audio/avrcp.c`). The laptop refused all 22 volume commands in seven captures that way.
+- A Sonos accepts the volume without it.
+
+**Hypothesis:** with `0x0002`, BlueZ accepts the volume. A capture of the changed image would confirm it, and must show that a Sonos still does.
+
+### Buttons
+
+The stock handler (`0xbf04bf98`) accepts every operation, also as a status request and for the vendor-unique group commands, whose reply it
+cuts short. The player acts on play, stop, pause, next and previous only. Rewind, fast forward, volume and mute are dropped.
+
+**Confirmed** (code read): play and pause act as one toggle. `btengine.ap` turns play into pause while music plays (`0x1e8afa9e`), and pause into
+play while it does not (`0x1e8afaaa`). A receiver that sends pause to a paused player starts it. Stop is always sent as pause. This stays as in the stock
+player until a test in a car. **Open:** what the player does with a second pause if the toggle is removed.
+
+### Wrong position
+
+**At the first song after connecting**, both captures show 0, then 4 seconds, then 0 again within 85 ms. **Confirmed** (code read and emulator): a song that
+starts from its beginning does not clear the engine's stored time (`0x200910`), and the patched player sends that time with the tags. The next check,
+up to 250 ms later, corrects it. With 4.3 seconds stored, the emulator sends the same 4, then 0. Where the 4 seconds come from is unknown. Fix: clear the time at such a start.
+
+**After a reconnect**, one capture shows a paused song at 94 of 94 seconds. **Confirmed** (emulator): the module's clock runs on when the connection
+ends during a song. A 94-second song at 8 seconds reads 94 of 94 ten minutes later, and paused. Fix: stop the clock in the disconnect handler (`0xbf04bca0`).
+**Hypothesis:** this is what happened in the capture. A song that had played to its end would look the same. The capture described in
+[STATUS.md](STATUS.md) would tell them apart.
+
+### Rare faults, left as they are
+
+**Confirmed** (emulator): an unknown AV/C opcode gets no answer. A frame for another profile gets the right error with the label of an earlier
+frame. The fragment bits of AVCTP are ignored, which matters only for commands over 672 bytes.
+
+### The fixes together
+
+A draft of all fixes passes the player tests, and the module tests except the four that hold the old values (feature bits and event list). It adds
+up to 240 bytes: `meta` keeps 2,104 free, `trace` 1,176. With them, the browsing draft no longer fits `meta`.
 
 ## Player list on a browsing channel
 
@@ -82,4 +140,6 @@ It needs all of the following, and none exists:
 
 Next is the player list, alone, with the previous module image ready as the way back.
 
-After that, every mandatory item for a category 1 Target is served. In the logs so far, a Sonos does not ask for it. A laptop with BlueZ can test it.
+First come the [faults in what is served](#faults-in-what-is-served): they are small, and one affects volume.
+
+After the player list, every mandatory item for a category 1 Target is served. In the logs so far, a Sonos does not ask for it. A laptop with BlueZ can test it.

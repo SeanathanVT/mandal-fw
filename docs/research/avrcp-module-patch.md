@@ -86,8 +86,7 @@ receiver is connected (`0xbf04cf94`), so every connection starts as "stopped", a
 whenever a song is loaded and no sound is sent. The player also reports a pause, so the position stops if the connection was lost
 during a song. **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
 "paused" in its first answer. **Open fault:** in that capture the position was the song's full length (94 of 94 seconds), and stayed there
-when sound started again, until the next song. The capture shows no new tags or position from the player in between. **Hypothesis:** the
-player's engine was not running, so the module served its old song. A capture of a song paused, disconnected and reconnected would confirm it.
+when sound started again, until the next song. The likely cause and a fix: [avrcp-gaps.md](avrcp-gaps.md#wrong-position).
 
 ### Shuffle and repeat
 
@@ -187,9 +186,11 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 | Player settings: repeat and shuffle, `PlayerApplicationSettingChanged` | Optional | Yes |
 | `BatteryStatusChanged` | Optional | Yes |
 | `TrackReachedEnd`, `TrackReachedStart`, `SystemStatusChanged`, `NowPlayingContentChanged` | Optional | Yes |
+| Buttons: play, stop | Mandatory | Yes, but play is a [toggle](avrcp-gaps.md#buttons), and every other button is accepted too |
+| Declared categories | Mandatory | [Wrong for volume](avrcp-gaps.md#volume-category) |
 | Group navigation, browsing, cover art | Optional | No |
 
-So `meta` is not fully compliant: the player list is missing. It needs a second L2CAP channel in Enhanced Retransmission Mode, which the
+So `meta` is not fully compliant: the player list is missing, and some answers are [wrong](avrcp-gaps.md#faults-in-what-is-served). The list needs a second L2CAP channel in Enhanced Retransmission Mode, which the
 module does not support without new code. What each missing item would take: [avrcp-gaps.md](avrcp-gaps.md).
 
 **The position is the module's own clock.** It starts at each track change and stops on pause. The stock player never sends
