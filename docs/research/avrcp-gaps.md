@@ -6,6 +6,7 @@ This is a code reading. Four gaps found are built since: the play status after c
 and the [notices for the start and end of a song, the system status and the song list](avrcp-module-patch.md#notices-at-a-new-song).
 
 Six [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The fixes have not run on a player yet.
+Three more findings are [not fixed](#found-not-fixed). The main one: the player announces itself as a phone.
 
 Date: 2026-12-29. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
 Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
@@ -27,7 +28,7 @@ The module patch has 2,104 of its 6,532 bytes free, `trace` has 1,160.
 ## Faults in what is served
 
 Found by sending whole frames through the module's receive function (`0xbf04c098`) in the emulator, and by reading the `btmon` captures.
-All are fixed in the patches and pass the emulator tests. No fix has run on a player yet.
+The six in this table are fixed in the patches and pass the emulator tests. No fix has run on a player yet.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
@@ -79,10 +80,63 @@ With two receivers connected, the position of the other one stops too.
 **Hypothesis:** this is what happened in the capture. A song that had played to its end would look the same. The capture described in
 [STATUS.md](STATUS.md) would tell them apart.
 
-### Rare faults, left as they are
+## Found, not fixed
 
-**Confirmed** (emulator): an unknown AV/C opcode gets no answer. A frame for another profile gets the right error with the label of an earlier
-frame. The fragment bits of AVCTP are ignored, which matters only for commands over 672 bytes.
+### Phone, headset and speaker roles
+
+The stock module announces services that a music player does not have, and connects to a receiver as a phone.
+
+**Confirmed** (service records of the spare unit; the emulator returns the first six):
+
+| Service | Registered at | True for this player |
+|---|---|---|
+| A2DP Source, AVRCP Target, AVRCP Controller | `0xbf06f5e2`, `0xbf06f5ee`, `0xbf06f5e8` | Yes |
+| A2DP Sink (a speaker) | `0xbf06f5dc` | No |
+| Hands-Free (a headset, `0x111E`) | `0xbf06f5f4` | No |
+| Hands-Free Gateway (a phone, `0x111F`) | `0xbf06f5fa` | No |
+| HID (a remote control) | `0xbf04d6d0` | Unknown: no capture shows a HID connection |
+
+**Confirmed** (captures): the player also opens the phone connection itself. In all seven captures of a full connection it searches the laptop for Hands-Free and connects
+to that channel. The laptop never starts the hands-free exchange, so the player closes the channel after 6 to 8 seconds and tries once more.
+
+**Confirmed** (code read):
+
+- The auto-connect code (`0xbf037eae`) connects every wanted profile that is missing: hands-free, audio, AVRCP, HID. In transmitter mode the first is the
+  phone role (`0xbf03d6bc`).
+- The wanted bit for hands-free is `0x40` of byte 30 in the connection entry. Two places set it: a connect request (`0xbf0377ee`) and the stored
+  reconnect data (`0xbf038ade`).
+- Asked for its phone number, the phone role answers `1234567` (`0xbf0ad6cc`).
+
+**Hypothesis:** a car lists the player as a phone, and may take the phone slot or show a phone without signal. A test in a car would show it.
+A car does not need this role to show metadata: a [Koensayr](../koensayr-notes.md) Y1 announces no hands-free service and works with cars.
+
+**Possible fix:** load 0 in place of the bit at `0xbf0377d6` and `0xbf038ad0`, and remove the calls at `0xbf06f5dc`, `0xbf06f5f4` and `0xbf06f5fa`.
+All are changes in place, so they use none of the patch's free space. **Confirmed** (emulator prototype): audio and AVRCP are still wanted on both paths, and of the first six services
+only the three true ones remain. **Open:** pairing, reconnecting and playback on a player, and the purpose of the HID record.
+
+### Volume on connecting
+
+**Confirmed** (captures and `trace` logs): the player sends its own volume with SetAbsoluteVolume as soon as AVRCP connects. It registers for the
+receiver's volume about a second later. The first level the receiver then reports does reach the player, but by then the receiver has been told the player's level.
+
+**Hypothesis:** a car that accepts the volume jumps to the player's level at each connection. BlueZ refused the command before the
+[category fix](#volume-category), so the fix can make this visible on more receivers. The laptop test of the new images would show it.
+
+### Loose answers
+
+**Confirmed** (emulator). No capture or log shows a receiver that sends any of these.
+
+| Command | Answer | Specification |
+|---|---|---|
+| Unknown AV/C opcode | None | Not implemented |
+| Position notice with interval 0 | Accepted | The interval is greater than 0 |
+| Song attributes for an identifier other than 0 | The current song | Other values are reserved |
+| Parameter length longer than the frame | Answered | Invalid |
+| Command marked as a fragment | Answered as a whole one | Commands are not fragmented |
+| Wrong command type, or a subunit other than the panel | Answered as usual | Not implemented |
+| UNIT INFO | Company `0x0003e0`, the Bluetooth ID of Actions | An IEEE company ID |
+| Frame for another profile | Right error, label of an earlier frame | The label of the command |
+| AVCTP fragment bits | Ignored | Matters only for commands over 672 bytes |
 
 ## Player list on a browsing channel
 
@@ -144,6 +198,7 @@ It needs all of the following, and none exists:
 
 Next is the player list, alone, with the previous module image ready as the way back.
 
-First, the images with the [fixed faults](#faults-in-what-is-served) have to run on the spare unit.
+First, the images with the [fixed faults](#faults-in-what-is-served) have to run on the spare unit. If the [phone role](#phone-headset-and-speaker-roles)
+is removed too, that belongs in the same module flash.
 
 After the player list, every mandatory item for a category 1 Target is served. In the logs so far, a Sonos does not ask for it. A laptop with BlueZ can test it.
