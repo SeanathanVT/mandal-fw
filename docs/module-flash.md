@@ -44,7 +44,7 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
    ([procedure](research/avrcp-metadata-test.md#test-2--protocol-linux--btmon)). The remote name should
    be `ZS285AH_TARNS`, or `AGPTEK M3PL` if `meta` or `trace` is installed. **Stop** if it differs, because the unit
    may have another module.
-4. Back up the main firmware with the [read-only ADFU dry-run](../README.md#quick-start-the-read-only-adfu-dry-run).
+4. Back up the main firmware with the [read-only ADFU dry-run](backup.md).
    This does not cover the Bluetooth module.
 5. Copy any files you want to keep off the player.
 

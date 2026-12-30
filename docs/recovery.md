@@ -137,7 +137,7 @@ storage stays. **Confirmed** (section 6).
 
 ### Step 1: back up the unit (read-only)
 
-Follow the [quick start](../README.md#quick-start-the-read-only-adfu-dry-run) on the unit you will flash. Do not reuse
+Follow the [backup guide](backup.md) on the unit you will flash. Do not reuse
 another unit's backup.
 
 **Stop** unless it ends with a `full logical backup` line. Note its folder and SHA-256.
@@ -159,7 +159,7 @@ Settings → About Player → System Info. Write down any settings you want to k
 ### Step 4: flash (each flash needs its own approval)
 
 Charge the player fully, and use a laptop that will not go to sleep. Put the player in USB recovery as in the
-[quick start](../README.md#quick-start-the-read-only-adfu-dry-run), from a cold boot. Then:
+[backup guide](backup.md), from a cold boot. Then:
 
 ```bash
 python3 tools/adfu_flash.py '<stock.fw>' work/reflash/FWIMAGE.FW work/<session>/lfi_full.bin work/ --write

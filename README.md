@@ -25,88 +25,56 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 
 These work on the test unit; pairing with a code has only been tried with a laptop so far. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
-### Not possible yet
+## Known limitations
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
 - Albums with similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990", are listed as one album, as in stock.
 
-## Quick start: the read-only ADFU dry-run
+## Install
 
-The dry-run reads the whole firmware image off the player over ADFU and never writes to NAND. It is the verified backup the project requires before any patch work. You need the stock `.fw` (see [docs/firmware-manifest.md](docs/firmware-manifest.md)), a Linux machine, and the player. The commands are for Fedora; the package names are RHEL-family.
+There is no release yet. You build both parts yourself on Linux and write them to the player, at your own risk. Do not use a player you need. The guides cover the test unit's stock version, 20250704.
 
-**1. Install the dependencies**
+1. **Download the stock files**, checked by hash:
 
-```bash
-sudo dnf install git make gcc libusb1-devel arm-none-eabi-binutils-cs
-```
+   ```bash
+   bash tools/fetch_firmware.sh
+   ```
 
-**2. Build `actions_dump`**
+2. **Back up the player.** This only reads: [backup guide](docs/backup.md).
 
-The repo is `actions_flash`; `make` builds the `actions_dump` binary.
+3. **Build and write the player part.** Follow steps 2 to 5 of the [player guide](docs/recovery.md#5-stock-reflash-test). Its step 2 builds the stock image, which you keep to undo the patch. Then build the patched image from your own backup:
 
-```bash
-git clone https://github.com/ilyakurdyukov/actions_flash.git ~/actions_flash
-cd ~/actions_flash
-make
-```
+   ```bash
+   python3 tools/player_patch.py firmware/m3pl-20250704.fw work/player --from-device work/<session>/lfi_full.bin
+   ```
 
-**3. Allow USB access without sudo (one-time)**
+   In step 4, write `work/player/FWIMAGE.FW` instead of `work/reflash/FWIMAGE.FW`. In step 5, the backup hashes differ, because the player now has the patch.
 
-```bash
-sudo tee /etc/udev/rules.d/80-actions.rules >/dev/null <<'EOF'
-SUBSYSTEMS=="usb", ATTRS{idVendor}=="10d6", ATTRS{idProduct}=="10d6", MODE="0666", TAG+="uaccess"
-SUBSYSTEMS=="usb", ATTRS{idVendor}=="10d6", ATTRS{idProduct}=="1101", MODE="0666", TAG+="uaccess"
-EOF
-sudo udevadm control --reload-rules && sudo udevadm trigger
-```
+4. **Build and write the Bluetooth part:** [module guide](docs/module-flash.md). Read its risks first: the first flash erases the original Bluetooth firmware for good, unless you opened the case and backed it up.
 
-**4. Cold-boot the player and switch it into ADFU**
-
-Power switch off, wait a few seconds, on. Let it reach normal mode, then connect USB.
-
-```bash
-lsusb | grep 10d6                      # expect 10d6:1101 (normal)
-cd ~/actions_flash
-./actions_dump --id 10d6:1101 adfu_reboot
-lsusb | grep 10d6                      # now 10d6:10d6 (ADFU)
-```
-
-**5. Run the dry-run**
-
-From the repo root, set `ACTIONS_DUMP_DIR` to your build directory and run it. Quote the firmware path if the extracted filename contains spaces.
-
-```bash
-export ACTIONS_DUMP_DIR=~/actions_flash
-python3 tools/adfu_dryrun.py <stock.fw> work/
-```
-
-When it finishes, power switch off, unplug, replug, on. The read session leaves recovery half-working until you do.
+Your music stays on the player. The settings are reset, and you need to pair your devices again.
 
 ## Tools
 
-Research tooling under [`tools/`](tools/):
+- [`player_patch.py`](tools/player_patch.py) builds the player part.
+- [`module_patch.py`](tools/module_patch.py) builds the Bluetooth part.
+- [`adfu_flash.py`](tools/adfu_flash.py) **writes** a firmware image to the player and verifies it.
+- [`receiver_check.py`](tools/receiver_check.py) checks with a Linux laptop what the player sends over Bluetooth.
 
-- [`fwu.py`](tools/fwu.py): decrypt and re-encrypt Actions FWU v3 firmware containers.
-- [`repack.py`](tools/repack.py): no-op repack round trip and LFI/UPGRADE.HEX build.
-- [`nand_gate.py`](tools/nand_gate.py): the read-only NAND safety gate, proves a flash driver cannot erase or program.
-- [`gate_check.py`](tools/gate_check.py): grounds the gate's constants in the real stock flash drivers.
-- [`adfu_prep.py`](tools/adfu_prep.py): ADFU session-file prep, chip-record search and image helpers.
-- [`adfu_check.py`](tools/adfu_check.py): human-run ADFU prep integration check, no device needed.
-- [`adfu_dryrun.py`](tools/adfu_dryrun.py): read-only rehearsal of the ADFU flash procedure.
-- [`adfu_flash.py`](tools/adfu_flash.py): **writes** a firmware image to the player over USB and verifies it (tested on one unit, with its own firmware and patched images). Read [recovery](docs/recovery.md#5-stock-reflash-test) first.
-- [`player_patch.py`](tools/player_patch.py): build a firmware image that shows song titles from tags, plays albums in track order and sends full song info to Bluetooth receivers, from the stock firmware and a backup of the unit (tested on one unit).
-- [`module_patch.py`](tools/module_patch.py): build Bluetooth module update files, including the AVRCP metadata patch (tested on one unit).
-- [`module_shell.py`](tools/module_shell.py): read the module's flash or boot ROM through its debug shell, with the case open.
-- [`module_adfu.py`](tools/module_adfu.py): read the module's flash over its own USB lines in recovery mode, with the case open.
-- [`module_dump.py`](tools/module_dump.py): read the module's flash over Bluetooth once the `dump` image runs on it.
-- [`module_trace.py`](tools/module_trace.py): read the AVRCP and volume log of the `trace` image over Bluetooth.
-- [`receiver_check.py`](tools/receiver_check.py): check with a Linux laptop what the player sends to a Bluetooth receiver, step by step.
-- [`fetch_firmware.sh`](tools/fetch_firmware.sh): download the stock files that the patchers and tests need, checked by hash.
-- [`run_tests.sh`](tools/run_tests.sh): run every test in parallel. Each pull request runs it on GitHub.
-- [`module_check.py`](tools/module_check.py): check that a module flash dump holds complete firmware and that an update fits it, and rebuild the original as an update file.
+All tools: [tools/README.md](tools/README.md). How the firmware works: [docs/research](docs/research/).
 
-Bluetooth module guides, for a spare unit only: [backup through the board](docs/research/module-recovery.md) first, then [flashing](docs/module-flash.md).
+## Contributing
+
+Questions, bug reports and test results from other players or cars are welcome as [issues](https://github.com/SeanathanVT/mandal-fw/issues). Give the version from System Info and the device you connected.
+
+For code, run the tests before you open a pull request. They run the patched firmware in emulators, and need the cross compilers from [step 2 of the module guide](docs/module-flash.md#2-build-the-images):
+
+```bash
+bash tools/run_tests.sh
+```
+
+Never commit vendor files. `firmware/` and `work/` are ignored by git for that reason.
 
 ## Credits
 

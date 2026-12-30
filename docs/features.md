@@ -1,6 +1,6 @@
 # Feature status
 
-What the patches change, compared with stock firmware 20250704. What is not possible yet is in the [README](../README.md#not-possible-yet).
+What the patches change, compared with stock firmware 20250704. What they do not change: [known limitations](../README.md#known-limitations).
 
 - **Verified on device:** checked on a real M3PL, the one test unit.
 - **Emulator only:** built and passes simulated tests, but not checked on a player yet.
