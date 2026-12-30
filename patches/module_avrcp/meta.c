@@ -12,6 +12,7 @@ struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[53], track, t
 struct meta {
 	u32 work[10], tick[10]; struct reg track[2], status[2], position[2], settings[2], battery[2], end[2], start[2], list[2]; u32 pos, since;
 	u8 playing, known, cur, filling, mode, want, changed, charge, ended; struct tags tags[2];
+	u32 ask; u8 asked, peer[6];
 #ifdef TRACE
 	struct trace *trace;
 #endif
@@ -22,6 +23,7 @@ enum { NOT_ENDED, END_DUE, END_SENT };
 enum { NOT_IMPLEMENTED = 8, ACCEPTED = 9, REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15 };
 enum { NO_PARAMETER = -1, INVALID_COMMAND = 0, INVALID_PARAMETER = 1, SUCCESS = 4, INVALID_PLAYER = 17 };
 enum { STOPPED, PLAYING, PAUSED };
+enum { NO, YES, CAN_ASK };
 #define PLAYER_ID 1 /* the only player */
 /* The player's own settings byte. Bit 7 marks it as a key number. */
 enum { REPEAT_ALL = 2, REPEAT = 3, SHUFFLE = 0x10, IS_PAUSED = 0x20, IS_SETTINGS = 0x80 };
@@ -195,6 +197,11 @@ static void tick(void *w)
 		if ((int)left <= 0) send_change(&m->position[i], POSITION_CHANGED);
 		else if (left < next) next = left;
 	}
+	if (m->ask) {
+		left = m->ask - uptime();
+		if ((int)left <= 0) { PAIRING_CALLBACKS = 0; m->ask = 0; }
+		else if (left < next) next = left;
+	}
 	if (next < NEVER / 2) work_submit(WORK_Q, m->tick, next);
 }
 
@@ -211,11 +218,47 @@ static struct meta *get_meta(void)
 	return m;
 }
 
+/* Command 0x27, which the stock player ignores. The top bit tells code 000000 from none, and the zeros align the code. */
+static void show_code(u8 *conn, u32 code)
+{
+	u8 p[11], i;
+	p[0] = 0xaa; p[1] = 0; p[2] = 7; p[3] = 0x27; p[4] = p[5] = 0;
+	for (i = 6, code |= 1u << 31; i < 10; i++, code >>= 8) p[i] = code;
+	p[10] = uart_checksum(9, p + 1);
+	uart_send(11, p);
+}
+
+static void ask_code(u8 *conn, u32 code)
+{
+	struct meta *m = META; int i;
+	for (i = 0; i < 6; i++) m->peer[i] = conn[80 + i];
+	m->asked = 1;
+	show_code(conn, code);
+}
+
+static void cancel(u8 *conn) {}
+
+/* The player sends CAN_ASK before it connects to a receiver, and the user's answer to a code.
+ * At any other time a receiver pairs as in stock, since no screen of the player would ask. */
+static NOINLINE void pairing_rx(struct meta *m, u8 v)
+{
+	/* display, entry, confirm, cancel, and three that stay empty */
+	static void (*const callbacks[7])() = { show_code, 0, ask_code, cancel };
+	u8 *conn;
+	if (v == CAN_ASK) { m->asked = 0; m->ask = uptime() + 15000; PAIRING_CALLBACKS = callbacks; work_submit(WORK_Q, m->tick, 0); return; }
+	if (!m->asked) return;
+	m->asked = 0;
+	if (!(conn = find_conn(m->peer))) return;
+	if (v) accept_code(conn); else reject_code(conn);
+	release_conn(conn);
+}
+
 /* Called for each UART command 0x31 (track info), with sub-ID and text still in the receive ring. */
 void meta_rx(void *pkt)
 {
 	struct meta *m = get_meta(); struct tags *t; u8 *d; int i, n, max, sub = rx_byte(4, pkt);
 	if (!m) return;
+	if (sub == 0x10) { pairing_rx(m, rx_byte(5, pkt)); return; }
 	n = (rx_byte(1, pkt) << 8 | rx_byte(2, pkt)) - 2;
 	if (sub == 0xff) {
 		if (!m->filling) return; /* the player repeats a command when it misses the answer */

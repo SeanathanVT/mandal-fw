@@ -23,7 +23,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 1,976 of its 6,532 bytes free, `trace` has 792.
+The module patch has 1,624 of its 6,532 bytes free, `trace` has 440.
 
 ## Faults in what is served
 
@@ -31,6 +31,7 @@ Found by sending whole frames through the module's receive function (`0xbf04c098
 The thirteen in this table are fixed in the patches and pass the emulator tests. Both images with the fixes run on the spare unit (2026-12-30): pairing, reconnecting,
 playback, tags, the player's volume buttons and the Sonos controls work, and so do the built-in speaker and the headphone jack.
 The buttons and the slider continue from a volume set on the Sonos. The other fixes have not been checked one by one on a unit.
+Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-volume-presses), are built and have not been on a unit.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
@@ -75,7 +76,7 @@ The patch refuses them. Android accepts every button in the same place, so a rec
 
 **Confirmed** (code read): play and pause act as one toggle. `btengine.ap` turns play into pause while music plays (`0x1e8afa9e`), and pause into
 play while it is paused (`0x1e8afaaa`). A receiver that sends pause to a paused player starts it. Stop is always sent as pause. This stays as in the stock
-player until a test in a car.
+player: after a pause on the player, one press in a Kia starts the music (human test, 2026-12-30).
 
 **Confirmed** (emulator, stock and patched engine): a second pause leaves the song paused, and a second play leaves it playing. Both only repeat the
 stream command to the module (`0x17` suspend, `0x16` start). What the module does with a repeated one is not tested.
@@ -180,22 +181,51 @@ builder for the commands that select an input or send a key (`0x2e`, `0x2f`), so
 keep the old list of services until it is paired again. A car does not need the role to show metadata: a [Koensayr](../koensayr-notes.md) Y1 announces no
 hands-free service and works with cars.
 
-## Found, not fixed
-
 ### Pairing code
 
 A Kia does not pair with the stock image or with the patched one before version code `0x70712` (human test, 2026-12-30). The player lists the car and reports a failed pairing after 2 to 3 seconds. The car stays
 in its pairing screen and shows nothing. When other devices pair with it, it shows a six-digit code to compare.
 
-**Confirmed** (six pairings in the `btmon` captures, and code read): the player announces that it has no display and no input (IO capability 3) and does not ask for protection
+**Confirmed** (six pairings in the `btmon` captures, and code read): the stock player announces that it has no display and no input (IO capability 3) and does not ask for protection
 against interception (requirement 4). Both follow from the missing callbacks for the code (`0xbf0667b4`, pointer at `0xbfc28f08`). The module can compare codes, but its command "pin code"
 to the player only prints a line, and `btengine.ap` has no known message for it.
 
-**Confirmed** (human test, 2026-12-30): with the [`trace` image](avrcp-module-patch.md#changes-in-trace), which announces a display and a yes/no input, the Kia pairs and its AVRCP functions
+**Confirmed** (human test, 2026-12-30): with a `trace` image (version code `0x70712`) that announces a display and a yes/no input and accepts every code, the Kia pairs and its AVRCP functions
 work. A laptop then asks to compare a code too. Without a code comparison, the car refuses.
 
-Plan: the player shows the code and asks. `bt.ap` has a question box with a text made at run time (`0x18101040`). Open: whether it can appear while the player
-connects, and whether the answer arrives before the receiver gives up.
+**The patch** ([`bt.s`](../../patches/player_tags/bt.s), [`btengine.s`](../../patches/player_tags/btengine.s) and `meta`) needs both images. When the player starts a connection:
+
+1. `bt.ap` sends message `0x331a` with the value 2, and `btengine.ap` passes it on as UART command `0x31` with the sub-ID `0x10`.
+2. For 15 seconds, the module then has callbacks at `0xbfc28f08`. The original code sees them and announces a display and a yes/no input.
+3. The module sends the code as UART command `0x27`, which the stock player ignores. `btengine.ap` stores it in the unused word `0x10e54c`.
+4. The connect loop of `bt.ap` (`0x180a1120`) opens the player's yes/no box (`0x18d61a3c`) with the text `Bluetooth: 123456`. The answer goes back like the first message, as 1 or 0.
+5. After a yes, the player waits up to 22 seconds for the receiver.
+
+- The box closes by itself after 4 seconds without a press. The patch opens it up to five times, then answers no. The back button is a no too.
+- A receiver that can only display, or do neither, pairs without a question, as in stock. One with only a keyboard gets its code from the same box, and the answer has no effect.
+- **At any other time the module pairs as in stock**, without a check. This covers a receiver that starts the pairing, and a player without the patch.
+
+**A longer wait.** **Confirmed** (code read): after its own yes, the stock module waits 5 seconds for the other side's (`0xbf079a1a`, 16,000 clock ticks of
+312.5 microseconds, for LMP opcode 65, `DHkey_Check`), then drops the connection with reason `0x22`. In a capture and a `trace` log, three connections without an answer on the laptop ended
+5.6 to 7.2 seconds after the code appeared. The patch waits 21 seconds.
+
+**Confirmed** (emulator): each step above, with the original code of both chips around it. **Hypothesis:** the box works in the connect loop on the player, and a late answer still completes
+the pairing. A test on the spare unit would confirm both. The module's connection code (L2CAP) also sets timers of 20 and 60 seconds, and which one runs during a pairing is not traced.
+
+**Confirmed** (human test and `trace` log, 2026-12-30): a Sonos, which announces no display and no input, still pairs with version code `0x70712`.
+
+### Lost volume presses
+
+A fault of the stock module. **Confirmed** (`trace` log with a Kia and code read): the module converts a volume to a coarser scale (`0xbf05a80c`) and sends nothing if the new
+level falls on the step of the old one (`0xbf0550f8`). A Kia rounds each level to its own scale and reports that: 74 becomes 73. The player's next press asks for 70, which is on the
+same step as 73, since both chips round down. Two of six presses in the log were lost this way.
+
+The patch rounds to the nearest step in the module (`0xbf05a814`) and in the player (`0x1e8afbe0`), so 73 is on the step of 74 again. Both must round in the same way,
+or a press in the other direction is lost. **Confirmed** (emulator): all 128 volumes give the same step on both sides, and each of the player's levels comes back unchanged.
+
+**Hypothesis:** the module's scale has 31 steps, like the player's. That explains every press in the log. A log with the patch, in which every press is sent, would confirm it.
+
+## Found, not fixed
 
 ### Volume on connecting
 
@@ -207,8 +237,8 @@ receiver then reports becomes the [live level](#volume-changed-on-the-receiver).
 level the receiver reports first (`AvrcpVolumeManager.switchVolumeDevice`, `Device::HandleVolumeChanged`). The difference is that Android stores a level per device.
 The player has one level for headphones, speaker and Bluetooth.
 
-**Hypothesis:** a car that accepts the volume jumps to the player's level at each connection. BlueZ refused the command before the
-[category fix](#volume-category), so the fix can make this visible on more receivers. Plan: leave it, unless a car shows a problem.
+A car that accepts the volume can jump to the player's level at each connection. BlueZ refused the command before the
+[category fix](#volume-category), so the fix can make this visible on more receivers. No jump was noticed in a Kia (human test, 2026-12-30). Plan: leave it.
 
 ### Loose answers
 

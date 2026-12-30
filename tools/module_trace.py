@@ -22,7 +22,8 @@ KINDS = ("receiver asks", "receiver answers", "module sends", "player reads volu
 OUT, PAIRING = 2, 8
 STEPS = {3: "connection", 5: "disconnected, reason 0x%02x", 6: "authentication", 8: "encryption", 0x16: "PIN wanted",
          0x17: "stored key wanted", 0x18: "new key, type %d", 0x31: "asked what the player can do", 0x33: "code to compare",
-         0x36: "pairing ended", 0x3B: "code to type on the receiver"}
+         0x36: "pairing ended", 0x3B: "code to type on the receiver", 0xF0: "player says no", 0xF1: "player says yes",
+         0xF2: "player can ask"}
 ABILITIES = {0: "display", 1: "display and yes/no", 2: "keyboard", 3: "nothing"}
 TYPES = {0: "CONTROL", 1: "STATUS", 3: "NOTIFY", 8: "NOT IMPLEMENTED", 9: "ACCEPTED", 10: "REJECTED", 12: "STABLE",
          13: "CHANGED", 15: "INTERIM"}

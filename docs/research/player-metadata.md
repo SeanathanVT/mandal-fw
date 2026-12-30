@@ -93,6 +93,9 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `mengine.ap` | `0x124da`, `0x1250e`, `0x12542` | A full ID3v1 field (30 characters) no longer runs on into the next one |
 | `btengine.ap` | `0x7392`, `0x7444` | The genre packet holds 52 bytes, not 20, and the artist packet moves up behind it |
 | `btengine.ap` | `0x2e5c` | A key number without a meaning goes to the unused byte `0x10e527` for `mengine.ap`. Stock drops it |
+| `btengine.ap` | `0x2de0`, `0x6848`, `0x5800`, `0x6996` | A [pairing code](avrcp-gaps.md#pairing-code) from the module is stored, and the user's answer goes back |
+| `bt.ap` | `0x5528`, `0x5584`, `0x592c`, `0x59ec`, `0x844` | While it connects, the player shows that code and asks the user to compare it |
+| `btengine.ap` | `0x61e0` | A receiver's volume becomes the nearest level, so [no press is lost](avrcp-gaps.md#lost-volume-presses) |
 | `music.ap`, `setting.ap` | `0x3d56`, `0x395c`, `0x3ec8`, `0x814` | When they open, both take over a receiver's shuffle and repeat choice |
 | `mengine.ap` | `0x2ba4` | The check that runs four times a second also calls the sender while a receiver is connected |
 

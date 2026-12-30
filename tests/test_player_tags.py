@@ -1074,6 +1074,176 @@ class TestVolume(unittest.TestCase):
 
 
 @unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestVolumeSteps(unittest.TestCase):
+    """btengine.ap turns the player's level into a volume (0x1e8afbb4) and a receiver's volume into a level (0x1e8afbca)."""
+
+    def table(self, apps, function, values):
+        player, got = Player("btengine.ap", apps["btengine.ap"]), []
+        for value in values:
+            player.call(function, value)
+            got.append(player.args()[0])
+        return got
+
+    def test_the_nearest_level(self):
+        """The module rounds in the same way, see TestVolumeSteps in test_module_avrcp.py."""
+        want = [0] + [max(1, ((v + 1) * 31 + 64) >> 7) for v in range(1, 127)] + [31]
+        self.assertEqual(self.table(PATCHED_APPS, 0x1E8AFBCA, range(128)), want)
+        self.assertEqual([self.table(apps, 0x1E8AFBCA, [73, 64]) for apps in (STOCK_APPS, PATCHED_APPS)], [[17, 15], [18, 16]])
+
+    def test_every_level_survives_a_round_trip(self):
+        volumes = self.table(PATCHED_APPS, 0x1E8AFBB4, range(32))
+        self.assertEqual(volumes, self.table(STOCK_APPS, 0x1E8AFBB4, range(32)))
+        self.assertEqual(self.table(PATCHED_APPS, 0x1E8AFBCA, volumes), list(range(32)))
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestCodeTransport(unittest.TestCase):
+    """btengine.ap stores a pairing code from the module, and sends the user's answer."""
+
+    CODE, PACKET, MESSAGE = 0x10E54C, 0x10E5A2, 0x208000
+
+    def receive(self, apps, command, payload):
+        player = Player("btengine.ap", apps["btengine.ap"])
+        player.uc.mem_write(self.PACKET + 4, struct.pack(">BHB", 0xAA, len(payload) + 1, command) + payload)
+        player.call(0x10ED84, self.PACKET)
+        return player.uc.mem_read(self.CODE, 4)
+
+    def test_a_code_from_the_module(self):
+        code = struct.pack("<I", 1 << 31 | 123456)
+        self.assertEqual(self.receive(STOCK_APPS, 0x27, b"\0\0" + code), bytes(4))
+        self.assertEqual(self.receive(PATCHED_APPS, 0x27, b"\0\0" + code), code)
+        self.assertEqual(self.receive(PATCHED_APPS, 0x28, b"\0\0" + code), bytes(4))
+
+    def message(self, apps, number, value, handler=0):
+        """(packets to the module, result, replies to the sender) of one message to the engine; a handler is replaced."""
+        player, sent, replies = Player("btengine.ap", apps["btengine.ap"]), [], []
+        player.hooks = {0x10ECB0: lambda: (sent.append(bytes(player.uc.mem_read(player.args()[0], player.args()[1]))), player.ret()),
+                        0x10EC84: player.ret, handler: lambda: (sent.append(handler), player.ret()),
+                        0x1E8EFCC4: lambda: (replies.append(player.args()[:2]), player.ret())}
+        player.uc.mem_write(self.MESSAGE, struct.pack("<II", number, value))
+        player.call(0x1E8EFA2A, self.MESSAGE)
+        return sent, player.args()[0], replies
+
+    def test_the_answer(self):
+        for value in range(3):
+            body = bytes([0, 3, 0x31, 0x10, value])
+            self.assertEqual(self.message(PATCHED_APPS, 0x331A, value), ([b"\xaa" + body + bytes([-sum(body) & 255])], 0, [[self.MESSAGE, 1]]))
+        self.assertEqual(self.message(STOCK_APPS, 0x331A, 1), ([], 1, []))
+
+    def test_the_handlers_around_it_still_work(self):
+        for number, handler in ((0x3328, 0x1E84FDE0), (0x3329, 0x1E84FDF0), (0x3331, 0x1E84FB90), (0x3332, 0x1E84FBA0)):
+            for apps in (STOCK_APPS, PATCHED_APPS):
+                self.assertEqual(self.message(apps, number, 7, handler), ([handler], 0, [[self.MESSAGE, 1]]), hex(number))
+
+    def test_command_6_is_unchanged(self):
+        sent = []
+        for apps in (STOCK_APPS, PATCHED_APPS):
+            player = Player("btengine.ap", apps["btengine.ap"])
+            player.hooks = {0x10ECB0: lambda: (sent.append(bytes(player.uc.mem_read(*player.args()[:2]))), player.ret()), 0x10EC84: lambda: player.ret(-1)}
+            for value in (0, 5, 0xFF):
+                player.call(0x1E88FA00, value)
+                sent.append((player.args()[0], player.uc.mem_read(0x10E5DA + 0x10, 1)[0]))
+        self.assertEqual(sent[:6], sent[6:])
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestPairingCode(unittest.TestCase):
+    """bt.ap shows the code while it connects, and asks whether the receiver shows the same."""
+
+    CODE, STATUS, CLOSED = 0x10E54C, 0x20001B, 0x20004B
+    YES, NO, BACK = 0x8306, 0x8307, 0x8014
+    CONNECT, PAIR = 0x180A1120, 0x180A14CC
+
+    def run_app(self, answers=(), codes=(), result=None, start=CONNECT, apps=None):
+        """The events of one connection. codes: {turn: code}; answers: one per question, None for 4 s without a press.
+        result: (turn, status), 3 for connected and 2 for failed."""
+        player = Player("bt.ap", (apps or PATCHED_APPS)["bt.ap"])
+        uc, log, answers, codes = player.uc, [], list(answers), dict(codes)
+        self.turns = 0
+
+        def message():
+            number, value = struct.unpack("<IB", uc.mem_read(player.args()[1], 5))
+            log.append((hex(number), value))
+            player.ret(1)
+
+        def question():
+            kind, box = player.args()[:2]
+            style, text = struct.unpack("<II", uc.mem_read(box, 8))
+            pointer, language, room = struct.unpack("<IBxH", uc.mem_read(text, 8))
+            self.assertEqual((kind, style, language), (0x8002, 0xFFFF0300, 5))
+            shown = bytes(uc.mem_read(pointer, room))
+            log.append(shown[:shown.index(0)].decode())
+            answer = answers.pop(0)
+            uc.mem_write(self.CLOSED, bytes([answer is None]))
+            player.ret(self.BACK if answer is None else answer)
+
+        def turn():
+            self.turns += 1
+            if self.turns in codes:
+                uc.mem_write(self.CODE, struct.pack("<I", 1 << 31 | codes[self.turns]))
+            if result and self.turns == result[0]:
+                uc.mem_write(self.STATUS, bytes([result[1]]))
+            player.ret()
+
+        def popup():
+            log.append(("popup", player.args()[0]))
+            player.ret()
+
+        player.hooks = {0x18A41AC4: message, 0x18D61A3C: question, 0x180A15D0: turn, 0x1806102C: popup, 0x180A10AE: player.ret,
+                        0x18A21B24: player.ret, 0x18A21AF8: player.ret, 0x18021020: player.ret, 0x180A15DA: player.ret}
+        uc.mem_write(0x202F8C + 0x24, b"\1")
+        uc.mem_write(0x2000F4 + 0xC, b"\5")
+        uc.mem_write(0x200194 + 4, b"\7")
+        uc.mem_write(self.CODE, struct.pack("<I", 1 << 31 | 999999))  # from an earlier connection
+        uc.mem_write(self.STATUS, b"\1")
+        once = player.hooks[0x18A21B24]
+
+        def started():  # the app clears the status, and the engine sets it to 1 while it connects
+            uc.mem_write(self.STATUS, b"\1")
+            once()
+
+        player.hooks[0x18A21B24] = started
+        player.call(start)
+        self.assertEqual(player.args()[0], 0x8012)
+        return log
+
+    START, ASKED = [("0x331a", 2), ("0x331b", 7)], "Bluetooth: 012345"
+    WAITING, FAILED = ("popup", 27), ("popup", 3)
+
+    def test_no_code(self):
+        self.assertEqual(self.run_app(result=(50, 3)), self.START)
+
+    def test_the_time_without_a_code_is_as_in_stock(self):
+        stock, turns = self.run_app(apps=STOCK_APPS), self.turns
+        self.assertEqual((self.run_app(), self.turns), ([self.START[0], *stock], turns))
+
+    def test_yes(self):
+        self.assertEqual(self.run_app([self.YES], {30: 12345}, (2000, 3)), [*self.START, self.ASKED, ("0x331a", 1), self.WAITING])
+
+    def test_no(self):
+        for answer in (self.NO, self.BACK, 0):
+            log = self.run_app([answer], {30: 12345}, (60, 2))
+            self.assertEqual(log, [*self.START, self.ASKED, ("0x331a", 0), self.FAILED], hex(answer))
+
+    def test_the_question_stays_for_20_seconds(self):
+        """The player closes each question after 4 seconds."""
+        self.assertEqual(self.run_app([None, None, self.YES], {30: 12345}, (60, 3)), [*self.START, *[self.ASKED] * 3, ("0x331a", 1), self.WAITING])
+        self.assertEqual(self.run_app([None] * 5, {30: 12345}, (60, 2)), [*self.START, *[self.ASKED] * 5, ("0x331a", 0), self.FAILED])
+
+    def test_the_wait_after_yes_ends(self):
+        log = self.run_app([self.YES], {30: 12345})
+        self.assertEqual(log[-1], self.FAILED)
+        self.assertIn(self.turns, range(2800, 2900))
+
+    def test_a_new_code_is_asked_again(self):
+        self.assertEqual(self.run_app([self.YES, self.YES], {30: 1, 40: 12345}, (60, 3)),
+                         [*self.START, "Bluetooth: 000001", ("0x331a", 1), self.WAITING, self.ASKED, ("0x331a", 1), self.WAITING])
+
+    def test_pairing_announces_before_it_connects(self):
+        self.assertEqual(self.run_app(result=(50, 3), start=self.PAIR), [self.WAITING, ("0x331a", 2), ("0x3319", 7), *self.START])
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
 class TestPatch(unittest.TestCase):
     def test_backup_must_hold_the_stock_apps(self):
         files = [(name, data.ljust(len(data) + 100, b"\0")) for name, data in STOCK_APPS.items()]

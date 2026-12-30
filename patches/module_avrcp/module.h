@@ -19,6 +19,14 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 #define old_disconnected FN(void,0xbf04bca0,void*)
 #define uptime   FN(u32,0xbf076a8c,void) /* milliseconds */
 #define z_free   FN(void,0xbf015394,void*)
+#define uart_checksum FN(u8,0xbf00c520,int,const u8*)
+#define uart_send FN(int,0xbf00c598,int,const u8*)
+#define find_conn FN(u8*,0xbf066628,const u8*) /* by Bluetooth address, takes a reference */
+#define release_conn FN(void,0xbf067214,u8*)
+#define accept_code FN(int,0xbf066318,u8*)
+#define reject_code FN(int,0xbf0662d8,u8*)
+/* Zephyr's bt_conn_auth_cb. Stock leaves it empty, which tells receivers that the player can neither show nor ask. */
+#define PAIRING_CALLBACKS (*(const void *volatile *)0xbfc28f08)
 #define get_device FN(u32*,0xbf073cdc,const char*)
 /* The firmware panics when its heap runs out, so allocate only while a spare 2 KiB page is left. */
 #define FREE_PAGES (*(volatile u8 *)0xbfc2923c)

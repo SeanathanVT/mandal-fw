@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Patch the player's own apps: song titles from tags, tags of WAV files, albums in track order,
-full song info for Bluetooth receivers, and volume buttons that follow the receiver.
+full song info for Bluetooth receivers, volume buttons that follow the receiver, and a
+screen for pairing codes.
 
 Design and evidence: docs/research/player-metadata.md. Talks to no device.
 Needs the arm-none-eabi binutils.
@@ -9,7 +10,7 @@ Usage: player_patch.py <stock.fw> <outdir> --from-device LFI [--version 0.5.0]
 LFI is the lfi_full.bin backup of the unit to flash (adfu_dryrun.py). The image keeps
 that unit's own touch controller firmware, see docs/recovery.md.
 Settings > About Player > System Info shows the version as MDL-<version>.
-Writes the six patched apps and config.bin to <outdir>/apps, then runs repack.py, which
+Writes the seven patched apps and config.bin to <outdir>/apps, then runs repack.py, which
 builds and checks <outdir>/FWIMAGE.FW and UPGRADE.HEX. Only firmware 20250704 is supported.
 """
 
@@ -35,6 +36,7 @@ APPS = {  # stock sha256
     "mainmenu.AP": "bc8622e062b93103b17dfe14e23293580aa1b6380ae993e9d2066834ef00c1a0",
     "setting.ap": "b5dd72961de5adfb050fa0f0023c5ea47069d6b3541966cb1b1b0641d85bcba5",
     "btengine.ap": "cc5e970c757a76d48bcbe8bb52d5d4d4c0ea3209e172189baa52406056b26c5b",
+    "bt.ap": "13f1465860cb3c589b9e1386f8ccd98ed54877925b62ad8b7334f1139c39ee33",
 }
 # The tag reader's copies: {app: file offsets of the title code, the UTF-8 branch and the blank ID3v2.2 genre entry}
 READERS = {
@@ -80,8 +82,17 @@ CODE = {
     "music.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "setting.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE), ".p18041694": (0x4694, 28)}),
-    "btengine.ap": ("btengine.s", {".p0010f314": (0x3314, 32)}),
+    "btengine.ap": ("btengine.s", {".p0010f314": (0x3314, 32), ".p1e88fa00": (0x5800, 84), ".p1e8efb96": (0x6996, 22)}),
+    "bt.ap": ("bt.s", {".p180a15ec": (0x59EC, 0x118)}),
 }
+
+
+def branch(start, end, link=False):
+    """Thumb-2 b.w or bl between two offsets, for distances below 4 MB."""
+    distance = end - start - 4
+    return struct.pack("<HH", 0xF000 | (distance < 0) << 10 | distance >> 12 & 0x3FF, (0xF800 if link else 0xB800) | distance >> 1 & 0x7FF)
+
+
 # {app: {file offset: (stock bytes, new bytes)}}
 DATA = {
     "mengine.ap": {
@@ -91,7 +102,14 @@ DATA = {
     },
     # The genre packet grows from 20 to 52 bytes of text, and the artist packet moves up behind it.
     # A key number without a meaning goes to the playback engine (REQUEST in mengine.s). Stock drops it.
-    "btengine.ap": {0x2E5C: (bytes.fromhex("ff20f0490968087000bf"), bytes.fromhex("4ef22751c0f210010d70")), 0x7392: (b"\x16\x25", b"\x36\x25"), 0x7444: (struct.pack("<I", 0x304EA2), struct.pack("<I", 0x304EC2))},
+    "btengine.ap": {0x2E5C: (bytes.fromhex("ff20f0490968087000bf"), bytes.fromhex("4ef22751c0f210010d70")), 0x7392: (b"\x16\x25", b"\x36\x25"), 0x7444: (struct.pack("<I", 0x304EA2), struct.pack("<I", 0x304EC2)),
+                    # Module command 0x27 and message 0x331a go to btengine.s.
+                    0x2DE0: (b"\x61\x00", b"\xa7\x02"), 0x6848: (b"\x85", b"\xb0"),
+                    # A receiver's volume becomes the nearest level. Stock rounds down: adds r2,#64; ubfx r0,r2,#7,#8
+                    0x61E0: (bytes.fromhex("d31702eb5363c3f3c710"), bytes.fromhex("4032c2f3c710aff30080"))},
+    # Call announce, poll and pair in bt.s, and add it to the size of its bank.
+    "bt.ap": {0x5528: (bytes.fromhex("4ff00008"), branch(0x5528, 0x59EC, link=True)), 0x5584: (branch(0x5584, 0x54AE, link=True), branch(0x5584, 0x5A20, link=True)),
+              0x592C: (bytes.fromhex("3ff052fe"), branch(0x592C, 0x5A00, link=True)), 0x844: (struct.pack("<I", 0x5EC), struct.pack("<I", 0x704))},
     # Call settings.s in place of the pointer setter, whose work it also does, and add it to the size of its bank.
     "music.ap": {0x3D56: (bytes.fromhex("80f19dd2"), bytes.fromhex("00f0b7f8")), 0x814: (struct.pack("<I", 0x6C8), struct.pack("<I", 0x6F4))},
     "setting.ap": {0x395C: (bytes.fromhex("80f150d4"), bytes.fromhex("00f0b4fa")), 0x814: (struct.pack("<I", 0x61C), struct.pack("<I", 0x6F4))},
@@ -137,12 +155,6 @@ def assemble(source, **symbols):
             run("objcopy", "-O", "binary", "-j", name, obj, str(binary))
             out[name] = binary.read_bytes()
         return out
-
-
-def branch(start, end, link=False):
-    """Thumb-2 b.w or bl between two offsets, for distances below 4 MB."""
-    distance = end - start - 4
-    return struct.pack("<HH", 0xF000 | (distance < 0) << 10 | distance >> 12 & 0x3FF, (0xF800 if link else 0xB800) | distance >> 1 & 0x7FF)
 
 
 def format_edits(name):

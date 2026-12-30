@@ -1,5 +1,4 @@
 /* Diagnostic image: meta plus a log in RAM of pairing steps, AVRCP messages, volume commands and play states.
- * It also tells receivers that the player can compare a pairing code, and accepts every code.
  * Request: GetElementAttributes with identifier "MNDT" + big-endian entry number.
  * Reply: that number, the clock and the entry count, big-endian, then up to PAGE entries.
  * The log holds no song text, addresses, keys or codes. Read by tools/module_trace.py. */
@@ -17,8 +16,6 @@
 #define set_volume FN(int,0xbf05d920,int,int)
 #define send_volume_event FN(void,0xbf00fa88,int)
 #define pull FN(u8*,0xbf07010c,void*,int)
-#define accept_code FN(int,0xbf066318,u8*)
-#define old_code FN(void,0xbf066824,u8*,u32)
 #define ENTRIES 96
 #define PAGE 15 /* keeps the reply within the size of a dump.c reply */
 struct entry { u32 ms; u8 kind, count, data[10]; };
@@ -87,7 +84,9 @@ void trace_volume_event(int v) { add_event(VOLUME_EVENT, v, 0); send_volume_even
 
 void meta_rx(void *pkt)
 {
-	if (rx_byte(4, pkt) == 0xff) add_event(TAGS, 0, 0);
+	int sub = rx_byte(4, pkt);
+	if (sub == 0xff) add_event(TAGS, 0, 0);
+	if (sub == 0x10) { get_trace(); add_event(PAIRING, 0xf0 + rx_byte(5, pkt), 0); }
 	meta_store(pkt);
 }
 
@@ -112,14 +111,6 @@ u8 *trace_hci(u8 **s, int n)
 	for (i = 0; at && i < (code == 0x32 ? 3 : 1) && at + i < p[1] + 2; i++) data[1 + i] = p[at + i];
 	add(get_trace(), PAIRING, data);
 	return pull(s, n);
-}
-
-/* shortcut: the user sees the code on the receiver only, until the player can show it and ask. */
-void trace_code(u8 *conn, u32 code)
-{
-	if (conn[86] != 1) { old_code(conn, code); return; } /* no comparison: accepted as in stock */
-	conn[88] = 4; /* the method: compare */
-	accept_code(conn);
 }
 
 static NOINLINE void send_page(void *sess, u32 from)

@@ -69,11 +69,11 @@ TRACE_CALLS = {
     0xBF0124C0: (0xBF05D920, "trace_set_volume"),
     0xBF010572: (0xBF00FA88, "trace_volume_event"),
     0xBF062812: (0xBF07010C, "trace_hci"),
-    0xBF063190: (0xBF066824, "trace_code"),
 }
-# Pairing, in the `trace` image. With DISPLAY_YES_NO, receivers compare a code instead of refusing an unchecked pairing.
-IO_CAPABILITY, OLD_IO_CAPABILITY, DISPLAY_YES_NO = 0xBF0667B4, bytes.fromhex("0ab2609a"), bytes.fromhex("016aa0e8")  # li v0,1; jrc ra
-SHOW_CODE_CALL, CODE_HANDLER = 0xBF0631F8, 0xBF066824  # for a receiver with only a keyboard; stock would use a missing callback
+# How long the module waits for the receiver's yes to a pairing code: 5 s, or 21 s. li a0,255; sll a0,8; addu v1,a0
+CODE_WAIT, OLD_WAIT, LONG_WAIT = 0xBF079A1A, bytes.fromhex("87f6004b0210"), bytes.fromhex("ff6c80348de3")
+# Volume to volume step: (v + 1) * steps / 128, rounded down in stock and to the nearest step here, so v = 0 is tested first.
+VOLUME_STEP, OLD_STEP, NEAREST_STEP = 0xBF05A814, bytes.fromhex("6267006a09207f5843670660014878e812ea5e32012a016a"), bytes.fromhex("7f5809600720014858e812ea404a5e32022a016850670065")
 BSS_END_LITERAL, BSS_END = 0xBF073E14, 0xBFC2B53C
 GCC = ("-mabi=32 -EL -march=mips32r2 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
        "-fno-jump-tables -fno-builtin -fno-tree-loop-distribute-patterns -Os -Wall -Werror").split()
@@ -262,12 +262,12 @@ def patch_zephyr(stock, image):
         put(SDP_RECORD_PTR, struct.pack("<I", OLD_SDP_RECORD), struct.pack("<I", symbols["target_record"]))
         put(SDP_RECORD_COUNT, bytes.fromhex("056a"), bytes.fromhex("086a"))  # li v0, number of attributes
         put(OTHER_OPCODES, bytes.fromhex("a961"), bytes.fromhex("0065"))  # to pass_through, which refuses it
+        put(CODE_WAIT, OLD_WAIT, LONG_WAIT)
+        put(VOLUME_STEP, OLD_STEP, NEAREST_STEP)
         put(BSS_END_LITERAL, struct.pack("<I", BSS_END), struct.pack("<I", BSS_END + 4))
     if image == "trace":
         for address, (function, wrapper) in TRACE_CALLS.items():
             put(address, jal(function), jal(symbols[wrapper]))
-        put(IO_CAPABILITY, OLD_IO_CAPABILITY, DISPLAY_YES_NO)
-        put(SHOW_CODE_CALL, jal(CODE_HANDLER), bytes.fromhex("00650065"))
     return bytes(out), sites, symbols
 
 

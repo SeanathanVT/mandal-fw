@@ -25,7 +25,7 @@ need the [player patch](player-metadata.md#bluetooth-messages).
 |---|---|---|
 | `dump` | Stock plus a flash read-out over Bluetooth | Backup, read by [`tools/module_dump.py`](../../tools/module_dump.py) |
 | `meta` | Stock plus track metadata | The feature |
-| `trace` | `meta` plus a log of pairing, AVRCP and volume messages, and a test of the [pairing code](avrcp-gaps.md#pairing-code) | [Diagnosis](#changes-in-trace), read by [`tools/module_trace.py`](../../tools/module_trace.py) |
+| `trace` | `meta` plus a log of pairing, AVRCP and volume messages | [Diagnosis](#changes-in-trace), read by [`tools/module_trace.py`](../../tools/module_trace.py) |
 | `stock` | Vendor code, version code raised | Removes the others again |
 
 The version code must be higher than the installed one, or the updater skips the file (`0xbf0306ce`).
@@ -34,12 +34,12 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,556 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,908 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf09acf8` | The key map entry "key 42, short press: transmitter or receiver mode" is disabled |
 | `0xbf06f5dc`, `0xbf06f5f4`, `0xbf06f5fa`, `0xbf0377d6`, `0xbf038ad0` | The module is no longer a [phone, headset or Bluetooth speaker](avrcp-gaps.md#phone-headset-and-bluetooth-speaker-roles) |
-| `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist, track number, number of tracks and total time |
+| `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist, track number, number of tracks and total time, and takes the user's answer to a [pairing code](avrcp-gaps.md#pairing-code) |
 | `0xbf012b58` | The log-only `0x32` handler calls `position_rx`, which stores the play position and the player's settings |
 | `0xbf0b2450` | The AVRCP vendor-command pointer goes to the new handler, which passes on anything it does not serve |
 | `0xbf04cfa2` | The call that reports play, pause and stop goes to `play_state` |
@@ -51,6 +51,8 @@ The version code must be higher than the installed one, or the updater skips the
 | `0xbf0b2824` | The disconnect pointer goes to `disconnected`, which stops the [module's clock](avrcp-gaps.md#wrong-position) and clears that receiver's notice registrations first |
 | `0xbf059f98` | Class of Device `0x2f042c` (VCR) to `0x28041c` (portable audio player), [see below](#device-type) |
 | `0xbf045b2e`, `0xbf045b40` | The Target's service record has eight attributes instead of five, [see below](#service-record) |
+| `0xbf079a1a` | The module waits 21 seconds, not 5, for the receiver's yes to a [pairing code](avrcp-gaps.md#pairing-code) |
+| `0xbf05a814` | A volume goes to the nearest step, so [no press is lost](avrcp-gaps.md#lost-volume-presses) |
 | `0xbf073e14` | The startup clear covers 4 more bytes, `0xbfc2b53c`, which hold the patch's pointer |
 
 Every request gets an answer:
@@ -293,25 +295,13 @@ Cover art is not possible with this patch: the player's commands carry only text
 
 Everything in `meta`, and calls at five more places go through a logger: every outgoing AVRCP message (`0xbf04bf1c`),
 the player reading and setting the volume (`0xbf012408`, `0xbf0124c0`), volume events to the player (`0xbf010572`), and
-events of the Bluetooth controller (`0xbf062812`), of which it keeps connections, pairing steps and their error codes.
+events of the Bluetooth controller (`0xbf062812`), of which it keeps connections, pairing steps and their error codes. The user's answer to a pairing code is logged too.
 Incoming AVRCP messages, new tags and play states are logged in the patch's own handlers. Buttons and commands of other companies are not logged.
 
 The log keeps the last 96 entries in RAM, 1,544 bytes, allocated at the first connection, pairing step or AVRCP message. Volume and tag events before
 that are not logged. A restart clears it. An entry holds a time, the message type and its first 8 parameter
 bytes. It holds no song text, addresses, keys or codes. Repeated messages raise a counter. A GetElementAttributes request
 with the identifier `MNDT` plus an entry number returns up to 15 entries.
-
-The image also tests the [pairing code](avrcp-gaps.md#pairing-code):
-
-| Where | Change |
-|---|---|
-| `0xbf0667b4` | The module announces a display and a yes/no input, and asks for protection against interception |
-| `0xbf063190` | A code to compare is accepted without asking. The user sees it on the receiver only |
-| `0xbf0631f8` | A code to type on the receiver is ignored, so a receiver with only a keyboard does not pair. The original code would use a missing callback |
-
-**The comparison protects only if the player shows the code**, so this is a test and not for normal use. A receiver takes the pairing for a checked one. The stock
-player accepts pairings without a check too. **Confirmed** (emulator): the module's own handlers give these answers, also for receivers without a display.
-**Confirmed** (spare unit, 2026-12-30, version code `0x70712`): a [Kia pairs](avrcp-gaps.md#pairing-code) with it, and not with the images before it.
 
 **Confirmed** (spare unit, 2026-12-29): it installs with version code `0x70705`, logs a Sonos session, and reports the name
 `AGPTEK M3PL`. The log is read back from a laptop.

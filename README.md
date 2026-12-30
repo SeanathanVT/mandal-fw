@@ -37,12 +37,14 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Track number | Sent, with the album's number of tracks if the song's tag has it, such as `3/12` | Works |
 | Song length and position | Sent, and right after you skip within a song | Works |
 | Connecting during a song | The current song is shown, not the one before it | Works |
+| Pairing with a code | When you connect from the player, it shows the six-digit code and asks if it is the one on your device. Stock shows no code, and some cars, such as a Kia, then refuse to pair | Untested |
 | Bluetooth name | `AGPTEK M3PL` instead of `ZS285AH_TARNS` | Works |
 | Genre | Sent | Works |
 | Device type | Announced as a portable audio player. Stock says it is a video recorder, so some devices show the wrong icon | Untested |
 | Phone features | Not announced. Stock connects as a phone as well, so a car could list the player as one | Untested |
 | Volume from the player | Accepted by more devices. Some refuse the stock player's volume | Untested |
 | Volume changed on your device | The player's volume buttons continue from there. With stock, the next press jumps back to the old volume | Works |
+| Volume steps | Each press of a volume button counts. With stock, a press can do nothing if your device rounds the volume | Untested |
 | Buttons the player does not have | Rewind, fast forward and mute are refused. Stock reports them as done | Untested |
 | Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Untested |
 | Progress display | Regular position updates for devices that ask for them | Untested |
@@ -54,7 +56,6 @@ Stock sends no song info at all. What you see also depends on what your device c
 
 ### Not possible yet
 
-- The player does not pair with a Kia yet. The car wants you to compare a code, and the player does not show one. A test version pairs and works, but accepts any code without showing it.
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
 - Albums with similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990", are listed as one album, as in stock.
