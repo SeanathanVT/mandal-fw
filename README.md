@@ -16,12 +16,12 @@ Compared with stock firmware 20250704. "Works" means it works on the test unit. 
 |---|---|---|---|
 | Song titles | Always the file name | The title from the song's tags. The file name is used only if there is none | Works |
 | Album order | Often alphabetical by file name | By track number | Works |
-| Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Untested |
-| Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Untested |
-| Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Untested |
-| Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Untested |
-| Genre in M4A files | Often missing | Read from the file | Untested |
-| Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Untested |
+| Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Works |
+| Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Works |
+| Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Works |
+| Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Works |
+| Genre in M4A files | Often missing | Read from the file | Works |
+| Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Works with Western accents. Other alphabets are untested |
 | Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Untested |
 | Version in System Info | `AGP-M3-V1.0` | `MDL-` and the Mandal version, so you can tell it is installed | Works |
 

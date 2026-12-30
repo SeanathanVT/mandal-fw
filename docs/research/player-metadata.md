@@ -1,8 +1,11 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**, apart from genres from ID3v2.2 files, disc order, long Bluetooth texts,
-WAV tags, M4A genres, accents in Ogg and APE, and libraries of over 2,048 songs, which only pass their emulator tests.
+**It runs on one spare unit (2026-12-29)**. Long Bluetooth texts, non-Latin letters in Ogg and APE, and libraries of over 2,048 songs
+only pass their emulator tests.
+
+**Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
+tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:
@@ -226,7 +229,8 @@ inside its picture are enough, so an incomplete download can freeze the player. 
 during the library scan. The patched engine reads them at every song start, so without a fix it would freeze more often.
 
 [`guard.s`](../../patches/player_tags/guard.s) counts the reads of a parser. It ends the parser at the first read past the end of the file, or
-after 16,384 reads. The texts found so far stay, and the file name replaces a missing title. The code sits at the end of the reader's bank, whose size grows from
+after 16,384 reads. **Confirmed** (spare unit, 2026-12-30): the library scan and playback get past both kinds of file, and both
+freeze the stock reader in the emulator. The texts found so far stay, and the file name replaces a missing title. The code sits at the end of the reader's bank, whose size grows from
 `0x598` to `0x624`. **Confirmed** (bank tables): other banks in the same memory reach `0x6e0` in `mengine.ap` and `0x714` in `music.ap` and
 `mainmenu.AP`. `playlist.ap` has no larger one, and no address in that app points behind the bank.
 
