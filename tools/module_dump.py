@@ -22,8 +22,8 @@ AVRCP_PID, BT_SIG = b"\x11\x0e", b"\x00\x19\x58"
 ATTEMPTS = 5
 
 
-def request(label, address):
-    params = b"MNDL" + struct.pack(">IB", address, 0)
+def request(label, address, magic=b"MNDL"):
+    params = magic + struct.pack(">IB", address, 0)
     return bytes([label << 4]) + AVRCP_PID + b"\x01\x48\x00" + BT_SIG + b"\x20\x00" + struct.pack(">H", len(params)) + params
 
 

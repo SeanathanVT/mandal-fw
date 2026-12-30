@@ -28,11 +28,11 @@ elapsed time to the module (commands `0x31` and `0x32`, see
 [Track metadata path](#track-metadata-path)). In the A09/A16 module image, the handlers for
 both commands write a log line and discard the data, and the AVRCP Target never answers
 `GetElementAttributes` (PDU `0x20`). The M3PL's own module image has not been seen; the field
-test (no metadata on a Sonos) is consistent with the same behaviour.
+test (no metadata on a Bluetooth speaker) is consistent with the same behaviour.
 
 **Feasibility of enabling AVRCP metadata:** not possible with a host-only patch. The missing
 piece is in the module firmware. A module patch for the A09/A16 image runs on a spare
-unit, and a Sonos shows its title and artist (2026-12-29). The M3PL's own module image has no backup; it can
+unit, and a Bluetooth speaker shows its title and artist (2026-12-29). The M3PL's own module image has no backup; it can
 only be read through the board ([module-recovery.md](module-recovery.md)). Design and gates:
 [avrcp-module-patch.md](avrcp-module-patch.md).
 
@@ -279,7 +279,7 @@ Sources: oemdrivers.com ATS2851 page; antoniovazquezblanco
 the **chip's capability**, not necessarily what this firmware build enables. Treat the
 version numbers as **vendor-spec Confirmed** but **device-unverified** (the device firmware
 that would prove them, `BTUPG.HEX`, is absent). The A09/A16 image advertises A2DP 1.3, AVRCP 1.6
-and HFP 1.7 in its SDP records.
+and HFP 1.7 in its SDP records. It also [connects as a phone](avrcp-gaps.md#phone-headset-and-bluetooth-speaker-roles), which the patch stops.
 
 **Confirmed (vendor spec):** the Actions
 [Wireless Transmitter table](https://www.actionstech.com/index.php?id=3575&siteId=4) (fetched
@@ -299,7 +299,7 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
 - **Where AVRCP runs:** in the ATS2851 module. The host has no AVRCP code. **Confirmed**
   (vocabulary sweep, engine command surface).
 - **Roles:** as an A2DP source, the M3PL is the AVRCP **Target** (TG) and the headphone or
-  speaker is the **Controller** (CT). **Hypothesis**; a connection capture would confirm it.
+  speaker is the **Controller** (CT). **Confirmed** (captures and the `avrcp-debug` log, 2026-12-29): a Bluetooth speaker sends the player its requests.
 - **Host side:** track info and elapsed time are sent to the module, and absolute volume is
   synchronised (`BTSTACK_AVRCP_VOLUME_SYNC = 1`; 0-31 mapped to 0-127). **Confirmed.**
 - **Module side, A09/A16 image (7.7.0_2211110908):** **Confirmed** by disassembly of the
@@ -340,17 +340,17 @@ Koensayr patches the Innioasis Y1's MediaTek stack, which runs on the host
 gap is in the module:
 
 1. **Patch the module.** The A09/A16 image decrypts, disassembles as MIPS32/MIPS16e and
-   re-encrypts with public data, and the patch is built and checked offline. Flashing is
-   blocked by hard rule 2 until the module's own firmware is backed up through the board
+   re-encrypts with public data, and the patch is built and checked offline. It runs on the
+   spare unit. The original module firmware has no backup
    ([module-recovery.md](module-recovery.md)). Design and gates:
    [avrcp-module-patch.md](avrcp-module-patch.md).
 2. **Install a newer stock module image that answers `0x20`.** None has been found.
 3. **Make the device a Controller that shows a phone's metadata.** Out of scope: the device is
    a transmitter and the UI has no screen for it.
 
-**Field test (human, 2026-12-19).** The stock M3PL was paired to a Sonos, an independently
-verified AVRCP 1.6 controller that displays metadata from iPhone, Android and a
-Koensayr-patched Y1. Properly tagged tracks played with audio working, and the Sonos displayed
+**Field test (human, 2026-12-19).** The stock M3PL was paired to a Bluetooth speaker, an independently
+verified AVRCP 1.6 controller that displays metadata from phones and a
+Koensayr-patched Y1. Properly tagged tracks played with audio working, and the Bluetooth speaker displayed
 **no** track metadata ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 
 **PDU capture (human, 2026-12-25).** With audio streaming to a Fedora 45 host, the module did not
@@ -469,8 +469,8 @@ pieces needed to build one (cipher, disassembler, related SDK, reference handler
 
 ## Open questions
 
-- **Module firmware version on the actual unit:** unknown. The module's name is `ZS285AH_TARNS`
-  (2026-12-25 capture). Its `0x06` sub-type `3` reply would give the version code.
+- ~~Module firmware version on the actual unit~~ **Resolved 2026-12-29:** `0x10101` on the spare unit
+  ([avrcp-module-patch.md](avrcp-module-patch.md#gates-before-any-flash), gate 1). The module's name is `ZS285AH_TARNS`.
 - ~~AVRCP version on the actual unit~~ **Resolved 2026-12-29:** its SDP records advertise 1.6, like the A09/A16
   image. The vendor spec says 1.6.2.
 - **Does the module answer `0x20`?** Unknown. No Controller has been seen sending it.

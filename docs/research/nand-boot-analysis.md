@@ -42,7 +42,7 @@ All 4 M3PL firmware versions are structurally identical:
 | `0x01` | AMD | 1 | 0 |
 | `0x9b` | ATO | 1 | 0 |
 
-**Hypothesis:** the M3PL's fitted NAND is one of the 53 gated records. Board inspection declined (2026-12-19); the ADFU entry switch is now confirmed (2026-12-20), so the dry-run backup will report the fitted NAND ID.
+**Confirmed** (hardware scan, 2026-12-23): the M3PL's fitted NAND has the ID `8984643ca5000000`, one of the 53 gated records ([STATUS.md](STATUS.md)).
 
 ## BREC (Boot Record) structure
 
@@ -62,7 +62,7 @@ These are the flash drivers loaded during an ADFU session. Each driver correspon
 
 ## Open questions
 
-1. **Which flash type (f644–f655) is the M3PL's fitted NAND?** Open — board inspection declined; the ADFU entry switch is confirmed (2026-12-20), so the dry-run backup will report it.
+1. **Which flash type (f644–f655) is the M3PL's fitted NAND?** Resolved (2026-12-23): it uses the driver `fwscf651.bin` ([recovery.md](../recovery.md)).
 2. **Exact mapping from flash_id.bin records to BREC/FWSC flash types.** Would require RE of the FWSC driver or the vendor tool.
 3. **ADFU mode trigger mechanism.** Resolved (2026-12-20): ADFU is software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` — not buttons. The a02-os assumption of a button-triggered ADFU mode does not hold for the M3PL. The community `0xcc`-then-`0xcb` switch works on the M3PL (`10d6:1101` → `10d6:10d6`); see [adfu-dump-design.md](adfu-dump-design.md).
 

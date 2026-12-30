@@ -4,9 +4,13 @@ Needs the user-supplied firmware/m3pl-20250704.fw, the arm-none-eabi binutils
 and `pip install unicorn`; skipped without them.
 """
 
+import itertools
+import random
 import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -28,6 +32,7 @@ try:
         UC_ARM_REG_LR,
         UC_ARM_REG_PC,
         UC_ARM_REG_R0,
+        UC_ARM_REG_R4,
         UC_ARM_REG_SP,
     )
 except ImportError:
@@ -59,7 +64,7 @@ def synchsafe(n):
 
 
 def id3(version, encoding, tags):
-    ids = {"title": "TT2 TIT2", "artist": "TP1 TPE1", "album": "TAL TALB", "track": "TRK TRCK", "disc": "TPA TPOS"}
+    ids = {"title": "TT2 TIT2", "artist": "TP1 TPE1", "album": "TAL TALB", "track": "TRK TRCK", "disc": "TPA TPOS", "genre": "TCO TCON"}
     codec = ("latin1", "utf-16", "utf-16-be", "utf-8")[encoding]
     body = b""
     for key, text in tags.items():
@@ -96,7 +101,7 @@ def ogg(tags):
 
 
 def ape(tags):
-    items = b"".join(struct.pack("<II", len(v), 0) + k.capitalize().encode() + b"\0" + v.encode() for k, v in tags.items())
+    items = b"".join(struct.pack("<II", len(v.encode()), 0) + k.capitalize().encode() + b"\0" + v.encode() for k, v in tags.items())
 
     def block(flags):
         return b"APETAGEX" + struct.pack("<IIII", 2000, len(items) + 32, len(tags), flags) + bytes(8)
@@ -113,8 +118,30 @@ def mp4(tags):
     if "track" in tags:
         number = int(tags["track"].split("/")[0])
         items += atom(b"trkn", atom(b"data", struct.pack(">II4H", 0, 0, 0, number, 12, 0)))
+    if "genre" in tags:
+        kind, name, data = (0, b"gnre", b"\0" + bytes([tags["genre"]])) if isinstance(tags["genre"], int) else (1, b"\xa9gen", tags["genre"].encode())
+        items += atom(name, atom(b"data", struct.pack(">II", kind, 0) + data))
     meta = atom(b"meta", bytes(4) + atom(b"hdlr", bytes(8) + b"mdirappl" + bytes(9)) + atom(b"ilst", items))
     return atom(b"ftyp", b"M4A " + bytes(12)) + atom(b"moov", atom(b"mvhd", bytes(100)) + atom(b"udta", meta)) + atom(b"mdat", bytes(2000))
+
+
+def riff(*chunks):
+    body = b"".join(name + struct.pack("<I", len(data)) + data + bytes(len(data) & 1) for name, data in chunks)
+    return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WAVE" + body
+
+
+WAV_FORMAT = (b"fmt ", struct.pack("<HHIIHH", 1, 2, 44100, 176400, 4, 16))
+WAV_AUDIO = (b"data", bytes(range(256)) * 40)
+
+
+def info_list(tags):
+    names = {"title": b"INAM", "artist": b"IART", "album": b"IPRD", "genre": b"IGNR", "track": b"ITRK"}
+    texts = [(names[k], v.encode("latin1") + b"\0") for k, v in tags.items()]
+    return b"LIST", b"INFO" + riff(*texts)[12:]
+
+
+def id3_chunk(version, encoding, tags):
+    return b"id3 ", id3(version, encoding, tags)[:-len(AUDIO) * 20]
 
 
 def wma(tags):
@@ -207,7 +234,7 @@ class Player:
         elif number == 0x10 and d == 1:
             uc.mem_write(a, bytes([b & 255]) * c)
             self.ret(a)
-        elif number == 0x10 and d == 2:
+        elif number == 0x10 and d in (2, 5):
             x, y = uc.mem_read(a, c), uc.mem_read(b, c)
             self.ret(next((i - j for i, j in zip(x, y) if i != j), 0))
         elif number == 0x11:
@@ -216,21 +243,41 @@ class Player:
             text = bytes(uc.mem_read(a, b // 2 * 2)).decode("utf-16-le", "replace").split("\0")[0]
             uc.mem_write(a, text.encode("cp1252", "replace") + b"\0")
             self.ret(1)
+        elif number == 6 and d == 0x1B:  # and back
+            uc.mem_write(a, bytes(uc.mem_read(b, c)).split(b"\0")[0].decode("cp1252").encode("utf-16-le"))
+            self.ret(1)
+        elif number == 0x10 and d == 0xB:  # debug print
+            self.ret()
+        elif number == 0x42:
+            self._decoder(b, c)
         else:
             raise AssertionError("system call %#x, function %#x" % (number, d))
+
+    def _decoder(self, command, argument):
+        if command == 0x1C:
+            self.uc.mem_write(argument, struct.pack("<4I", self.status, 0, self.status_2, self.elapsed))
+        else:
+            data = bytes(self.uc.mem_read(argument, 12)) if 0x200000 <= argument < 0x210000 else argument
+            self.log.append((command, data))
+        self.ret()
 
     def _file_system(self, function, b, c):
         if function == 2:  # file name, as UTF-16 with a byte-order mark
             self.uc.mem_write(b, b"\xff\xfe" + self.name[:c - 2].encode("utf-16-le") + b"\0\0")
         elif function == 9:
             self.uc.mem_write(b, struct.pack("<I", len(self.data)))
-        elif function == 0xB:
-            offset = b - (b >> 31 << 32)
-            self.pos = max(0, (0, self.pos, len(self.data))[c] + (-abs(offset) if c == 2 else offset))
-        elif function == 0xD:
+        elif function == 0xB:  # as fat32n.drv does it: a seek outside the file fails and changes nothing
+            target = (0, self.pos, len(self.data))[c] + b - (b >> 31 << 32)
+            if not 0 <= target <= len(self.data):
+                self.ret(0)
+                return
+            self.pos = target
+        elif function == 0xD:  # a read stops at the end of the file and leaves the rest of the buffer
             chunk = self.data[self.pos:self.pos + c]
             self.uc.mem_write(b, chunk)
-            self.pos += c
+            self.pos += len(chunk)
+            self.ret(len(chunk))
+            return
         else:
             assert function in (1, 3, 5, 7), function
         self.ret(function != 1)
@@ -321,6 +368,141 @@ class TestTitle(unittest.TestCase):
 
 
 @unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestFormats(unittest.TestCase):
+    """What the stock reader cannot read, in all four apps."""
+
+    TAGS = dict(TAGS, genre="Trip Hop")
+    WANT = ["Stupid Little Things", "Mi6", "Alcoholiday", "Trip Hop"]
+
+    def read(self, data, kind, name="Song.wav"):
+        """The texts and the track number from the patched apps. They must agree."""
+        fields = [Player(app, PATCHED_APPS[app]).read_tags(name, data, kind) for app in READERS]
+        for other in fields[1:]:
+            self.assertEqual(other[:3] + other[4:], fields[0][:3] + fields[0][4:])
+            self.assertEqual(other[3].replace("Unknown Genre", "Unknown"), fields[0][3])
+        return fields[0]
+
+    def test_long_titles_end_cleanly(self):
+        """FLAC and Ogg comments, with their names, and APE items fill the reader's 64-byte line."""
+        for make, kind, size in ((flac, FLAC, 58), (ogg, OGG, 58), (ape, APE, 64)):
+            for text in ("x", "é"):
+                title = self.read(make({"title": text * 80}), kind)[0]
+                self.assertEqual(title, text * min(size // len(text.encode()), len(title)), (kind, text))
+                self.assertGreater(len(title), 27)
+
+    def test_wav(self):
+        tags = self.TAGS
+        for chunks in ((WAV_FORMAT, info_list(tags), WAV_AUDIO), (WAV_FORMAT, WAV_AUDIO, info_list(tags)),
+                       (WAV_FORMAT, WAV_AUDIO, id3_chunk(2, 0, tags)), (WAV_FORMAT, id3_chunk(3, 1, tags), WAV_AUDIO),
+                       (WAV_FORMAT, WAV_AUDIO, id3_chunk(4, 3, tags)), (WAV_FORMAT, info_list({"title": tags["title"]}), WAV_AUDIO, id3_chunk(3, 0, tags))):
+            with self.subTest(chunks=[name for name, _ in chunks]):
+                fields = self.read(riff(*chunks), WAV)
+                self.assertEqual((fields[:4], fields[5][:2]), (self.WANT, "3/"))
+
+    def test_other_track_name_in_a_wav(self):
+        name, data = info_list(self.TAGS)
+        fields = self.read(riff(WAV_FORMAT, (name, data.replace(b"ITRK", b"IPRT")), WAV_AUDIO), WAV)
+        self.assertEqual((fields[:4], fields[5][:2]), (self.WANT, "3/"))
+
+    def test_id3_ends_with_its_chunk(self):
+        """The tag claims to be longer than the chunk, and another title follows."""
+        def tag(tags):
+            return id3(3, 0, tags)[10:-len(AUDIO) * 20 - 64]
+
+        body = tag({"artist": "Mi6"})
+        song = riff(WAV_FORMAT, (b"id3 ", b"ID3\3\0\0" + synchsafe(4000) + body)) + tag({"title": "Wrong"}) + bytes(4000)
+        self.assertEqual(self.read(song, WAV)[:2], ["Song.wav", "Mi6"])
+
+    def test_wav_texts_fit_their_fields(self):
+        fields = self.read(riff(WAV_FORMAT, info_list(dict.fromkeys(("title", "artist", "album", "genre", "track"), "x" * 201)), WAV_AUDIO), WAV)
+        self.assertEqual([len(text) for text in fields], [63, 51, 51, 19, 0, 7])
+
+    def test_empty_text_in_a_wav(self):
+        chunk = (b"LIST", b"INFO" + riff((b"INAM", b""), (b"IART", b"\0"), (b"IPRD", b"Post"))[12:])
+        self.assertEqual(self.read(riff(chunk, WAV_AUDIO), WAV)[:3], ["Song.wav", "Unknown Artist", "Post"])
+
+    def test_wav_without_usable_tags(self):
+        whole = riff(WAV_FORMAT, WAV_AUDIO)
+        endless = b"\xff\xff\xff\x7f"
+        for data in (whole, b"", bytes(3000), b"RIFF" + bytes(4) + b"AVI " + bytes(3000), whole[:36] + b"data" + b"\xff" * 4 + bytes(500),
+                     whole + b"LIST" + endless + b"INFO", whole + b"LIST" + endless + b"INFOIXXX\0\0\0\0", whole + b"id3 " + endless + b"ID3",
+                     whole + b"LIST\4\0\0\0INFO", riff(WAV_FORMAT, (b"LIST", b"adtl" + bytes(40)))):
+            with self.subTest(size=len(data), tail=data[-16:]):
+                self.assertEqual(self.read(data, WAV), ["Song.wav", "Unknown Artist", "Unknown Album", "Unknown", "", ""])
+
+    def test_wav_cut_off_at_every_byte(self):
+        """Each must end, and leave whole or shortened texts."""
+        player = Player("mengine.ap", PATCHED_APPS["mengine.ap"])
+        for chunk in (info_list(self.TAGS), id3_chunk(3, 0, self.TAGS)):
+            data = riff(WAV_FORMAT, chunk)
+            for size in range(12, len(data)):
+                title, artist = player.read_tags("Song.wav", data[:size], WAV)[:2]
+                self.assertTrue(title == "Song.wav" or self.WANT[0].startswith(title), (size, title))
+                self.assertTrue(artist == "Unknown Artist" or "Mi6".startswith(artist), (size, artist))
+
+    def test_damaged_files_end(self):
+        """The stock parsers loop forever on these. A song still downloading ends early, too."""
+        def atom(name, data):
+            return struct.pack(">I", len(data) + 8) + name + data
+
+        blank = ["Song.wav", "Unknown Author", "Unknown Album", "Unknown", "", ""]
+        whole = mp4(self.TAGS)
+        moov = whole.index(b"moov") - 4
+        audio = b"".join(struct.pack(">I", i * 2654435761 % 2**32) for i in range(5000))
+        for name, data in (("in the audio", whole[:moov] + struct.pack(">I", 10**6) + b"mdat" + audio),
+                           ("in a long atom", whole[:moov] + atom(b"moov", atom(b"trak", bytes(9000)))[:3000]),
+                           ("size 0", whole[:moov] + atom(b"moov", atom(b"mvhd", b"") + bytes(4) + b"trak" + bytes(500)))):
+            with self.subTest(name):
+                self.assertEqual(self.read(data, M4A), blank)
+        song = flac(self.TAGS)
+        picture = song[:42] + b"\6" + struct.pack(">I", 200000)[1:] + bytes(200000) + song[42:]
+        self.assertEqual(self.read(picture, FLAC)[:4], self.WANT)
+        self.assertEqual(self.read(picture[:9000], FLAC)[0], "Song.wav")
+
+    def test_cut_file_keeps_accents(self):
+        song = ogg({"title": "Jóga", "artist": "Björk", "comment": "x" * 200})
+        self.assertEqual(self.read(song[:song.index(b"x" * 200) + 100], OGG)[:2], ["Jóga", "Björk"])
+
+    def test_long_comments_do_not_hide_tags(self):
+        """An embedded picture of 1.5 MB behind the texts."""
+        tags = comments(self.TAGS)
+        picture = b"METADATA_BLOCK_PICTURE=" + b"QUJD" * 500000
+        block = tags[:8] + struct.pack("<I", len(self.TAGS) + 1) + tags[12:] + struct.pack("<I", len(picture)) + picture
+        song = b"fLaC\0\0\0\x22" + bytes(34) + b"\x84" + struct.pack(">I", len(block))[1:] + block + bytes(2000)
+        self.assertEqual(self.read(song, FLAC)[:4], self.WANT)
+
+    def test_no_format_needs_more_stack_than_stock(self):
+        def deepest(app, apps, files):
+            used = []
+            for data, kind in files:
+                player = Player(app, apps[app])
+                player.uc.mem_write(STACK - 0x400, b"\xa5" * 0x400)
+                player.read_tags("x", data, kind)
+                used.append(len(bytes(player.uc.mem_read(STACK - 0x400, 0x400)).lstrip(b"\xa5")))
+            return max(used)
+
+        wav = [(riff(WAV_FORMAT, WAV_AUDIO, chunk), WAV) for chunk in (info_list(self.TAGS), id3_chunk(2, 0, self.TAGS), id3_chunk(4, 3, self.TAGS))]
+        accents = [(make(dict.fromkeys(TAGS, "é" * 28)), kind) for make, kind in ((ogg, OGG), (ape, APE))]
+        for app in READERS:
+            with self.subTest(app=app):
+                self.assertLessEqual(deepest(app, PATCHED_APPS, TestTitle.FILES + accents + wav), deepest(app, STOCK_APPS, TestTitle.FILES))
+
+    def test_m4a_genre(self):
+        for genre, want in (("Trip Hop", "Trip Hop"), (18, "Rock")):
+            self.assertEqual(self.read(mp4(dict(TAGS, genre=genre)), M4A)[3], want)
+        self.assertEqual(Player("music.ap", STOCK_APPS["music.ap"]).read_tags("x", mp4(self.TAGS), M4A)[3], "Unknown Genre")
+
+    def test_accents(self):
+        tags = {"title": "Jóga", "artist": "Björk", "album": "Кино 日本", "genre": "Électro"}
+        for make, kind in ((ogg, OGG), (ape, APE), (flac, FLAC)):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.read(make(tags), kind)[:4], list(tags.values()))
+                texts = self.read(make(dict.fromkeys(tags, "é" * 28)), kind)[:4]
+                self.assertEqual({text.strip("é") for text in texts}, {""})
+                self.assertEqual([len(text) for text in texts], [28, 24, 24, 8])
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
 class TestLibrary(unittest.TestCase):
     NAMES = ["Zebra", "Mango", "Apple", "Lemon"]
 
@@ -357,6 +539,13 @@ class TestLibrary(unittest.TestCase):
                 self.assertEqual([decode(r[:56]) for r in records], ["T " + n for n in self.NAMES])
                 self.assertEqual(order, (0, 1, 2, 3))
 
+    def test_genre_in_every_id3_version(self):
+        for version in (2, 3, 4):
+            files = [("x", "MP3", id3(version, 0, dict(TAGS, genre="Punk Rock")))]
+            self.assertEqual(decode(self.scan(files)[0][0][0x70:0x8C]), "Punk Rock")
+        files = [("x", "MP3", id3(2, 0, dict(TAGS, genre="Punk Rock")))]
+        self.assertEqual(decode(self.scan(files, STOCK_APPS)[0][0][0x70:0x8C]), "Unknown Genre")
+
     def test_disc_numbers(self):
         for make, extension in self.FORMATS:
             with self.subTest(extension=extension):
@@ -377,6 +566,731 @@ class TestLibrary(unittest.TestCase):
         self.assertEqual([r[0x9A] for r in records], [130, 254, 255, 127])
         self.assertEqual(order, (3, 0, 1, 2))
 
+    def test_wav_files_join_their_album(self):
+        tags = [dict(TAGS, title="T%d" % i, track=str(i)) for i in range(1, 5)]
+        files = [("z", "WAV", riff(WAV_FORMAT, WAV_AUDIO, info_list(tags[0]))), ("y", "MP3", id3(3, 0, tags[1])),
+                 ("x", "WAV", riff(WAV_FORMAT, id3_chunk(3, 1, tags[2]), WAV_AUDIO)), ("w", "MP3", id3(3, 1, tags[3])),
+                 ("v", "WAV", riff(WAV_FORMAT, WAV_AUDIO)), ("u", "AVI", b"RIFF" + bytes(4) + b"AVI " + bytes(3000))]
+        records, order, albums = self.scan(files)
+        self.assertEqual([decode(r[:56]) for r in records], ["T1", "T2", "T3", "T4", "v", "u"])
+        self.assertEqual([i for i in order if i < 4], [0, 1, 2, 3])
+        self.assertEqual(len({albums[order.index(i)] for i in range(4)}), 1)
+
+    def test_a_file_that_does_not_open_gets_its_name(self):
+        player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
+        file_system = player._file_system
+        player._file_system = lambda function, b, c: player.ret(0) if function == 5 else file_system(function, b, c)
+        records, _, _ = player.scan([("Song", "MP3", id3(3, 0, TAGS))])
+        self.assertEqual(decode(records[0][:56]), "Song")
+
+    WIDE = [(lambda t: id3(3, 1, t), "MP3"), (lambda t: id3(4, 3, t), "MP3"), (flac, "FLA"), (mp4, "M4A"), (wma, "WMA")]
+    NARROW = [(lambda t: id3(3, 0, t), "MP3"), (ogg, "OGG"), (ape, "APE")]
+
+    def names(self, make, extension, apps=None, **tags):
+        """The library's artist, album and genre of one song, as raw bytes."""
+        record = self.scan([("x", extension, make(dict(TAGS, **tags)))], apps)[0][0]
+        return [record[at:at + 28] for at in (0x38, 0x54, 0x70)]
+
+    def test_long_names_in_the_lists(self):
+        tags = {"artist": "Crosby, Stills, Nash & Young and Friends", "album": "Harvest Moon Deluxe Anniversary Edition", "genre": "Singer-Songwriter"}
+        want = [text[:27].encode().ljust(28, b"\0") for text in tags.values()]
+        for make, extension in self.WIDE + self.NARROW:
+            with self.subTest(extension=extension):
+                fields = 2 if make is wma else 3  # the WMA helper writes no genre
+                self.assertEqual(self.names(make, extension, **tags)[:fields], want[:fields])
+        self.assertEqual(decode(self.names(flac, "FLA", STOCK_APPS, **tags)[1]), "Harvest Moon")
+
+    def test_names_with_other_letters_keep_their_characters(self):
+        for make, extension in self.WIDE:
+            for name in ("Ágætis byrjun í Reykjavík", "Кино и Группа крови", "宇多田ヒカル First Love Best", "Motörhead"):
+                with self.subTest(extension=extension, name=name):
+                    names = self.names(make, extension, artist=name, album=name)
+                    self.assertEqual(names[:2], self.names(make, extension, STOCK_APPS, artist=name, album=name)[:2])
+                    self.assertEqual(decode(names[1]), name[:12])
+            self.assertEqual(decode(self.names(make, extension, album="Live at the Olympia, à Paris")[1]), "Live at the Olympia, ")
+
+    def test_long_names_change_nothing_else_in_the_library(self):
+        rng = random.Random(1)
+        words = ["The", "Live", "Best of", "Ágætis", "Moon", "Greatest Hits", "Кино", "Deluxe Anniversary", "a", "Zed"]
+        for make, extension in self.WIDE:
+            tags = [dict(TAGS, title="T%02d" % i, track=str(i % 9 + 1), **{f: " ".join(rng.choices(words, k=3)) for f in ("artist", "album", "genre")})
+                    for i in range(60)]
+            files = [("x", extension, make(t)) for t in tags]
+            with self.subTest(extension=extension):
+                long, short = Player("playlist.ap", PATCHED_APPS["playlist.ap"]), Player("playlist.ap", self.without_long_names())
+                (a, *orders), (b, *stock_orders) = long.scan(files), short.scan(files)
+                self.assertEqual(orders, stock_orders)
+                self.assertEqual([r[:0x38] + r[0x8C:] for r in a], [r[:0x38] + r[0x8C:] for r in b])
+                self.assertNotEqual(a, b)
+
+    @staticmethod
+    def without_long_names():
+        """The patched app with the stock field sizes and without the call to names in playlist.s."""
+        image = bytearray(PATCHED_APPS["playlist.ap"])
+        for start, end in ((0x4254, 0x4270), (0x41B6, 0x41BA)):
+            image[start:end] = STOCK_APPS["playlist.ap"][start:end]
+        return bytes(image)
+
+    def test_track_order_in_a_large_library(self):
+        """The track numbers are stored in blocks of 2,048 songs."""
+        def misplaced(apps):
+            files = [("%04d" % i, "MP3", id3(3, 0, {"title": "T%04d" % i, "artist": "Q", "album": "A%05d" % (i // 10), "track": str(10 - i % 10)}))
+                     for i in range(2060)]
+            order = self.scan(files, apps)[1]
+            return {a // 10 for a, b in zip(order, order[1:]) if a // 10 == b // 10 and a < b}
+
+        self.assertEqual(misplaced(PATCHED_APPS), set())
+
+
+class Engine(Player):
+    """The playback engine, as it starts songs and checks on them four times a second."""
+
+    STATE, SONG, TASKS, LINK, PACKETS, REQUEST = 0x20090C, 0x200938, 0x202F8C, 0x202FBC, 0x304E00, 0x10E527
+
+    FIELDS = 0x200A64
+
+    def __init__(self, apps):
+        super().__init__("mengine.ap", apps["mengine.ap"])
+        self.patched = apps is PATCHED_APPS
+        self.uc.mem_map(0x304000, 0x1000)
+        self.uc.mem_write(self.PACKETS, b"\xee" * 0x100)
+        self.settings(0, 2)
+        self.battery(5)
+        self.log, self.status, self.status_2, self.elapsed, self.opens = [], 1, 0, 0, 0
+        for pointer, value in ((0x200804, 0x99), (0x200840, self.STATE), (0x200844, self.STATE + 4), (0x20083C, self.SONG)):
+            self.uc.mem_write(pointer, struct.pack("<I", value))
+        self.hooks = {0x1A0B1908: self.leave, 0x1A551760: self.post, 0x1D031F88: self.open, 0x1D031F48: lambda: self.ret(1)}
+
+    def leave(self):
+        self.uc.reg_write(UC_ARM_REG_PC, STOP | 1)
+
+    def open(self):
+        self.opens += 1
+        self.ret(1)
+
+    def post(self):
+        task, message, *_ = self.args()
+        assert task == 0x1D
+        number, value = struct.unpack(">IH", self.uc.mem_read(message, 4)[::-1] + self.uc.mem_read(message + 4, 2))
+        self.log.append((number, value, self.packets()) if number == 0x332B else (number, value))
+        self.ret(1)
+
+    def packets(self):
+        """The text and numbers in the packets that btengine.ap sends to the module."""
+        raw = bytes(self.uc.mem_read(self.PACKETS, 0x100))
+        assert raw[0xFC:] == b"\xee" * 4
+        artist, genre = (0xC7, raw[0x8D:0xC1]) if self.patched else (0xA7, raw[0x8D:0xA1])
+        texts = [x.split(b"\0")[0].decode() for x in (raw[5:77], raw[artist:artist + 52], raw[0x53:0x87], genre[:-2])]
+        return (*texts, *genre[-2:])
+
+    def settings(self, *values):
+        """Set or return shuffle (0 or 16) and repeat (0 to 5)."""
+        if values:
+            self.uc.mem_write(self.STATE + 0x2F, bytes(values))
+        return tuple(self.uc.mem_read(self.STATE + 0x2F, 2))
+
+    def battery(self, level, charger=0):
+        self.uc.mem_write(self.LINK + 0xD, bytes([charger, level]))
+
+    def connect(self, on=True):
+        self.uc.mem_write(self.TASKS + 0x24, b"\1")
+        self.uc.mem_write(self.LINK + 0x12, bytes([2 * on]))
+
+    def start(self, data, extension="MP3", mode=0, seconds=200, stored=0):
+        self.data, self.pos, self.elapsed, self.log = data, 0, 0, []
+        self.uc.mem_write(self.STATE, b"\0")
+        self.uc.mem_write(self.STATE + 4, struct.pack("<I", stored))
+        self.uc.mem_write(self.STATE + 0x14, struct.pack("<I", seconds * 1000 + 999))
+        self.uc.mem_write(self.SONG + 0x3C, extension.encode().ljust(4, b"\0"))
+        self.uc.reg_write(UC_ARM_REG_R4, mode)
+        self.call(0x1A0B1890)
+        return self.log
+
+    def poll(self, elapsed, state=2):
+        self.uc.mem_write(self.STATE, bytes([state]))
+        self.elapsed, self.log = elapsed, []
+        self.call(0x110A70)
+        return self.log
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestBluetooth(unittest.TestCase):
+    INFO = ("Stupid Little Things", "Mi6", "Alcoholiday", "Unknown")
+
+    def setUp(self):
+        self.engine = Engine(PATCHED_APPS)
+
+    def numbers(self, data, extension="MP3"):
+        (_, _, info), *_ = self.engine.start(data, extension)
+        self.assertEqual(info[0], TAGS["title"])
+        return info[4:]
+
+    def test_stock_sends_no_track_number_and_nothing_on_connecting(self):
+        engine = Engine(STOCK_APPS)
+        engine.connect()
+        ((_, _, info),) = engine.start(id3(3, 0, TAGS))
+        self.assertEqual(info[1:], ("Mi6", "Alcoholiday", "Unknown Ge", 0, 0))
+        engine = Engine(STOCK_APPS)
+        engine.start(id3(3, 0, TAGS))
+        engine.connect()
+        self.assertEqual(engine.poll(5000), [])
+
+    def test_song_start_while_connected(self):
+        self.engine.connect()
+        self.assertEqual(self.engine.start(id3(3, 1, TAGS)), [(0x332B, 200, (*self.INFO, 3, 12)), (0x332C, 0xFF82), (0x332C, 0)])
+        self.assertEqual([self.engine.poll(ms) for ms in range(250, 9000, 250)], [[]] * 35)
+
+    def test_a_new_song_does_not_start_at_the_stored_time(self):
+        self.engine.connect()
+        for mode, want in ((0, 0), (1, 4)):  # from its beginning, at a position
+            self.assertIn((0x332C, want), self.engine.start(id3(3, 1, TAGS), mode=mode, stored=4300))
+            self.assertEqual([e for e in self.engine.log if e[0] == 0x332C], [(0x332C, 0xFF82), (0x332C, want)])
+
+    def test_receiver_connects_during_a_song(self):
+        self.assertEqual(self.engine.start(id3(3, 1, TAGS)), [])
+        self.assertEqual(self.engine.poll(60000), [])
+        self.engine.connect()
+        opens = self.engine.opens
+        for _ in range(2):
+            self.assertEqual(self.engine.poll(61700), [(0x332B, 200, (*self.INFO, 3, 12)), (0x332C, 0xFF82), (0x332C, 61)])
+            self.assertEqual(self.engine.poll(61950), [])
+            self.engine.connect(False)
+            self.assertEqual(self.engine.poll(62200), [])
+            self.engine.connect()
+        self.assertEqual(self.engine.opens, opens, "the file must not be opened during playback")
+
+    def test_receiver_connects_while_paused_or_stopped(self):
+        """The engine's states: 0 stopped, 1 paused, 2 playing, 3 seeking, 4 fast forward or rewind."""
+        self.engine.start(id3(3, 1, TAGS))
+        self.engine.poll(30000)
+        self.engine.connect()
+        self.assertEqual(self.engine.poll(30000, 0), [])
+        self.assertEqual(self.engine.poll(30000, 1), [(0x332B, 200, (*self.INFO, 3, 12)), (0x332C, 0xFFA2), (0x332C, 30)])
+        self.assertEqual(self.engine.poll(30000, 1), [])
+
+    def test_wav_song(self):
+        self.engine.connect()
+        for chunk in (info_list(TAGS), id3_chunk(3, 1, TAGS)):
+            log = self.engine.start(riff(WAV_FORMAT, WAV_AUDIO, chunk), "WAV")
+            self.assertEqual(log[0], (0x332B, 200, (*self.INFO, 3, 12)))
+
+    def test_bluetooth_engine_not_running(self):
+        self.engine.connect()
+        self.engine.uc.mem_write(self.engine.TASKS + 0x24, b"\0")
+        self.assertEqual(self.engine.start(id3(3, 1, TAGS)), [])
+        self.assertEqual(self.engine.poll(5000), [])
+
+    def test_seeking(self):
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        for ms, want in ((1000, []), (90500, [(0x332C, 90)]), (90750, []), (20000, [(0x332C, 20)]), (20250, [])):
+            self.assertEqual(self.engine.poll(ms), want, ms)
+
+    def request(self, value):
+        self.engine.uc.mem_write(self.engine.REQUEST, bytes([value]))
+
+    def test_changed_settings_and_pauses_are_reported(self):
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        for shuffle, repeat, state, want in ((16, 2, 2, 0xFF92), (16, 0, 2, 0xFF90), (0, 1, 2, 0xFF81), (0, 3, 2, 0xFF80), (0, 4, 2, 0xFF82),
+                                             (0, 5, 2, 0xFF80), (0, 5, 1, 0xFFA0), (0, 5, 3, 0xFF80), (0, 1, 4, 0xFF81)):
+            self.engine.settings(shuffle, repeat)
+            self.assertEqual(self.engine.poll(1000, state), [(0x332C, want), (0x332C, 1)])
+            self.assertEqual(self.engine.poll(1250, state), [])
+
+    def test_battery_status(self):
+        """AVRCP: 0 normal, 1 warning, 2 critical, 3 external power, 4 full, in the bits 2, 3 and 6."""
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        for level, charger, want in ((4, 0, None), (3, 0, None), (2, 0, None), (1, 0, 0xFF86), (0, 0, 0xFF8A), (0, 1, 0xFF8E), (3, 1, None),
+                                     (5, 2, 0xFFC2), (5, 0, 0xFF82)):
+            self.engine.battery(level, charger)
+            self.assertEqual(self.engine.poll(1000), [(0x332C, want), (0x332C, 1)] if want else [], (level, charger))
+            self.assertEqual(self.engine.poll(1000), [])
+
+    def test_a_receiver_changes_the_settings(self):
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        for key in (0x80, 0x91, 0x82, 0x90, 0x81, 0x92):
+            other = 2 if key & 3 == 1 else 1
+            self.engine.settings(0, other)
+            self.engine.poll(1000)
+            self.request(key)
+            self.assertEqual(self.engine.poll(1000), [(0x332C, 0xFF00 | key), (0x332C, 1)])
+            self.assertEqual(self.engine.settings(), (key & 16, key & 3))
+            self.engine.settings(0, other)
+            self.assertEqual(self.engine.poll(1000), [(0x332C, 0xFF80 | other), (0x332C, 1)], "each request is applied once")
+        for key in set(range(256)) - {0x80, 0x81, 0x82, 0x90, 0x91, 0x92}:
+            self.request(key)
+            self.assertEqual((self.engine.poll(1000), self.engine.settings()), ([], (0, other)), key)
+
+    def test_a_receiver_changes_the_settings_of_a_folder(self):
+        """A folder that plays from the file browser has its own numbers: 4 for all, 5 for off."""
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        for browser, before in ((1, 0), (1, 4), (0, 4), (0, 5)):
+            for key, want in ((0x80, 5), (0x81, 1), (0x92, 4)):
+                self.engine.uc.mem_write(self.engine.LINK + 0x17, bytes([browser]))
+                self.engine.settings(0, before)
+                self.request(key)
+                self.engine.poll(1000)
+                self.assertEqual(self.engine.settings(), (key & 16, want))
+                self.assertEqual(self.engine.uc.mem_read(self.engine.FIELDS + 0x2A, 1)[0], key)
+
+    def test_the_open_app_gets_the_choice(self):
+        """music.ap and setting.ap keep their own copy. The music screen also has to draw its icon again."""
+        for app, magic, pointer in (("music.ap", 0x55AA, 0x200488), ("setting.ap", 0x55AA, 0x200488), ("music.ap", 0, 0x200488),
+                                    ("mainmenu.AP", 0, 0x200488), ("playlist.ap", 0x55AA, 0x200234)):
+            with self.subTest(app=app, magic=magic, pointer=pointer):
+                engine = self.engine = Engine(PATCHED_APPS)
+                code, size, address = struct.unpack_from("<3I", STOCK_APPS[app], 8)
+                engine.uc.mem_write(address, STOCK_APPS[app][code:code + min(size, 0x800)])
+                before = bytearray(b"\x11" * 0x700)
+                struct.pack_into("<H", before, 0x488, magic)
+                engine.uc.mem_write(0x200000, bytes(before))
+                engine.uc.mem_write(0x202F88, struct.pack("<I", pointer))
+                engine.connect()
+                engine.start(id3(3, 1, TAGS))
+                self.request(0x91)
+                engine.poll(1000)
+                self.assertEqual(engine.settings(), (16, 1))
+                if (magic, pointer) == (0x55AA, 0x200488):
+                    before[0x4B5:0x4B7] = b"\x01\x10"
+                    if app == "music.ap":
+                        before[3], before[0xA], before[0x1D] = 1, 0, 0x13
+                self.assertEqual(engine.uc.mem_read(0x200000, 0x700), before)
+
+    def test_apps_load_a_choice_made_before_they_open(self):
+        """Without one they keep the stored settings, as in the stock code."""
+        for app, load, storage in (("music.ap", 0x18021520, 0x1102B0), ("setting.ap", 0x18021128, 0x110150)):
+            for engine_type, chosen in itertools.product((0, 1, 2), (0, 1)):
+                with self.subTest(app=app, engine_type=engine_type, chosen=chosen):
+                    memory = []
+                    for apps in (STOCK_APPS, PATCHED_APPS):
+                        player = Player(app, apps[app])
+
+                        def read(p=player):
+                            to, key, size, function = p.args()
+                            if function == 0x12:
+                                p.uc.mem_write(to, struct.pack("<H", 0x55AA) + bytes(range(2, size)))
+                            p.ret()
+
+                        player.hooks = {storage: read}
+                        player.uc.mem_write(Engine.LINK, bytes([engine_type]))
+                        player.uc.mem_write(Engine.STATE + 0x2F, b"\x10\4")
+                        player.uc.mem_write(Engine.FIELDS + 0x2B, bytes([chosen]))
+                        player.call(load)
+                        memory.append(bytearray(player.uc.mem_read(0x200000, 0x3000)))
+                    if engine_type == chosen == 1:
+                        memory[0][0x4B5:0x4B7] = b"\4\x10"
+                        if app == "music.ap":
+                            memory[0][0x53] = 0x10
+                    self.assertEqual(*memory)
+
+    def test_the_choice_is_used_when_the_song_ends(self):
+        self.engine.connect()
+        self.engine.start(id3(3, 1, TAGS))
+        self.request(0x91)
+        self.engine.poll(1000)
+        modes = []
+        self.engine.hooks[0x1D031E88] = lambda: (modes.append(self.engine.args()[0]), self.engine.ret())
+        self.engine.hooks[0x1A11175C] = self.engine.hooks[0x1A5B1600] = self.engine.ret
+        self.engine.call(0x1A0B1A10, 0)
+        self.assertEqual(modes, [0x11])
+
+    def test_keys_in_the_bluetooth_engine(self):
+        """The five keys work as in the stock code, any other number goes to the playback engine."""
+        for key in range(256):
+            engine = Player("btengine.ap", PATCHED_APPS["btengine.ap"])
+            engine.uc.mem_write(0x10E50C, struct.pack("<I", 0x209000))
+            engine.uc.mem_write(0x209000, b"\xff")
+            engine.uc.mem_write(0x20A000, bytes(8) + bytes([key]))
+            engine.uc.reg_write(UC_ARM_REG_R4, 0x20A000)
+            engine.hooks = {0x10F46A: lambda e=engine: e.uc.reg_write(UC_ARM_REG_PC, STOP | 1)}
+            engine.call(0x10EE12)
+            keys = {0x44: 1, 0x45: 0, 0x46: 2, 0x4B: 3, 0x4C: 4}
+            got = engine.uc.mem_read(0x209000, 1)[0], engine.uc.mem_read(Engine.REQUEST, 1)[0]
+            self.assertEqual(got, (keys[key], 0) if key in keys else (0xFF, key), key)
+
+    def test_volume_of_the_receiver(self):
+        """Event 5 takes over the receiver's level, event 8 sends the player's. Stock also sends it at the first zero after other levels."""
+        def events(apps, levels):
+            engine, got = Player("btengine.ap", apps["btengine.ap"]), []
+            engine.uc.mem_write(0x10E50C, struct.pack("<I", 0x209000))
+            engine.uc.mem_write(0x10E529, b"\1")  # set by a new connection
+            for level in levels:
+                engine.uc.mem_write(0x209000, b"\xff\0\0\xff\xff")
+                engine.uc.mem_write(0x20A000, bytes(7) + bytes([0x26, level]))
+                engine.call(0x10ED84, 0x20A000)
+                got.append(engine.uc.mem_read(0x209000, 1)[0])
+            return got
+
+        self.assertEqual(events(STOCK_APPS, (64, 80, 0, 80, 0)), [5, 5, 8, 5, 5])
+        self.assertEqual(events(PATCHED_APPS, (64, 80, 0, 80, 0)), [5, 5, 5, 5, 5])
+        for apps in (STOCK_APPS, PATCHED_APPS):
+            self.assertEqual(events(apps, (0, 80, 0, 0x80)), [8, 5, 5, 0xFF])
+
+    def test_every_way_to_start_a_song(self):
+        """The decoder gets the same commands as from the stock code, and the new song's tags are sent."""
+        for mode in range(4):
+            with self.subTest(mode=mode):
+                stock, patched = Engine(STOCK_APPS), Engine(PATCHED_APPS)
+                results = []
+                for engine in (stock, patched):
+                    engine.uc.mem_write(engine.STATE + 0xFC, struct.pack("<3I", 7, 8, 9))
+                    engine.connect()
+                    engine.start(id3(3, 0, TAGS), mode=mode)
+                    results.append(([e for e in engine.log if e[0] < 0x100], bytes(engine.uc.mem_read(engine.STATE, 1)),
+                                    bytes(engine.uc.mem_read(engine.STATE + 0xFC, 12))))
+                self.assertEqual(*results)
+                self.assertEqual(patched.log[0], (0x332B, 200, (*self.INFO, 3, 12)))
+
+    def test_track_numbers(self):
+        for text, want in (("3", (3, 0)), ("03/09", (3, 9)), ("100/120", (100, 120)), ("255/255", (255, 255)), ("256/300", (0, 0)),
+                           ("7/", (7, 0)), ("/9", (0, 9)), ("A1", (0, 0))):
+            for version, encoding in ((2, 0), (3, 0), (3, 1), (4, 3)):
+                with self.subTest(text=text, version=version, encoding=encoding):
+                    self.engine.connect()
+                    self.assertEqual(self.numbers(id3(version, encoding, dict(TAGS, track=text))), want)
+
+    def test_track_numbers_in_other_formats(self):
+        self.engine.connect()
+        for data, extension in ((id3v1(TAGS), "MP3"), (flac(TAGS), "FLA"), (mp4(TAGS), "M4A"), (wma(TAGS), "WMA")):
+            with self.subTest(extension=extension):
+                self.assertEqual(self.numbers(data, extension), (3, 0))
+        tags = {k: v for k, v in TAGS.items() if k != "track"}
+        self.assertEqual(self.numbers(id3(3, 1, tags)), (0, 0), "left over from the song before")
+
+    def test_genres(self):
+        def genre(data, extension="MP3"):
+            return self.engine.start(data, extension)[0][2][3:]
+
+        self.engine.connect()
+        for version, encoding in ((2, 0), (2, 1), (3, 0), (3, 1), (4, 0), (4, 1), (4, 3)):
+            for text in ("Punk", "Café", "Alternative Rock", "Progressive Rock / Psychedelic Rock, Live"[:40]):
+                with self.subTest(version=version, encoding=encoding, text=text):
+                    self.assertEqual(genre(id3(version, encoding, dict(TAGS, genre=text))), (text, 3, 12))
+        self.assertEqual(genre(id3(3, 0, TAGS)), ("Unknown", 3, 12), "left over from the song before")
+        self.assertEqual(genre(flac(dict(TAGS, genre="Punk Rock")), "FLA"), ("Punk Rock", 3, 0))
+
+    LONG = {key: (key + "-0123456789" * 20)[:200] for key in ("title", "artist", "album", "genre")} | {"track": "100/120"}
+
+    def test_long_text_fills_its_packet(self):
+        """The reader takes FLAC and Ogg comments with their names, APE and UTF-8 text from a 64-byte buffer."""
+        self.engine.connect()
+        for data, extension, title, genre, numbers in (
+                (id3(2, 1, self.LONG), "MP3", 72, 40, (100, 120)), (id3(3, 0, self.LONG), "MP3", 72, 40, (100, 120)),
+                (id3(3, 1, self.LONG), "MP3", 72, 40, (100, 120)), (id3(4, 3, self.LONG), "MP3", 64, 40, (100, 120)),
+                (flac(self.LONG), "FLA", 58, 40, (100, 0)), (ogg(self.LONG), "OGG", 58, 40, (0, 0)),
+                (ape(self.LONG), "APE", 64, 40, (100, 120)), (mp4(self.LONG), "M4A", 64, 40, (100, 0)), (wma(self.LONG), "WMA", 72, 0, (100, 0))):
+            with self.subTest(extension=extension, head=data[:4]):
+                want = (self.LONG["title"][:title], self.LONG["artist"][:52], self.LONG["album"][:52], self.LONG["genre"][:genre] or "Unknown")
+                self.assertEqual(self.engine.start(data, extension)[0][2], (*want, *numbers))
+
+    def test_long_text_across_sectors(self):
+        self.engine.connect()
+        for pad in range(0, 512, 14):
+            tags = {"disc": "x" * (pad + 1)} | self.LONG
+            info = self.engine.start(id3(3, 1, tags))[0][2]
+            self.assertEqual(info[:4], tuple(self.LONG[k][:n] for k, n in (("title", 72), ("artist", 52), ("album", 52), ("genre", 40))), pad)
+
+    def test_full_id3v1_fields_do_not_run_on(self):
+        self.engine.connect()
+        info = self.engine.start(id3v1(self.LONG | {"track": "3"}))[0][2]
+        self.assertEqual(info[:3], tuple(self.LONG[k][:30] for k in ("title", "artist", "album")))
+
+    def test_only_whole_characters_are_sent(self):
+        self.engine.connect()
+        for char in "é中":
+            tags = dict.fromkeys(("title", "artist", "album", "genre"), "x" + char * 80)
+            size = len(char.encode())
+            for data, extension, title in ((id3(3, 1, tags), "MP3", 71 // size), (id3(4, 3, tags), "MP3", 63 // size), (flac(tags), "FLA", 57 // size)):
+                with self.subTest(char=char, extension=extension):
+                    info = self.engine.start(data, extension)[0][2]
+                    self.assertEqual(info[:4], tuple("x" + char * n for n in (title, 51 // size, 51 // size, 39 // size)))
+
+    def test_utf8_with_a_byte_order_mark(self):
+        self.engine.connect()
+        for title in ("Jóga", "é" * 40):
+            song = riff(WAV_FORMAT, (b"LIST", b"INFO" + riff((b"INAM", b"\xef\xbb\xbf" + title.encode()))[12:]), WAV_AUDIO)
+            self.assertEqual(self.engine.start(song, "WAV")[0][2][0].encode()[:60], title.encode()[:60])
+
+    def test_a_damaged_song_starts(self):
+        """The stock engine reads tags only for a receiver, so without one it plays files its tag parser cannot end."""
+        song = mp4(TAGS)
+        cut = song[:song.index(b"moov") - 4] + struct.pack(">I", 10**6) + b"mdat" + b"\x7f" * 5000
+        reads, file_system = [], self.engine._file_system
+        self.engine._file_system = lambda *args: (reads.append(args), file_system(*args))
+        self.assertEqual(Engine(STOCK_APPS).start(cut, "M4A"), [])
+        self.assertEqual(self.engine.start(cut, "M4A"), [])
+        self.assertLess(len(reads), 20, "stops at the end of the file, not at the limit of reads")
+        self.engine.connect()
+        self.engine.name = "Song.m4a"
+        self.assertEqual(self.engine.start(cut, "M4A")[0][2][:3], ("Song.m4a", "Unknown Author", "Unknown Album"))
+
+    def test_packets_from_the_bluetooth_engine(self):
+        """btengine.ap adds a header and a checksum around each text."""
+        for apps, genre, artist in ((STOCK_APPS, (0x88, 20), 0xA2), (PATCHED_APPS, (0x88, 52), 0xC2)):
+            engine, sent = Player("btengine.ap", apps["btengine.ap"]), []
+            engine.uc.mem_map(0x304000, 0x1000)
+            texts = bytes(range(1, 253))
+            engine.uc.mem_write(0x304E00, texts)
+            engine.hooks = {0x10ECB0: lambda e=engine, s=sent: (s.append(bytes(e.uc.mem_read(e.args()[0], e.args()[1]))), e.ret()),
+                            0x10EC84: engine.ret, 0x10F6F4: engine.ret}
+            engine.call(0x1E90FB9C, 200)
+            want = [b"\0", b"\1\0\xc8"]
+            for sub, (at, size) in ((2, (0, 72)), (3, (0x4E, 52)), (4, genre), (5, (artist, 52))):
+                want.append(bytes([sub]) + texts[at + 5:at + 5 + size])
+            self.assertEqual([p[4:-1] for p in sent], [*want, b"\xff"])
+            for packet in sent:
+                self.assertEqual((packet[0], packet[1] << 8 | packet[2], packet[3]), (0xAA, len(packet) - 4, 0x31))
+                self.assertEqual(sum(packet[1:]) & 255, 0)
+            self.assertEqual(bytes(engine.uc.mem_read(0x304EFC, 260)), bytes(260))
+
+    def test_poll_otherwise_behaves_like_the_stock_code(self):
+        for case in itertools.product(range(5), range(4), (0, 3), range(3), (1, 2), (0, 1), (0, 1)):
+            state, status, kind, flag, mode, a, b = case
+            runs = []
+            for apps in (STOCK_APPS, PATCHED_APPS):
+                engine = Engine(apps)
+                calls = []
+                for target in (0x1A0B1BBC, 0x1A0B1A10, 0x1A091600, 0x1A0B1C58):
+                    engine.hooks[target] = lambda t=target: (calls.append((t, *engine.args()[:1])), engine.ret(1))
+                engine.uc.mem_write(engine.SONG + 9, bytes([mode]))
+                engine.uc.mem_write(engine.SONG + 4, bytes([kind]))
+                engine.uc.mem_write(engine.STATE + 1, bytes([kind, flag]))
+                engine.uc.mem_write(engine.LINK + 2, bytes([a]))
+                engine.uc.mem_write(engine.LINK + 9, bytes([b]))
+                engine.uc.mem_write(0x200828, struct.pack("<I", 0x209000))
+                engine.status = status
+                log = engine.poll(12345, state)
+                runs.append((log, [c[0] for c in calls], bytes(engine.uc.mem_read(engine.STATE, 0x182)), bytes(engine.uc.mem_read(engine.LINK, 32))))
+            self.assertEqual(*runs, case)
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestVolume(unittest.TestCase):
+    """The apps keep a stored level. A receiver's report changes only the live one."""
+
+    KEYS = {"music.ap": 0x18DA1C24, "mainmenu.AP": 0x18DA1BB8, "playlist.ap": 0x18DA1A0C, "setting.ap": 0x18DA1C24}
+    SLIDER_CASE, SLIDER = 0x18DE1AAC, 0x18D21A00
+    POINTER, LIVE, STORED = 0x202F88, 0x202FC3, 0x209000
+
+    def player(self, app, apps, live, stored, limit):
+        player = Player(app, apps[app])
+        player.uc.mem_write(self.POINTER, struct.pack("<I", self.STORED))
+        player.uc.mem_write(self.STORED + 0x10, bytes([limit, stored]))
+        player.uc.mem_write(self.LIVE, bytes([live]))
+        return player
+
+    def press(self, app, apps, up, live, stored, limit=31):
+        """(live, stored) after one press of a volume button."""
+        player = self.player(app, apps, live, stored, limit)
+        player.call(self.KEYS[app], up)
+        return player.uc.mem_read(self.LIVE, 1)[0], player.uc.mem_read(self.STORED + 0x11, 1)[0]
+
+    def slider(self, app, apps, live, stored, limit=31):
+        """The slider's arguments, and the level it starts from."""
+        player, got = self.player(app, apps, live, stored, limit), []
+        player.hooks = {self.SLIDER: lambda: (got.extend(player.args()[:3]), player.uc.reg_write(UC_ARM_REG_PC, STOP | 1))}
+        player.call(self.SLIDER_CASE)
+        return got, player.uc.mem_read(self.STORED + 0x11, 1)[0]
+
+    def test_buttons_continue_from_the_receivers_level(self):
+        for app in self.KEYS:
+            with self.subTest(app=app):
+                self.assertEqual(self.press(app, STOCK_APPS, 1, live=12, stored=18), (19, 19))
+                self.assertEqual(self.press(app, PATCHED_APPS, 1, live=12, stored=18), (13, 13))
+                self.assertEqual(self.press(app, PATCHED_APPS, 0, live=12, stored=18), (11, 11))
+
+    def test_buttons_are_unchanged_when_both_levels_match(self):
+        for app, up, level, limit in itertools.product(self.KEYS, (0, 1), range(32), (20, 31)):
+            if level <= limit:
+                self.assertEqual(*(self.press(app, apps, up, level, level, limit) for apps in (STOCK_APPS, PATCHED_APPS)), (app, up, level, limit))
+
+    def test_buttons_respect_the_volume_limit(self):
+        """A receiver can be louder than the limit that the user has set for the player."""
+        for app in self.KEYS:
+            self.assertEqual([self.press(app, PATCHED_APPS, up, live=30, stored=10, limit=20) for up in (0, 1)], [(19, 19), (20, 20)], app)
+
+    def test_slider_starts_from_the_receivers_level(self):
+        arguments = [self.STORED + 0x11, self.STORED + 0x10, 0]
+        for app in self.KEYS:
+            with self.subTest(app=app):
+                self.assertEqual(self.slider(app, STOCK_APPS, live=12, stored=18), (arguments, 18))
+                self.assertEqual(self.slider(app, PATCHED_APPS, live=12, stored=18), (arguments, 12))
+                self.assertEqual(self.slider(app, PATCHED_APPS, live=30, stored=18, limit=20), (arguments, 20))
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestVolumeSteps(unittest.TestCase):
+    """btengine.ap turns the player's level into a volume (0x1e8afbb4) and a receiver's volume into a level (0x1e8afbca)."""
+
+    def table(self, apps, function, values):
+        player, got = Player("btengine.ap", apps["btengine.ap"]), []
+        for value in values:
+            player.call(function, value)
+            got.append(player.args()[0])
+        return got
+
+    def test_the_nearest_level(self):
+        """The module rounds in the same way, see TestVolumeSteps in test_module_avrcp.py."""
+        want = [0] + [max(1, ((v + 1) * 31 + 64) >> 7) for v in range(1, 127)] + [31]
+        self.assertEqual(self.table(PATCHED_APPS, 0x1E8AFBCA, range(128)), want)
+        self.assertEqual([self.table(apps, 0x1E8AFBCA, [73, 64]) for apps in (STOCK_APPS, PATCHED_APPS)], [[17, 15], [18, 16]])
+
+    def test_every_level_survives_a_round_trip(self):
+        volumes = self.table(PATCHED_APPS, 0x1E8AFBB4, range(32))
+        self.assertEqual(volumes, self.table(STOCK_APPS, 0x1E8AFBB4, range(32)))
+        self.assertEqual(self.table(PATCHED_APPS, 0x1E8AFBCA, volumes), list(range(32)))
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestCodeTransport(unittest.TestCase):
+    """btengine.ap stores a pairing code from the module, and sends the user's answer."""
+
+    CODE, PACKET, MESSAGE = 0x10E54C, 0x10E5A2, 0x208000
+
+    def receive(self, apps, command, payload):
+        player = Player("btengine.ap", apps["btengine.ap"])
+        player.uc.mem_write(self.PACKET + 4, struct.pack(">BHB", 0xAA, len(payload) + 1, command) + payload)
+        player.call(0x10ED84, self.PACKET)
+        return player.uc.mem_read(self.CODE, 4)
+
+    def test_a_code_from_the_module(self):
+        code = struct.pack("<I", 1 << 31 | 123456)
+        self.assertEqual(self.receive(STOCK_APPS, 0x27, b"\0\0" + code), bytes(4))
+        self.assertEqual(self.receive(PATCHED_APPS, 0x27, b"\0\0" + code), code)
+        self.assertEqual(self.receive(PATCHED_APPS, 0x28, b"\0\0" + code), bytes(4))
+
+    def message(self, apps, number, value, handler=0):
+        """(packets to the module, result, replies to the sender) of one message to the engine; a handler is replaced."""
+        player, sent, replies = Player("btengine.ap", apps["btengine.ap"]), [], []
+        player.hooks = {0x10ECB0: lambda: (sent.append(bytes(player.uc.mem_read(player.args()[0], player.args()[1]))), player.ret()),
+                        0x10EC84: player.ret, handler: lambda: (sent.append(handler), player.ret()),
+                        0x1E8EFCC4: lambda: (replies.append(player.args()[:2]), player.ret())}
+        player.uc.mem_write(self.MESSAGE, struct.pack("<II", number, value))
+        player.call(0x1E8EFA2A, self.MESSAGE)
+        return sent, player.args()[0], replies
+
+    def test_the_answer(self):
+        for value in range(3):
+            body = bytes([0, 3, 0x31, 0x10, value])
+            self.assertEqual(self.message(PATCHED_APPS, 0x331A, value), ([b"\xaa" + body + bytes([-sum(body) & 255])], 0, [[self.MESSAGE, 1]]))
+        self.assertEqual(self.message(STOCK_APPS, 0x331A, 1), ([], 1, []))
+
+    def test_the_handlers_around_it_still_work(self):
+        for number, handler in ((0x3328, 0x1E84FDE0), (0x3329, 0x1E84FDF0), (0x3331, 0x1E84FB90), (0x3332, 0x1E84FBA0)):
+            for apps in (STOCK_APPS, PATCHED_APPS):
+                self.assertEqual(self.message(apps, number, 7, handler), ([handler], 0, [[self.MESSAGE, 1]]), hex(number))
+
+    def test_command_6_is_unchanged(self):
+        sent = []
+        for apps in (STOCK_APPS, PATCHED_APPS):
+            player = Player("btengine.ap", apps["btengine.ap"])
+            player.hooks = {0x10ECB0: lambda: (sent.append(bytes(player.uc.mem_read(*player.args()[:2]))), player.ret()), 0x10EC84: lambda: player.ret(-1)}
+            for value in (0, 5, 0xFF):
+                player.call(0x1E88FA00, value)
+                sent.append((player.args()[0], player.uc.mem_read(0x10E5DA + 0x10, 1)[0]))
+        self.assertEqual(sent[:6], sent[6:])
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestPairingCode(unittest.TestCase):
+    """bt.ap shows the code while it connects, and asks whether the receiver shows the same."""
+
+    CODE, STATUS, CLOSED = 0x10E54C, 0x20001B, 0x20004B
+    YES, NO, BACK = 0x8306, 0x8307, 0x8014
+    CONNECT, PAIR = 0x180A1120, 0x180A14CC
+
+    def run_app(self, answers=(), codes=(), result=None, start=CONNECT, apps=None):
+        """The events of one connection. codes: {turn: code}; answers: one per question, None for 4 s without a press.
+        result: (turn, status), 3 for connected and 2 for failed."""
+        player = Player("bt.ap", (apps or PATCHED_APPS)["bt.ap"])
+        uc, log, answers, codes = player.uc, [], list(answers), dict(codes)
+        self.turns = 0
+
+        def message():
+            number, value = struct.unpack("<IB", uc.mem_read(player.args()[1], 5))
+            log.append((hex(number), value))
+            player.ret(1)
+
+        def question():
+            kind, box = player.args()[:2]
+            style, text = struct.unpack("<II", uc.mem_read(box, 8))
+            pointer, language, room = struct.unpack("<IBxH", uc.mem_read(text, 8))
+            self.assertEqual((kind, style, language), (0x8002, 0xFFFF0300, 5))
+            shown = bytes(uc.mem_read(pointer, room))
+            log.append(shown[:shown.index(0)].decode())
+            answer = answers.pop(0)
+            uc.mem_write(self.CLOSED, bytes([answer is None]))
+            player.ret(self.BACK if answer is None else answer)
+
+        def turn():
+            self.turns += 1
+            if self.turns in codes:
+                uc.mem_write(self.CODE, struct.pack("<I", 1 << 31 | codes[self.turns]))
+            if result and self.turns == result[0]:
+                uc.mem_write(self.STATUS, bytes([result[1]]))
+            player.ret()
+
+        def popup():
+            log.append(("popup", player.args()[0]))
+            player.ret()
+
+        player.hooks = {0x18A41AC4: message, 0x18D61A3C: question, 0x180A15D0: turn, 0x1806102C: popup, 0x180A10AE: player.ret,
+                        0x18A21B24: player.ret, 0x18A21AF8: player.ret, 0x18021020: player.ret, 0x180A15DA: player.ret}
+        uc.mem_write(0x202F8C + 0x24, b"\1")
+        uc.mem_write(0x2000F4 + 0xC, b"\5")
+        uc.mem_write(0x200194 + 4, b"\7")
+        uc.mem_write(self.CODE, struct.pack("<I", 1 << 31 | 999999))  # from an earlier connection
+        uc.mem_write(self.STATUS, b"\1")
+        once = player.hooks[0x18A21B24]
+
+        def started():  # the app clears the status, and the engine sets it to 1 while it connects
+            uc.mem_write(self.STATUS, b"\1")
+            once()
+
+        player.hooks[0x18A21B24] = started
+        player.call(start)
+        self.assertEqual(player.args()[0], 0x8012)
+        return log
+
+    START, ASKED = [("0x331a", 2), ("0x331b", 7)], "Bluetooth: 012345"
+    WAITING, FAILED = ("popup", 27), ("popup", 3)
+
+    def test_no_code(self):
+        self.assertEqual(self.run_app(result=(50, 3)), self.START)
+
+    def test_the_time_without_a_code_is_as_in_stock(self):
+        stock, turns = self.run_app(apps=STOCK_APPS), self.turns
+        self.assertEqual((self.run_app(), self.turns), ([self.START[0], *stock], turns))
+
+    def test_yes(self):
+        self.assertEqual(self.run_app([self.YES], {30: 12345}, (2000, 3)), [*self.START, self.ASKED, ("0x331a", 1), self.WAITING])
+
+    def test_no(self):
+        for answer in (self.NO, self.BACK, 0):
+            log = self.run_app([answer], {30: 12345}, (60, 2))
+            self.assertEqual(log, [*self.START, self.ASKED, ("0x331a", 0), self.FAILED], hex(answer))
+
+    def test_the_question_stays_for_20_seconds(self):
+        """The player closes each question after 4 seconds."""
+        self.assertEqual(self.run_app([None, None, self.YES], {30: 12345}, (60, 3)), [*self.START, *[self.ASKED] * 3, ("0x331a", 1), self.WAITING])
+        self.assertEqual(self.run_app([None] * 5, {30: 12345}, (60, 2)), [*self.START, *[self.ASKED] * 5, ("0x331a", 0), self.FAILED])
+
+    def test_the_wait_after_yes_ends(self):
+        log = self.run_app([self.YES], {30: 12345})
+        self.assertEqual(log[-1], self.FAILED)
+        self.assertIn(self.turns, range(2800, 2900))
+
+    def test_a_new_code_is_asked_again(self):
+        self.assertEqual(self.run_app([self.YES, self.YES], {30: 1, 40: 12345}, (60, 3)),
+                         [*self.START, "Bluetooth: 000001", ("0x331a", 1), self.WAITING, self.ASKED, ("0x331a", 1), self.WAITING])
+
+    def test_pairing_announces_before_it_connects(self):
+        self.assertEqual(self.run_app(result=(50, 3), start=self.PAIR), [self.WAITING, ("0x331a", 2), ("0x3319", 7), *self.START])
+
 
 @unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
 class TestPatch(unittest.TestCase):
@@ -390,12 +1304,21 @@ class TestPatch(unittest.TestCase):
 
     def test_only_the_listed_places_change(self):
         for name, stock in STOCK_APPS.items():
-            spans = [(pp.APPS[name][1], pp.TITLE_LEN), (pp.APPS[name][2], 2)]
-            if name == "playlist.ap":
-                spans += [*pp.SCAN.values(), *((o, len(old)) for o, (old, _) in pp.SCAN_DATA.items())]
+            spans = list(zip(pp.READERS.get(name, ()), (pp.TITLE_LEN, 2, 3)))
+            spans += pp.CODE.get(name, ("", {}))[1].values()
+            spans += [(offset, len(old)) for offset, (old, _) in pp.format_edits(name).items()] if name in pp.READERS else []
+            spans += [(offset, len(old)) for offset, (old, _) in pp.volume_edits(name).items()] if name in pp.VOLUME else []
+            spans += [(offset, len(old)) for offset, (old, _) in pp.DATA.get(name, {}).items()]
             changed = [i for i, (a, b) in enumerate(zip(stock, PATCHED_APPS[name])) if a != b]
             self.assertEqual(len(stock), len(PATCHED_APPS[name]))
             self.assertTrue(all(any(o <= i < o + n for o, n in spans) for i in changed))
+
+
+class TestTool(unittest.TestCase):
+    def test_an_existing_directory_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as out:
+            run = subprocess.run([sys.executable, pp.__file__, "no.fw", out, "--from-device", "no.bin"], capture_output=True, text=True)
+            self.assertIn("%s exists" % out, run.stderr)
 
 
 class TestVersion(unittest.TestCase):

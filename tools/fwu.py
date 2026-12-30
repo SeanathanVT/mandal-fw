@@ -394,7 +394,7 @@ def get_key(buf):
 
 
 def decrypt_body(buf, keybuf):
-    """decrypt_fwu_v3() body: returns (plaintext, is_atj2127)."""
+    """decrypt_fwu_v3() body: returns (plaintext, is_atj2127, rounds)."""
     file_size = len(buf)
     fw_size = struct.unpack_from("<I", buf, 0x10)[0]
     if fw_size > file_size:
@@ -453,7 +453,6 @@ def main():
     keybuf, _, _, checks = get_key(buf)
     for k, v in checks.items():
         print("  %-18s: %s" % (k, v))
-    print("  session key    :", keybuf.hex())
 
     print("== body ==")
     out, is_atj, rounds = decrypt_body(buf, keybuf)

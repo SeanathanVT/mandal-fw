@@ -4,80 +4,79 @@ Firmware research toolkit and patcher for the AGPTEK M3PL digital audio player.
 
 Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 
-Status: research. Firmware decoded + repack-verified (Phase 3), ADFU entry confirmed on hardware, first patch vetted, read-only ADFU backup verified. A stock reflash over USB passed on one unit (Phase 4). The next step is the player patch. No player patch has been flashed yet. See [docs/research/STATUS.md](docs/research/STATUS.md).
+**Status: experimental.** The patches run on one test unit, and there is no installer or release yet. The Bluetooth part replaces the firmware of a separate chip. That firmware cannot be backed up without opening the case, and a failed update can leave Bluetooth dead for good. Progress: [docs/research/STATUS.md](docs/research/STATUS.md).
 
-## Quick start: the read-only ADFU dry-run
+## Features
 
-The dry-run reads the whole firmware image off the player over ADFU and never writes to NAND. It is the verified backup the project requires before any patch work. You need the stock `.fw` (see [docs/firmware-manifest.md](docs/firmware-manifest.md)), a Linux machine, and the player. The commands are for Fedora; the package names are RHEL-family.
+**On the player**
 
-**1. Install the dependencies**
+- Song titles from the tags instead of the file names
+- Albums in track order, including albums with several discs and large libraries
+- Tags from WAV files, and genres from M4A and older MP3 files
+- Accents in Ogg and APE files are shown correctly
+- Damaged or half-downloaded songs no longer freeze the player
+- Longer artist, album and genre names in the lists
 
-```bash
-sudo dnf install git make gcc libusb1-devel arm-none-eabi-binutils-cs
-```
+**On your Bluetooth speaker, headphones or car**
 
-**2. Build `actions_dump`**
+- Title, artist, album, genre, track number and position. Stock sends no song info at all
+- Shuffle and repeat can be changed from the connected device
+- The player's volume buttons continue from a volume set on the connected device
+- Pairing with a code, which some cars require
 
-The repo is `actions_flash`; `make` builds the `actions_dump` binary.
+These work on the test unit. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
-```bash
-git clone https://github.com/ilyakurdyukov/actions_flash.git ~/actions_flash
-cd ~/actions_flash
-make
-```
+## Known limitations
 
-**3. Allow USB access without sudo (one-time)**
+- No cover art over Bluetooth, and no browsing of your music from the speaker or car.
+- Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
+- Albums with similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990", are listed as one album, as in stock.
 
-```bash
-sudo tee /etc/udev/rules.d/80-actions.rules >/dev/null <<'EOF'
-SUBSYSTEMS=="usb", ATTRS{idVendor}=="10d6", ATTRS{idProduct}=="10d6", MODE="0666", TAG+="uaccess"
-SUBSYSTEMS=="usb", ATTRS{idVendor}=="10d6", ATTRS{idProduct}=="1101", MODE="0666", TAG+="uaccess"
-EOF
-sudo udevadm control --reload-rules && sudo udevadm trigger
-```
+## Install
 
-**4. Cold-boot the player and switch it into ADFU**
+There is no release yet. You build both parts yourself on Linux and write them to the player, at your own risk. Do not use a player you need. The guides cover the test unit's stock version, 20250704.
 
-Power switch off, wait a few seconds, on. Let it reach normal mode, then connect USB.
+1. **Download the stock files**, checked by hash. On Fedora:
 
-```bash
-lsusb | grep 10d6                      # expect 10d6:1101 (normal)
-cd ~/actions_flash
-./actions_dump --id 10d6:1101 adfu_reboot
-lsusb | grep 10d6                      # now 10d6:10d6 (ADFU)
-```
+   ```bash
+   sudo dnf install curl bsdtar
+   bash tools/fetch_firmware.sh
+   ```
 
-**5. Run the dry-run**
+2. **Back up the player.** This only reads: [backup guide](docs/backup.md).
 
-From the repo root, set `ACTIONS_DUMP_DIR` to your build directory and run it. Quote the firmware path if the extracted filename contains spaces.
+3. **Build and write the player part.** Follow steps 2 to 5 of the [player guide](docs/recovery.md#5-stock-reflash-test). Its step 2 builds the stock image, which you keep to undo the patch. Then build the patched image from your own backup:
 
-```bash
-export ACTIONS_DUMP_DIR=~/actions_flash
-python3 tools/adfu_dryrun.py <stock.fw> work/
-```
+   ```bash
+   python3 tools/player_patch.py firmware/m3pl-20250704.fw work/player --from-device work/<session>/lfi_full.bin
+   ```
 
-When it finishes, power switch off, unplug, replug, on. The read session leaves recovery half-working until you do.
+   In step 4, write `work/player/FWIMAGE.FW` instead of `work/reflash/FWIMAGE.FW`. In step 5, the backup hashes differ, because the player now has the patch.
+
+4. **Build and write the Bluetooth part:** [module guide](docs/module-flash.md). Read its risks first: the first flash erases the original Bluetooth firmware for good, unless you opened the case and backed it up.
+
+Your music stays on the player. The settings are reset, and you need to pair your devices again.
 
 ## Tools
 
-Research tooling under [`tools/`](tools/):
+- [`player_patch.py`](tools/player_patch.py) builds the player part.
+- [`module_patch.py`](tools/module_patch.py) builds the Bluetooth part.
+- [`adfu_flash.py`](tools/adfu_flash.py) **writes** a firmware image to the player and verifies it.
+- [`receiver_check.py`](tools/receiver_check.py) checks with a Linux laptop what the player sends over Bluetooth.
 
-- [`fwu.py`](tools/fwu.py): decrypt and re-encrypt Actions FWU v3 firmware containers.
-- [`repack.py`](tools/repack.py): no-op repack round trip and LFI/UPGRADE.HEX build.
-- [`nand_gate.py`](tools/nand_gate.py): the read-only NAND safety gate, proves a flash driver cannot erase or program.
-- [`gate_check.py`](tools/gate_check.py): grounds the gate's constants in the real stock flash drivers.
-- [`adfu_prep.py`](tools/adfu_prep.py): ADFU session-file prep, chip-record search and image helpers.
-- [`adfu_check.py`](tools/adfu_check.py): human-run ADFU prep integration check, no device needed.
-- [`adfu_dryrun.py`](tools/adfu_dryrun.py): read-only rehearsal of the ADFU flash procedure.
-- [`adfu_flash.py`](tools/adfu_flash.py): **writes** a firmware image to the player over USB and verifies it (tested on one unit, with its own firmware). Read [recovery](docs/recovery.md#5-stock-reflash-test) first.
-- [`player_patch.py`](tools/player_patch.py): build a firmware image that shows song titles from tags and plays albums in track order, from the stock firmware and a backup of the unit (not tested on a device).
-- [`module_patch.py`](tools/module_patch.py): build Bluetooth module update files, including the AVRCP metadata patch (tested on one unit).
-- [`module_shell.py`](tools/module_shell.py): read the module's flash or boot ROM through its debug shell, with the case open.
-- [`module_adfu.py`](tools/module_adfu.py): read the module's flash over its own USB lines in recovery mode, with the case open.
-- [`module_dump.py`](tools/module_dump.py): read the module's flash over Bluetooth once the `dump` image runs on it.
-- [`module_check.py`](tools/module_check.py): check that a module flash dump holds complete firmware and that an update fits it, and rebuild the original as an update file.
+All tools: [tools/README.md](tools/README.md). How the firmware works: [docs/research](docs/research/).
 
-Bluetooth module guides, for a spare unit only: [backup through the board](docs/research/module-recovery.md) first, then [flashing](docs/module-flash.md).
+## Contributing
+
+Questions, bug reports and test results from other players or cars are welcome as [issues](https://github.com/SeanathanVT/mandal-fw/issues). Give the version from System Info and the device you connected.
+
+For code, run the tests before you open a pull request. They run the patched firmware in emulators, and need the packages from [step 2 of the module guide](docs/module-flash.md#2-build-the-images) and `arm-none-eabi-binutils-cs`:
+
+```bash
+bash tools/run_tests.sh
+```
+
+Never commit vendor files. `firmware/` and `work/` are ignored by git for that reason.
 
 ## Credits
 

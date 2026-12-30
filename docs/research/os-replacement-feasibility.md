@@ -202,14 +202,15 @@ the main SoC.
 
 The stock host already sends title, artist, album, genre and time to the ATS2851. In the A09/A16
 module image, the module discards them and does not answer GetElementAttributes. The evidence is in
-[bluetooth.md](bluetooth.md#avrcp-analysis), and the field test showed no metadata on a Sonos
+[bluetooth.md](bluetooth.md#avrcp-analysis), and the field test showed no metadata on a Bluetooth speaker
 ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 
 The route to metadata is therefore a module firmware patch, scoped in
-[avrcp-module-patch.md](avrcp-module-patch.md). It can be developed offline. Flashing is blocked
-until the M3PL's own module image can be identified, backed up and restored.
+[avrcp-module-patch.md](avrcp-module-patch.md). It runs on a spare unit. The M3PL's own
+module image has no backup, so a failed flash cannot be undone.
 
-AVRCP **absolute volume** already works. **Confirmed.**
+AVRCP **absolute volume** works with a Bluetooth speaker. **Confirmed**
+([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-avrcp)).
 
 ---
 
@@ -252,7 +253,7 @@ project — and it leaves the AVRCP-metadata goal untouched.
    `.ap` modules. The repack round trip is already script-verified
    ([INVESTIGATION.md](../INVESTIGATION.md) §8, [first-patch.md](first-patch.md)). This improves
    the device within its hardware limits and is fully reversible by reflash.
-2. **AVRCP absolute volume** — already works (`BTSTACK_AVRCP_VOLUME_SYNC = 1`). **Confirmed.**
+2. **AVRCP absolute volume**: works (`BTSTACK_AVRCP_VOLUME_SYNC = 1`). **Confirmed.**
 3. **A custom bare-metal/RTOS replacement OS** — theoretically possible (a02-os precedent), large
    effort, **no AVRCP metadata**, performance capped by the silicon. Only worth it if the goal is
    "a different OS experience," not "AVRCP metadata."

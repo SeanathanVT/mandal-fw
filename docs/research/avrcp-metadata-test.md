@@ -1,9 +1,9 @@
 # AVRCP metadata field test
 
-> **Result:** the stock M3PL showed no track metadata on a Sonos, and its module does not offer the
+> **Result:** the stock M3PL showed no track metadata on a Bluetooth speaker, and its module does not offer the
 > `TrackChanged` event. Whether it would answer GetElementAttributes (`0x20`) is still unknown.
 >
-> - **Test 1 (2026-12-19):** the Sonos, an independently verified AVRCP 1.6 controller, displayed
+> - **Test 1 (2026-12-19):** the Bluetooth speaker, an independently verified AVRCP 1.6 controller, displayed
 >   nothing for properly tagged tracks.
 > - **Test 2 (2026-12-25, Fedora 45):** audio streamed. The module (`ZS285AH_TARNS`) reported two
 >   events, `PlaybackStatusChanged` (`0x01`) and `VolumeChanged` (`0x0d`). The host never sent
@@ -21,7 +21,7 @@ procedure, not a finding — record the observed outcome back into
 [STATUS.md](STATUS.md) when the test is run.
 
 Date: 2026-12-19. Hardware available: a Linux box with a Bluetooth adapter, and a
-metadata-display receiver (car stereo / Sonos / TV).
+metadata-display receiver (car stereo / speaker / TV).
 
 ---
 
@@ -29,7 +29,7 @@ metadata-display receiver (car stereo / Sonos / TV).
 
 The ATS2851 is an AVRCP 1.6.2 **TG/CT** chip (vendor spec), and the M3PL names itself a
 Bluetooth **transmitter** — i.e. an A2DP **source**. In AVRCP terms the source that holds
-the media is the **TG (Target)**, and a car stereo / Sonos / TV is the **CT (Controller)**
+the media is the **TG (Target)**, and a car stereo / speaker / TV is the **CT (Controller)**
 that pulls metadata from it. So the desired behaviour is exactly what the silicon is built
 for. The unknown is whether the *module firmware* (`BTUPG.HEX`, not in the package)
 is configured to serve it. Only a real connection can tell us.
@@ -43,7 +43,7 @@ Two independent tests, cheapest first. Test 1 needs no tools; Test 2 needs the L
 | Device | A2DP role | AVRCP role | What it does |
 |--------|-----------|------------|--------------|
 | M3PL | **Source** (transmits) | **TG** (Target) | Holds the music; would *expose* title/artist/album |
-| Car stereo / Sonos / TV | Sink (receives) | **CT** (Controller) | Would *query + display* the metadata |
+| Car stereo / speaker / TV | Sink (receives) | **CT** (Controller) | Would *query + display* the metadata |
 | Linux + BlueZ | Sink (receives) | CT | Would *query* the metadata (shown by `btmon`) |
 
 The metadata the M3PL would expose already exists on-device: the music player reads local
@@ -58,7 +58,7 @@ ID3 tags (TIT2/TPE1/TALB/TRCK). The test is purely whether the module passes the
 1. Prepare a track with **clean, correct tags** (see [ID3 hygiene](#id3-hygiene)). Put it on
    the M3PL as the first/only file so nothing is ambiguous.
 2. Power the M3PL, open its Bluetooth menu, and put it in pairing/discoverable state.
-3. On the receiver (car stereo / Sonos / TV), pair and connect to the M3PL
+3. On the receiver (car stereo / speaker / TV), pair and connect to the M3PL
    (advertised name begins `us215a`).
 4. Play the tagged track on the M3PL. Let it run past the first few seconds.
 5. Watch the receiver's display for **title / artist / album**.

@@ -27,7 +27,8 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
   still starts after a power cut then, and nobody has read that ROM
   ([details](research/avrcp-module-patch.md#backup-and-recovery-2026-12-25)).
 - Disconnect every Bluetooth device before a flash, and turn off Bluetooth on paired ones so that they do not
-  reconnect. On the spare unit, `meta` failed once, probably with a laptop connected, and installed with nothing connected.
+  reconnect. On the spare unit, `avrcp` failed once, probably with a laptop connected, and installed with nothing connected.
+- A flash removes the paired devices (human test, spare unit, 2026-12-30). Pair them again afterwards.
 - Restart the player right before each flash, and play nothing in between. The module can crash if it runs
   out of memory during an upgrade.
 - At any **Stop**, change nothing more on the player and keep every file.
@@ -41,8 +42,9 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
    pause and skip, reconnecting after a restart. Step 4 compares against this.
 3. Connect it to the laptop once while `sudo btmon` runs
    ([procedure](research/avrcp-metadata-test.md#test-2--protocol-linux--btmon)). The remote name should
-   be `ZS285AH_TARNS`. **Stop** if it differs, because the unit may have another module.
-4. Back up the main firmware with the [read-only ADFU dry-run](../README.md#quick-start-the-read-only-adfu-dry-run).
+   be `ZS285AH_TARNS`, or `AGPTEK M3PL` if `avrcp` or `avrcp-debug` is installed. **Stop** if it differs, because the unit
+   may have another module.
+4. Back up the main firmware with the [read-only ADFU dry-run](backup.md).
    This does not cover the Bluetooth module.
 5. Copy any files you want to keep off the player.
 
@@ -51,18 +53,14 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 On Fedora:
 
 ```bash
-sudo dnf install gcc-mips64-linux-gnu binutils-mips64-linux-gnu python3-unicorn
+sudo dnf install gcc-mips64-linux-gnu binutils-mips64-linux-gnu python3-unicorn bsdtar
 ```
 
-Put two files in `firmware/`:
-
-- `btupg.hex` from the A09 or A16 Bluetooth package ([source](research/bt-upgrade-format.md))
-- `actions-cipher-matrix.json`:
+Download the stock files into `firmware/`: the player's firmware, `btupg.hex` from the A09 Bluetooth package ([source](research/bt-upgrade-format.md)) and
+`actions-cipher-matrix.json`. The script checks each by its hash.
 
 ```bash
-mkdir -p firmware
-curl -fL -o firmware/actions-cipher-matrix.json \
-  https://raw.githubusercontent.com/scottmconway/ats2833-and-family-firmware-tools/b070989c1fd1/atstool/data/actions-cipher-matrix.json
+bash tools/fetch_firmware.sh
 ```
 
 Test the images this compiler builds, in an emulator:
@@ -82,8 +80,8 @@ python3 tools/module_patch.py dump work/module/dump.hex --version-code 0x70701
 sha256sum work/module/dump.hex
 ```
 
-The tool refuses any other vendor image. A different compiler
-version can change the hash of the output.
+The tool refuses any other vendor image. A different compiler version gives a file with another hash: GCC 14.1.1 and 16.2.1 do for
+`avrcp`. **Do not flash a file from a compiler that has not passed the tests above.**
 
 Compare it with the backup read [through the board](research/module-recovery.md#order-on-the-spare-unit):
 
@@ -123,9 +121,9 @@ it before the player starts.
    sha256sum work/module/dump.hex /run/media/$USER/*/BTUPG.HEX
    ```
 
-3. Restart the player without the card and without a USB cable. Then insert the card. If an upgrade starts by
-   itself, continue at item 5.
-4. Open Bluetooth, turn it on, choose **BT Upgrade**, and confirm `BTUPG.HEX`.
+3. Restart the player without the card and without a USB cable. Turn Bluetooth off and on again. Without that, the spare unit refused
+   several upgrades, for an unknown reason. Then insert the card. If an upgrade starts by itself, continue at item 5.
+4. Open Bluetooth, choose **BT Upgrade**, and confirm `BTUPG.HEX`.
 5. Wait for 100% and the result message. If the upgrade failed or was refused, do not restart yet.
 6. Take the card out and look for `BTUPG.HEX` on the laptop. The player should delete it after a successful
    upgrade and keep it after a failed one. If it is still there, delete it.
@@ -188,17 +186,17 @@ sudo systemctl restart bluetooth
 
 ## 6. Check the module's flash
 
-Build `meta` and check that it fits:
+Build `avrcp` and check that it fits:
 
 ```bash
-python3 tools/module_patch.py meta work/module/meta.hex --version-code 0x70703
-python3 tools/module_check.py work/module/flash.bin --fits work/module/meta.hex
+python3 tools/module_patch.py avrcp work/module/avrcp.hex --version-code 0x70703
+python3 tools/module_check.py work/module/flash.bin --fits work/module/avrcp.hex
 ```
 
 Expect one slot with version `0x70701`, `slot is empty` for the other, and `PASS: the update fits this module`.
 **Stop** on an error.
 
-Copy `flash.bin` and `meta.hex` to a second disk and record their SHA-256. `flash.bin` contains Bluetooth
+Copy `flash.bin` and `avrcp.hex` to a second disk and record their SHA-256. `flash.bin` contains Bluetooth
 pairing keys, so do not publish it. It does not contain the original firmware.
 
 ## 7. Restore the original
@@ -210,12 +208,53 @@ Repeat step 3 with `original.hex`, then step 4. Bluetooth should behave exactly 
 
 **Stop** if it does not, or if the upgrade is refused.
 
-## 8. Flash `meta`
+## 8. Flash `avrcp`
 
-Repeat step 3 with `meta.hex`, then step 4. Connect a receiver that shows metadata, then choose a tagged track
+Repeat step 3 with `avrcp.hex`, then step 4. Connect a receiver that shows metadata, then choose a tagged track
 from the file list. The title, artist and album should appear and follow track changes. There is no cover art.
 
-A Linux laptop is a poor receiver for this test: BlueZ closed the control channel after about 3.5 seconds.
+A Linux laptop works as a receiver too, with one part of BlueZ off. With it on, BlueZ closed the control channel after about 3.5 seconds.
+This lasts until the next reboot:
+
+```bash
+sudo rm -f /run/systemd/system/bluetooth.service.d/no-avrcp.conf
+sudo mkdir -p /run/systemd/system/bluetooth.service.d
+printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=policy\n' |
+  sudo tee /run/systemd/system/bluetooth.service.d/no-policy.conf
+sudo systemctl daemon-reload
+sudo systemctl restart bluetooth
+bluetoothctl power on
+sudo btmgmt class 4 20
+```
+
+The last command makes the laptop look like a speaker, so that the player lists it. In `bluetoothctl`, enter `agent on`, `default-agent`, `discoverable-timeout 0`,
+`discoverable on` and `pairable on`, and connect from the player. While a song plays, `menu player` and then `show` print its tags, position and settings.
+Remove `no-policy.conf` before step 9.
+
+## 9. Log what a receiver asks
+
+The `avrcp-debug` image is `avrcp` built with `--debug`, which adds a log in the module's memory. It shows which track info and volume
+messages a receiver and the module exchange.
+
+1. Build it with a version code above the installed one, then repeat step 3 with `avrcp-debug.hex`:
+
+   ```bash
+   python3 tools/module_patch.py avrcp work/module/avrcp-debug.hex --debug --version-code 0x70707
+   ```
+
+2. Prepare the laptop as in step 5, up to pairing, then disconnect it.
+3. Connect the receiver. Play two songs from the file list, 20 seconds each. Press volume up twice and down twice on the
+   player, then change the volume on the receiver once.
+4. Disconnect the receiver. **Leave the player and its Bluetooth on**, because a restart clears the log.
+5. Connect the laptop and read the log right away:
+
+   ```bash
+   python3 tools/module_trace.py AA:BB:CC:DD:EE:FF work/module/trace.txt
+   ```
+
+6. Put the laptop back as in step 5.
+
+The log keeps the last 96 entries, and each volume press takes four. Flash `avrcp` again, with a higher version code, when you are done.
 
 ## Undo
 
@@ -224,8 +263,8 @@ and flash it as in step 3:
 
 ```bash
 python3 tools/module_check.py work/module/original.bin --fits work/module/dump.hex \
-  --restore work/module/original-2.hex --version-code 0x70704
+  --restore work/module/original-2.hex --version-code 0x70708
 ```
 
 This works only while the module still starts and accepts upgrades. Without a backup, the `stock` image
-from `module_patch.py` removes `dump` or `meta`, but it installs the A09/A16 firmware, not the original.
+from `module_patch.py` removes `dump`, `avrcp` or `avrcp-debug`, but it installs the A09/A16 firmware, not the original.

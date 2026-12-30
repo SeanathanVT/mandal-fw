@@ -1,7 +1,12 @@
 # Track metadata in the player
 
-How the player reads, stores, shows and sends song tags, and a patch for its two main faults.
-**The patch is built and passes its emulator tests. It has not run on hardware.**
+How the player reads, stores, shows and sends song tags, and a patch for its main faults.
+**It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE only pass their emulator tests.
+
+**Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
+tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
+With 2,200 other generated songs in 110 albums, albums 1, 103 and 110 are in track order. A laptop gets long Latin, Cyrillic and Japanese texts from MP3 tags
+up to the [limits](#text-limits), and `Unknown` for a missing genre. In the emulator, stock puts albums 103 to 110 in title order.
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:
@@ -48,8 +53,10 @@ text to UTF-8 (`0x1a1718a0`) and hands it to `btengine.ap` ([bluetooth.md](bluet
 4. **A one-character UTF-8 tag makes the reader write to address 1** (`strb r0, [r7, #1]` with `r7` = 0, `playlist.ap`
    `0x1c950f10`). Track "2" in ID3v2.4 is enough. **Hypothesis:** the hardware ignores the write, because address 1 is not
    RAM. Playing such a file on a stock unit would confirm it.
-5. **Similar album names merge.** The library compares the first 8 bytes of artist, album and genre, ignoring case.
-   "Greatest Hits 1980" and "Greatest Hits 1990" become one album, and so do equal album names by two artists.
+5. **Similar names merge.** Each list groups by the first 8 bytes of its own field, ignoring case. The album list looks at the album name alone: "Greatest Hits 1980"
+   and "Greatest Hits 1990" become one album, and so do equal names by two artists. "The Beatles" and "The Beatles Revival Band" become one artist.
+6. **Songs after number 2,048 lose their track number.** The scan writes the track numbers in blocks and never writes the last, partial one (end of `0x18041234`).
+   In a library of 2,200 songs, 16 albums play in title order. With 2,040 songs, none does.
 
 The order of faults 1 and 2 matters: with only the title fixed, those albums would play in alphabetical order.
 
@@ -63,17 +70,46 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 |---|---|---|
 | all four | `0xc5d4`, `0x2add4`, `0x185d4`, `0x175d4` | The file name is used only when the title is empty |
 | all four | `0x15d0c`, `0x3890c`, `0x1c90c`, `0x2410c` | A one-character UTF-8 tag no longer writes to address 1 |
+| all four | `0x1312c`, `0x35d2c`, `0x19d2c`, `0x2152c` | The reader's ID3v2.2 table names the genre tag (`TCO`) |
+| all four | `0xbc50`, `0x2a450`, `0x17c9c`, `0x16c50` and two more in each | A FLAC, Ogg or APE line over 64 bytes ends there, without stray bytes |
+| `mengine.ap` | `0xc731` | A receiver shows `Unknown` for a missing genre, not `Unknown Ge` |
 | `playlist.ap` | `0x4004` | The same title rule in the scan |
 | `playlist.ap` | `0x4270`, `0x19d16`-`0x1b340` | The reader's spare field (`TENC`, `TEN`) reads the disc number: `TPOS`, `TPA`, `DISC`, `DISCNUMBER` |
 | `playlist.ap` | `0x40a4` | New sort number: track number, plus 36 for each disc after the first |
 | `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
+| `playlist.ap` | `0x4328`, `0x4694`, `0x820` | The last block of track numbers is written too, so libraries of over 2,048 songs sort correctly |
+| `playlist.ap` | `0x4254`-`0x426c`, `0x41b6`, `0x46b0`, `0x820` | The lists show [up to 27 letters](#text-limits) of an artist, album or genre |
+| `playlist.ap` | `0x41aa` | The scan reads the tags of WAV files |
+| all four | `0x154e0`, `0x380e0`, `0x1c0e0`, `0x238e0` | [Tags of WAV files, M4A genres as text, and accents in Ogg and APE](#wav-m4a-ogg-and-ape) (496 bytes) |
+| all four | `0x211c`, `0x2110`, `0x2068`, `0x2188` | The size of the bank with that code |
+| all four | `0x150da`, `0x37cda`, `0x1bcda`, `0x234da` | The MP4 parser looks up tag names through that code |
+| all four | `0xbca6`, `0x2a4a6`, `0x17cf2`, `0x16ca6` | The reader no longer skips WAV and unknown files |
+| all four | `0xbccc`, `0x2a4cc`, `0x17d18`, `0x16ccc` and `0xbea4`, `0x2a6a4`, `0x17ef0`, `0x16ea4` | The reader calls that code through the next one, and it picks the parser |
+| all four | `0xc198`, `0x2a998`, `0x18198`, `0x17198` | [A parser that would never return is ended](#damaged-files) (140 bytes) |
+| all four | `0x1838`, `0x185c`, `0x1814`, `0x1868` | The size of the bank with that code |
+| all four | `0xbd1a`, `0x2a51a`, `0x17d66`, `0x16d1a` | Every read of a parser goes through that code |
+| `btengine.ap` | `0x3314` | A receiver that is [turned down to zero](avrcp-gaps.md#volume-turned-to-zero) stays there |
+| `music.ap`, `mainmenu.AP`, `playlist.ap`, `setting.ap` | `0x20e24`, `0x105b8`, `0x1480c`, `0x18a24` | The volume buttons continue from a [level set on the receiver](avrcp-gaps.md#volume-changed-on-the-receiver) |
+| The same four | `0x218ac`, `0x110ac`, `0x154ac`, `0x194ac` | So does the volume slider |
+| `mengine.ap` | `0x5a90` | Every way to start a song reads its tags, also resuming at a position. A start from the beginning clears the [last stored time](avrcp-gaps.md#wrong-position) |
+| `mengine.ap` | `0x7800` | New sender: tags, track number, number of tracks, play position, the shuffle and repeat settings, and the battery status |
+| `mengine.ap` | `0x7aa0` | New text converter with [higher limits](#text-limits), which sends only whole characters, and the code that takes over a receiver's shuffle and repeat choice |
+| `mengine.ap` | `0xbd26` | The reader copies more than 64 bytes into the sender's buffers |
+| `mengine.ap` | `0x124da`, `0x1250e`, `0x12542` | A full ID3v1 field (30 characters) no longer runs on into the next one |
+| `btengine.ap` | `0x7392`, `0x7444` | The genre packet holds 52 bytes, not 20, and the artist packet moves up behind it |
+| `btengine.ap` | `0x2e5c` | A key number without a meaning goes to the unused byte `0x10e527` for `mengine.ap`. Stock drops it |
+| `btengine.ap` | `0x2de0`, `0x6848`, `0x5800`, `0x6996` | A [pairing code](avrcp-gaps.md#pairing-code) from the module is stored, and the user's answer goes back |
+| `bt.ap` | `0x5528`, `0x5584`, `0x592c`, `0x59ec`, `0x844` | While it connects, the player shows that code and asks the user to compare it |
+| `btengine.ap` | `0x61e0` | A receiver's volume becomes the nearest level, so [no press is lost](avrcp-gaps.md#lost-volume-presses) |
+| `music.ap`, `setting.ap` | `0x3d56`, `0x395c`, `0x3ec8`, `0x814` | When they open, both take over a receiver's shuffle and repeat choice |
+| `mengine.ap` | `0x2ba4` | The check that runs four times a second also calls the sender while a receiver is connected |
 
 Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
 
 **Version text.** System Info shows `MDL-` and the value of `--version` (default `dev`) instead of `AGP-M3-V1.0`. The date stays
 `2025/07/04`, so it still names the stock firmware below the patch. **Confirmed** (static): both texts are entries `0x94` and
 `0x95` of `config.bin`, and among the `.ap` apps only the About screens of `setting.ap` read them (`0x180a15c6`, `0x182612fc`). The new
-text stays inside the 12 bytes of the old one, so it holds at most 11 characters. **Hypothesis:** the screen shows it; would confirm: a flash.
+text stays inside the 12 bytes of the old one, so it holds at most 11 characters. **Confirmed** (spare unit, 2026-12-29): the screen shows `MDL-dev`.
 
 - A song without a track number uses the digits that start its file name. Without those, it sorts after the others by title.
 - The sort number is one byte. Discs mix if one before the last has more than 36 tracks, and numbers above 254 count as 254.
@@ -81,34 +117,133 @@ text stays inside the 12 bytes of the old one, so it holds at most 11 characters
   file name does that.
 - The lists change only after the player rebuilds its library.
 
+### Bluetooth messages
+
+The stock sender (`0x1a171600`) runs only when a song starts from its beginning with a receiver connected. The new one:
+
+- reads the tags at every song start, with or without a receiver, and keeps them.
+- sends them when a song starts, and within a quarter of a second after a receiver connects. It does not open the file for that:
+  the tag reader and the decoder share one file handle (`0x1d011e30` returns the value it stores at `0x2008c8`, and
+  `0x1a031950` stores it at `0x200808` for the decoder).
+- sends the elapsed time after the tags (0 for a song that starts from its beginning), and when it differs by more than 2 seconds from the last check, as after a seek.
+- sends up to 40 bytes of genre, then the numbers ([format](avrcp-module-patch.md#compared-with-the-specification)).
+  Each number has one byte; above 255 none is sent. The stock sender cuts the genre at 8 to 10 characters.
+- sends shuffle, repeat, [pause](avrcp-gaps.md#paused-songs) and the battery status with the tags and after each change ([format](avrcp-module-patch.md#shuffle-and-repeat)).
+- stores a receiver's shuffle and repeat choice where the settings menu's own message does (`0x20093b`, `0x20093c`, handler `0x1a091a3c`). The
+  engine reads both when a song ends (`0x1a0b1ae8`).
+- passes that choice on to the player's own screens, [see below](#shuffle-and-repeat-on-the-players-screens).
+- keeps the texts as UTF-8, so sending them again needs no conversion.
+
+Apart from the changes in the table, `btengine.ap` stays as it is. Its handler for the position message (`0x332c`) builds UART command `0x32` with the same routines
+as the commands the stock player uses (**Confirmed**, code read). An unpatched module ignores all of this.
+
+**Memory.** The raw texts are read into 460 bytes of the sender's own bank (`0x1a171abc`), where the stock converter kept its output.
+**Confirmed** (bank tables of all apps, emulator): during playback only `mengine.ap` puts code in that area, and the reader does not switch
+that bank. The packet buffer grows by 32 bytes, to `0x304efb`. **Hypothesis:** those bytes are free. No app or driver refers to them, and
+`video.ap` uses the area only from `0x304f00`. Songs play and their tags arrive intact on the spare unit (2026-12-29). Playing a video there, then a song, would test the rest.
+
+A receiver's choice waits in `0x10e527`, in the data of `btengine.ap`. **Confirmed** (code read): only the stock code that clears `0x10e520`-`0x10e527`
+at each Bluetooth start (`0x1e82fc0a`) touches it, so no old value is left over.
+
+Eight bytes of variables are at `0x200a88`-`0x200a8f`, between two variables of the stock app that the code refers to.
+No reference to them exists in `mengine.ap`. **Confirmed** (spare unit, 2026-12-29): with the patch, songs play, pause, skip, seek and
+resume normally without Bluetooth, and a Bluetooth speaker that connects during a song shows its tags. Read from a laptop, the module serves
+track 1 to 4 of 24 for four songs in a row, and a position that starts near 0 at each song (human test).
+
+### Shuffle and repeat on the player's screens
+
+**Confirmed** (code read): `music.ap` and `setting.ap` each keep a copy of the stored settings at `0x200488`, repeat at `+0x2d` and shuffle at
+`+0x2e`. They load it when they open and store it when they close. No other `.ap` app has these two fields. The now-playing screen asks the engine for its
+values only when it opens or when its own menu changes them, and a song started from a list sends the copy to the engine (`0x1804118c`). Without
+more changes, a receiver's choice would not show on an open screen, and that copy could undo it.
+
+- While either app is open, the engine writes a receiver's choice into its copy. For `music.ap` it also sets the flags with which the
+  app's own menu asks for a new icon (`0x20001c`, `0x200003`).
+- When either app opens later, it takes the values from the engine, but only if a receiver has changed them since the engine started.
+- An open page of the Settings menu may show the old value until it is opened again.
+- A choice is stored when either app closes. If neither is open before the player turns off, the old setting returns.
+
+A folder that plays from the file browser has its own numbers for repeat all and off (4 and 5). A receiver's choice is stored with them there.
+
+**Confirmed** (spare unit, 2026-12-29, human test): the icons follow a receiver's choice. The stock drawing code, run in the emulator, picks the
+matching icon for each value.
+
+### Battery level
+
+**Confirmed** (code read): every app with a screen measures the battery voltage (`0xc001003c`, 10 bits, average of 7) and keeps the result in shared memory,
+right beside the flag that says whether a receiver is connected. The engine
+sends it to the module with the settings ([values](avrcp-module-patch.md#battery-status)).
+
+| Address | Value |
+|---|---|
+| `0x202fca` | Level 0 to 5, from the limits `0x2c2`, `0x2ed`, `0x300`, `0x30c`, `0x335` (0 is almost empty) |
+| `0x202fc9` | Charger: 0 not charging, 1 charging, 2 full |
+
 [`tests/test_player_tags.py`](../../tests/test_player_tags.py) runs the stock and patched readers of all four apps, and
-the scan and sort of `playlist.ap`, on generated files. System calls and storage helpers are replaced, so real file
+the scan and sort of `playlist.ap`, on generated files. It also runs the Bluetooth sender and the periodic check of `mengine.ap`. System calls and storage helpers are replaced, so real file
 access, screens and timing are not covered.
 
 **Revert:** flash the unpatched `FWIMAGE.FW` built from the same backup ([recovery.md](../recovery.md#5-stock-reflash-test)).
 
-**Gate:** the stock reflash test passed on the spare unit ([recovery.md](../recovery.md#6-result-of-the-human-test)). This image
-has not been flashed; its flash needs its own approval.
+**Gate:** the stock reflash test passed on the spare unit ([recovery.md](../recovery.md#6-result-of-the-human-test)). Every new
+image needs its own approval.
 
 ## Formats
 
-**Confirmed** (stock reader in the emulator). Title means the tag that is read before the file name replaces it.
+**Confirmed** (stock and patched readers in the emulator). The table shows the stock reader. Title means the tag that is read before the file name replaces it.
 
 | Format | Title, artist, album | Genre | Track number |
 |---|---|---|---|
 | MP3, ID3v2.3 and v2.4 | Yes | Yes; a bare number such as `17` stays a number | Yes |
-| MP3, ID3v2.2 | Yes | No, the table has `XXX` in place of `TCO` | Yes |
+| MP3, ID3v2.2 | Yes | No, the table has `XXX` in place of `TCO`. Fixed by the patch | Yes |
 | MP3, ID3v1 | Yes | Yes | Yes |
 | MP3, APEv2 tag only | No | No | No |
 | FLAC | Yes | Yes | Yes |
-| Ogg Vorbis | Yes, but non-ASCII text is garbled | Yes | No |
-| Ogg Opus | No | No | No |
-| APE | Yes, but non-ASCII text is garbled | Yes | Yes |
-| M4A, AAC | Yes | No | Yes |
+| Ogg Vorbis | Yes, but non-ASCII text is garbled. Fixed by the patch | Yes | No |
+| Ogg Opus | Not playable: the player has no decoder and no entry for the file type | - | - |
+| APE | Yes, but non-ASCII text is garbled. Fixed by the patch | Yes | Yes |
+| M4A, AAC | Yes | Only as a number (`gnre`), not as text (`©gen`). Fixed by the patch | Yes |
 | WMA | Yes | Yes | Yes |
-| WAV | No, never opened for tags | No | No |
+| WAV | No, never opened for tags. Fixed by the patch | No. Fixed by the patch | No. Fixed by the patch |
 
 ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropped. Of several artists, the first is kept.
+
+### WAV, M4A, Ogg and APE
+
+[`formats.s`](../../patches/player_tags/formats.s) adds these to each copy of the reader. It sits in the unused end of the MP4 parser's bank,
+and the bank's size in the table grows from `0x4e0` to `0x6d0`. The largest stock bank in the same memory has `0x75c`.
+
+**Confirmed** (emulator): in all four apps the deepest stack use of the reader is the 168 bytes of stock, for ID3v2.4.
+
+- **WAV:** title, artist, album, genre and track number from `INFO` (`INAM`, `IART`, `IPRD`, `IGNR`, `ITRK` or `IPRT`) and `id3` chunks, before or
+  after the sound. The first text found for a field stays. The search ends after 32 chunks.
+- **WAV texts** in `INFO` have no declared character set and are read in the code page of the menu language, so UTF-8 accents there come out wrong.
+- **Unknown file types** are opened as well, and keep their file name.
+- **M4A:** `©gen` is read in the same way as `gnre`.
+- **Ogg and APE:** a field with a non-ASCII character is converted from UTF-8.
+
+**Not measured:** the time at the start of a big WAV file with its tags after the sound. The reader jumps there, and how fast the player does that is unknown.
+
+### Damaged files
+
+**Confirmed** (emulator): the stock parsers never return for some damaged files. An M4A file that ends before its tags do and a FLAC file that ends
+inside its picture are enough, so an incomplete download can freeze the player. Stock reads tags only while a receiver is connected and
+during the library scan. The patched engine reads them at every song start, so without a fix it would freeze more often.
+
+[`guard.s`](../../patches/player_tags/guard.s) counts the reads of a parser. It ends the parser at the first read past the end of the file, or
+after 16,384 reads. **Confirmed** (spare unit, 2026-12-30): the library scan and playback get past both kinds of file, and both
+freeze the stock reader in the emulator. The texts found so far stay, and the file name replaces a missing title. The code sits at the end of the reader's bank, whose size grows from
+`0x598` to `0x624`. **Confirmed** (bank tables): other banks in the same memory reach `0x6e0` in `mengine.ap` and `0x714` in `music.ap` and
+`mainmenu.AP`. `playlist.ap` has no larger one, and no address in that app points behind the bank.
+
+**Confirmed** (`fat16n.drv`, `fat32n.drv`, `exfatn.drv`): a seek past the end of a file fails and leaves the position as it is. The emulator does the same.
+
+### Possible improvement
+
+**Confirmed** (prototype in the emulator, not in the patch): similar names can be kept apart, with no merged and no divided album in random libraries of up to
+2,060 songs. It needs about 700 bytes in `playlist.ap` and up to one more read per song in groups of similar names. Accented names in UTF-16 are still
+compared by 12 letters, and an album tagged `[Disc 1]` and `[Disc 2]` splits in two. The artist must not become part of the comparison, because
+that would divide compilations.
 
 ## Text limits
 
@@ -118,10 +253,27 @@ ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropp
 |---|---|---|---|
 | Library | 56 bytes | 28 bytes | 28 bytes |
 | Now playing | 92 bytes | 52 bytes | not read |
-| Bluetooth | 92 bytes | 52 bytes | 20 bytes |
+| Bluetooth, stock | 92 bytes, 64 read | 52 bytes | 20 bytes |
+| Bluetooth, patched | 72 bytes of UTF-8 | 52 bytes of UTF-8 | 40 bytes of UTF-8 |
 
-UTF-16 text takes two bytes per character, plus four for the byte-order mark and the end. The track number field holds
-two UTF-16 digits, so track 103 is read as 10.
+UTF-16 text takes two bytes per character, plus four for the byte-order mark and the end. The stock reader also copies at most 64 bytes of
+an ID3 text, so a UTF-16 title ends after 31 characters. In UTF-8, Latin letters take one byte, accented and Cyrillic ones two, Chinese and
+Japanese ones three. With the patch, titles from UTF-8 ID3 tags, M4A and APE still end after 64 bytes, and from FLAC and Ogg after 58.
+
+In the library of the stock player, UTF-16 leaves 12 letters of an artist, album or genre. ID3v2.4 UTF-8, FLAC, M4A and WMA tags are
+stored the same way. Tags in one-byte text get 27 letters.
+
+**Confirmed** (emulator and spare unit, 2026-12-30): with the patch, the scan stores these names as one-byte text, so 27 letters fit, or 17 of a genre from UTF-16.
+A letter that is not ASCII ends the name if more than 12 letters come before it. Otherwise the name stays in UTF-16, with 12 letters.
+With 2,240 random songs in ten tag formats, some of them damaged, the order, the groups and the rest of each record are the same as without this change.
+The reader writes the longer text to bytes `0x38` to `0xf4` of the record, which are filled in only later, so the scan needs no other memory.
+
+**Confirmed** (code read): the album screen (`music.ap` `0x18361000`) shows nine covers and the name of the selected album. It copies up to 28 bytes
+from the library (`0x1c9b0e9e`) into a 52-byte buffer. **Hypothesis:** a name that is too wide scrolls, because the result of the drawing call starts
+or stops a timer (`0x18361392`). A long album name on a player would confirm it.
+
+The track number field holds
+two UTF-16 digits in the library, so track 103 is read as 10. The Bluetooth sender has room for `100/120`.
 
 ## Library file
 
@@ -143,14 +295,11 @@ Attribute numbers are from the AVRCP specification 1.6.3, Appendix E. Only the t
 
 | Attribute | State | What it needs |
 |---|---|---|
-| 1 title | File name in stock, tag with this patch | A flash |
+| 1 title | File name in stock, tag with this patch | - |
 | 2 artist, 3 album, 6 genre, 7 playing time | Sent | - |
-| 4 track number | Not sent | The reader already returns it; `mengine.ap` ignores it. A new `0x31` sub-ID in `mengine.ap` and `btengine.ap`, and a field in the module patch |
-| 5 total tracks | Not sent | The same, where the tag has the form `3/12`. The UTF-16 field must grow, because it cuts that to `3/` |
+| 4 track number | Sent with this patch and the matching [module patch](avrcp-module-patch.md) | - |
+| 5 total tracks | The same, where the tag has the form `3/12`. M4A, WMA, ID3v1 and separate total tags give none | - |
 | 8 cover art | Not sent | An image path from the player over the 115200 baud UART, and an image server in the module. Neither exists |
-
-**Hypothesis:** the shared buffer and the banks of both apps have room for the track number. Building the change would
-confirm it.
 
 ## Overlays
 

@@ -131,8 +131,8 @@ version code means updating this block, `ota.xml` and the header. **Confirmed:**
 Re-encrypting the four decrypted partitions with the same matrix and `K` reproduces the original
 bytes exactly. The strings in this build name CRC checks only
 (header, data, per file) and no signature check. The boot block carries an RSA-2048 public key
-([avrcp-module-patch.md](avrcp-module-patch.md#gates-before-any-flash), gate 4). **Hypothesis:** a
-re-encrypted image with corrected CRC32s boots. Only a flash test on a recoverable unit would confirm it.
+([avrcp-module-patch.md](avrcp-module-patch.md#gates-before-any-flash), gate 4). **Confirmed**
+(spare unit, 2026-12-29): a re-encrypted image with corrected CRC32s boots.
 The related ATS2853P2 SDK
 (2023) supports RSA-2048 OTA signatures, so a newer module build may check one.
 
@@ -199,10 +199,9 @@ decrypts internally.**
 - **Hypothesis (strong):** the M3PL's absent `BTUPG.HEX` is this same AOTA format. It is the
   same chip (ATS2851), the same filename, and the same host upgrade UI. What would confirm it:
   obtaining the M3PL `BTUPG.HEX` and checking for the `AOTA` magic, or a runtime dump.
-- **Hypothesis (untested):** this A09/A16 `btupg.hex` might be flashable to the M3PL. Same
-  chip, but the board variant (`ats2851_dvb`) and host configuration may differ, and a wrong
-  module image could break Bluetooth. **Not tested; never flash without the human** (hard
-  rules 1–2). What would confirm it: a controlled, backed-up flash test on a volunteer unit.
+- **Confirmed** (spare unit, 2026-12-29): images built from this A09/A16 `btupg.hex` run on the M3PL
+  ([avrcp-module-patch.md](avrcp-module-patch.md#gates-before-any-flash), gate 4). A wrong
+  module image could still break Bluetooth, so never flash without the human (hard rules 1–2).
 - **Resolved:** the partitions are **not** decrypted by the host — the module's bootloader does
   (see [Host-decrypt vs module-decrypt](#host-decrypt-vs-module-decrypt--resolved-2026-12-19)).
   They are also **not** the FWU v3 RC4 scheme (no ECDH envelope for `FWDec.al` to key off). They use

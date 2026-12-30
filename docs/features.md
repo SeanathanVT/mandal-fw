@@ -1,0 +1,56 @@
+# Feature status
+
+What the patches change, compared with stock firmware 20250704. What they do not change: [known limitations](../README.md#known-limitations).
+
+- **Verified on device:** checked on a real M3PL, the one test unit.
+- **Emulator only:** built and passes simulated tests, but not checked on a player yet.
+
+## On the player
+
+| | Stock | With Mandal | Status |
+|---|---|---|---|
+| Song titles | Always the file name | The title from the song's tags. The file name is used only if there is none | Verified on device |
+| Album order | Often alphabetical by file name | By track number | Verified on device |
+| Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Verified on device |
+| Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Verified on device |
+| Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Verified on device |
+| Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters, or 17 of a genre. Names with accents or non-English letters can still end after 12 | Verified on device |
+| Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Verified on device |
+| Genre in M4A files | Often missing | Read from the file | Verified on device |
+| Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device for Western accents. Other alphabets: emulator only |
+| Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Verified on device |
+| Version in System Info | `AGP-M3-V1.0` | `MDL-` and the Mandal version, so you can tell it is installed | Verified on device |
+
+Song lists change after the player rebuilds its music library.
+
+Your music stays on the player when you install Mandal. The player part resets the settings, and both the player and the Bluetooth part remove the paired devices, so you need to pair them again.
+
+## On your Bluetooth speaker, headphones or car
+
+Stock sends no song info at all. What you see also depends on what your device can show.
+
+| | With Mandal | Status |
+|---|---|---|
+| Title, artist and album | Shown, and updated with each song | Verified on device |
+| Track number | Sent, with the album's number of tracks if the song's tag has it, such as `3/12` | Verified on device |
+| Song length and position | Sent, and right after you skip within a song | Verified on device |
+| Song info when connecting during a song | The current song is shown, not the one before it | Verified on device |
+| Pairing with a code | When you connect from the player, it shows the six-digit code and asks if it is the one on your device. Stock shows no code, and some cars then refuse to pair | Verified on device with a car and a laptop |
+| Bluetooth name | `AGPTEK M3PL` instead of `ZS285AH_TARNS` | Verified on device |
+| Genre | Sent | Verified on device |
+| Device type | Announced as a portable audio player. Stock says it is a video recorder, so some devices show the wrong icon | Verified on device with a laptop |
+| Phone features | Not announced. Stock connects as a phone as well, so a car could list the player as one | Verified on device with a car and a laptop |
+| Volume from the player | Accepted by more devices. Some refuse the stock player's volume | Verified on device |
+| Volume changed on your device | The player's volume buttons continue from there. With stock, the next press jumps back to the old volume | Verified on device |
+| Volume steps | Each press of a volume button counts. With stock, a press can do nothing if your device rounds the volume | Verified on device with a car and a laptop |
+| Buttons the player does not have | Rewind, fast forward and mute are refused. Stock reports them as done | Verified on device with a laptop |
+| Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Verified on device with a laptop |
+| Progress display | Regular position updates for devices that ask for them | Verified on device with a car and a laptop |
+| Connecting while paused | Shown as paused, not as stopped | Verified on device |
+| Play status when connecting during a song | Shown as playing, also if your device opens its remote control connection after the sound has started | Verified on device with a laptop |
+| Muting your device | It stays muted. The stock player may turn it back up, once per connection | Verified on device with a laptop |
+| Position after a new connection | The first song starts at 0, and a song that was cut off keeps its place | Verified on device with a laptop |
+| Shuffle and repeat | Can be shown and changed from the device, if it has buttons for them. The player's own screen follows. A change starts with the next song | Verified on device |
+| Battery | Normal, low, almost empty, charging or full, for devices that show it. Not a percentage | Verified on device with a laptop for normal, charging and full. Low and almost empty: emulator only |
+
+Details and limits: [player](research/player-metadata.md) and [Bluetooth](research/avrcp-module-patch.md).

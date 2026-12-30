@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Patch the player's own apps so that song titles come from tags and albums play in track order.
+"""Patch the player's own apps: song titles from tags, tags of WAV files, albums in track order,
+full song info for Bluetooth receivers, volume buttons that follow the receiver, and a
+screen for pairing codes.
 
 Design and evidence: docs/research/player-metadata.md. Talks to no device.
 Needs the arm-none-eabi binutils.
@@ -8,7 +10,7 @@ Usage: player_patch.py <stock.fw> <outdir> --from-device LFI [--version 0.5.0]
 LFI is the lfi_full.bin backup of the unit to flash (adfu_dryrun.py). The image keeps
 that unit's own touch controller firmware, see docs/recovery.md.
 Settings > About Player > System Info shows the version as MDL-<version>.
-Writes the four patched apps and config.bin to <outdir>/apps, then runs repack.py, which
+Writes the seven patched apps and config.bin to <outdir>/apps, then runs repack.py, which
 builds and checks <outdir>/FWIMAGE.FW and UPGRADE.HEX. Only firmware 20250704 is supported.
 """
 
@@ -27,14 +29,45 @@ import fwu  # noqa: E402
 import repack  # noqa: E402
 
 SOURCES = ROOT / "patches" / "player_tags"
-# {app: (stock sha256, file offset of the title code, file offset of the UTF-8 branch)}
-APPS = {
-    "mengine.ap": ("bcd1295b25638599202175f85d00acdf37d6bf5df38655b7180f9cfda8c8353c", 0xC5D4, 0x15D0C),
-    "music.ap": ("e08155e7884fc184cf8c8e9943b24a12b9831eafd8c5e86d9741eb3e7da4d7e6", 0x2ADD4, 0x3890C),
-    "playlist.ap": ("6e0091a0283561d833e1291d92e8fc19d63f43405d98061664fa197ac371ddce", 0x185D4, 0x1C90C),
-    "mainmenu.AP": ("bc8622e062b93103b17dfe14e23293580aa1b6380ae993e9d2066834ef00c1a0", 0x175D4, 0x2410C),
+APPS = {  # stock sha256
+    "mengine.ap": "bcd1295b25638599202175f85d00acdf37d6bf5df38655b7180f9cfda8c8353c",
+    "music.ap": "e08155e7884fc184cf8c8e9943b24a12b9831eafd8c5e86d9741eb3e7da4d7e6",
+    "playlist.ap": "6e0091a0283561d833e1291d92e8fc19d63f43405d98061664fa197ac371ddce",
+    "mainmenu.AP": "bc8622e062b93103b17dfe14e23293580aa1b6380ae993e9d2066834ef00c1a0",
+    "setting.ap": "b5dd72961de5adfb050fa0f0023c5ea47069d6b3541966cb1b1b0641d85bcba5",
+    "btengine.ap": "cc5e970c757a76d48bcbe8bb52d5d4d4c0ea3209e172189baa52406056b26c5b",
+    "bt.ap": "13f1465860cb3c589b9e1386f8ccd98ed54877925b62ad8b7334f1139c39ee33",
+}
+# The tag reader's copies: {app: file offsets of the title code, the UTF-8 branch and the blank ID3v2.2 genre entry}
+READERS = {
+    "mengine.ap": (0xC5D4, 0x15D0C, 0x1312C),
+    "music.ap": (0x2ADD4, 0x3890C, 0x35D2C),
+    "playlist.ap": (0x185D4, 0x1C90C, 0x19D2C),
+    "mainmenu.AP": (0x175D4, 0x2410C, 0x2152C),
 }
 TITLE_LEN = 14
+# {app: (file offset and address of the reader's bank, SHIFT in formats.s, the same two of the MP4 parser's bank, file offset of its size)}
+FORMATS = {
+    "mengine.ap": (0xBC00, 0x1D091E00, 0, 0x15000, 0x1DAF6500, 0x211C),
+    "music.ap": (0x2A400, 0x1C0E2000, 0, 0x37C00, 0x1CAD0E00, 0x2110),
+    "playlist.ap": (0x17C00, 0x1C022000, 0x4C, 0x1BC00, 0x1C910E00, 0x2068),
+    "mainmenu.AP": (0x16C00, 0x1C102000, 0, 0x23400, 0x1CC10E00, 0x2188),
+}
+GUARD = {"mengine.ap": 0x1838, "music.ap": 0x185C, "playlist.ap": 0x1814, "mainmenu.AP": 0x1868}  # file offset of the size of the reader's bank
+READER_LEN = 0x598
+READER_MAX = 0x6E0  # as PARSER_MAX, for the reader's bank
+# {app: (file offset and address of the volume button code, address of the function that sets the volume, file offset of the slider's call)}
+VOLUME = {
+    "music.ap": (0x20E24, 0x18DA1C24, 0x18B61B60, 0x218AC),
+    "mainmenu.AP": (0x105B8, 0x18DA1BB8, 0x18B61A00, 0x110AC),
+    "playlist.ap": (0x1480C, 0x18DA1A0C, 0x18B61A00, 0x154AC),
+    "setting.ap": (0x18A24, 0x18DA1C24, 0x18B61B08, 0x194AC),
+}
+VOLUME_LEN = 52
+SLIDER = 0x18DE1AAC
+TAKE_OVER = 0x20  # of volume.s
+PARSER_LEN = 0x4E0
+PARSER_MAX = 0x75C  # the largest stock bank in the same memory
 # config.bin starts with 16 bytes, then (offset, size) pairs; setting.ap shows entry 0x94 as the version
 CONFIG = "config.bin"
 VERSION_ENTRY = 0x94
@@ -42,22 +75,67 @@ STOCK_VERSION = b"AGP-M3-V1.0\0"
 VERSION_PREFIX = "MDL-"
 # A one-character UTF-8 tag makes the stock reader write to address 1. Always skip that code: bne to b.
 UTF8_BRANCH = (b"\x02\xd1", b"\x02\xe0")
-# {section in playlist.s: (file offset, bytes available)}
-SCAN = {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE)}
-# {file offset: (stock bytes, new bytes)} in playlist.ap
-SCAN_DATA = {
-    # The reader's spare field becomes the disc number.
-    0x19D16: (b"TENC", b"TPOS"),
-    0x19D2F: (b"TEN", b"TPA"),
-    0x1AC5D: (b"XXXXX", b"DISC\0"),
-    0x1AC6F: (b"\x05", b"\x04"),
-    0x1B322: (bytes(12), b"DISCNUMBER=\0"),
-    0x1B340: (b"\0", b"\x0b"),
-    # Compare the one-byte sort keys as unsigned: ldrsb to ldrb.
-    0x9C14: (b"\x76\x56", b"\x76\x5c"),
-    0x9C1A: (b"\xbf\x56", b"\xbf\x5c"),
-    0x9C28: (b"\x76\x56", b"\x76\x5c"),
-    0x9C2E: (b"\xbf\x56", b"\xbf\x5c"),
+# {app: (source, {section: (file offset, bytes available)})}
+CODE = {
+    "mengine.ap": ("mengine.s", {".p00110ba4": (0x2BA4, 100), ".p1a0b1890": (0x5A90, 120), ".p1a171600": (0x7800, 544), ".p1a1718a0": (0x7AA0, 422),
+                                 ".p1d091f26": (0xBD26, 18)}),
+    "music.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
+    "setting.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
+    "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE), ".p18041694": (0x4694, 28),
+                                  ".p180416b0": (0x46B0, 0xA0)}),
+    "btengine.ap": ("btengine.s", {".p0010f314": (0x3314, 32), ".p1e88fa00": (0x5800, 84), ".p1e8efb96": (0x6996, 22)}),
+    "bt.ap": ("bt.s", {".p180a15ec": (0x59EC, 0x118)}),
+}
+
+
+def branch(start, end, link=False):
+    """Thumb-2 b.w or bl between two offsets, for distances below 4 MB."""
+    distance = end - start - 4
+    return struct.pack("<HH", 0xF000 | (distance < 0) << 10 | distance >> 12 & 0x3FF, (0xF800 if link else 0xB800) | distance >> 1 & 0x7FF)
+
+
+# {app: {file offset: (stock bytes, new bytes)}}
+DATA = {
+    "mengine.ap": {
+        0xC731: (b"Unknown Genre", b"Unknown".ljust(13, b"\0")),
+        # ID3v1 fields have 30 bytes. Stock copies as much as fits, so a full title runs on into the artist.
+        **dict.fromkeys((0x124DA, 0x1250E, 0x12542), (b"\x8a\x1e", b"\x1e\x22")),
+    },
+    # The genre packet grows from 20 to 52 bytes of text, and the artist packet moves up behind it.
+    # A key number without a meaning goes to the playback engine (REQUEST in mengine.s). Stock drops it.
+    "btengine.ap": {0x2E5C: (bytes.fromhex("ff20f0490968087000bf"), bytes.fromhex("4ef22751c0f210010d70")), 0x7392: (b"\x16\x25", b"\x36\x25"), 0x7444: (struct.pack("<I", 0x304EA2), struct.pack("<I", 0x304EC2)),
+                    # Module command 0x27 and message 0x331a go to btengine.s.
+                    0x2DE0: (b"\x61\x00", b"\xa7\x02"), 0x6848: (b"\x85", b"\xb0"),
+                    # A receiver's volume becomes the nearest level. Stock rounds down: adds r2,#64; ubfx r0,r2,#7,#8
+                    0x61E0: (bytes.fromhex("d31702eb5363c3f3c710"), bytes.fromhex("4032c2f3c710aff30080"))},
+    # Call announce, poll and pair in bt.s, and add it to the size of its bank.
+    "bt.ap": {0x5528: (bytes.fromhex("4ff00008"), branch(0x5528, 0x59EC, link=True)), 0x5584: (branch(0x5584, 0x54AE, link=True), branch(0x5584, 0x5A20, link=True)),
+              0x592C: (bytes.fromhex("3ff052fe"), branch(0x592C, 0x5A00, link=True)), 0x844: (struct.pack("<I", 0x5EC), struct.pack("<I", 0x704))},
+    # Call settings.s in place of the pointer setter, whose work it also does, and add it to the size of its bank.
+    "music.ap": {0x3D56: (bytes.fromhex("80f19dd2"), bytes.fromhex("00f0b7f8")), 0x814: (struct.pack("<I", 0x6C8), struct.pack("<I", 0x6F4))},
+    "setting.ap": {0x395C: (bytes.fromhex("80f150d4"), bytes.fromhex("00f0b4fa")), 0x814: (struct.pack("<I", 0x61C), struct.pack("<I", 0x6F4))},
+    "playlist.ap": {
+        # The reader's artist, album and genre may be 58, 58 and 38 bytes long. Call names in playlist.s to shorten them.
+        0x4254: (b"\x1c", b"\x3a"), 0x425C: (b"\x54", b"\x94"), 0x4260: (b"\x1c", b"\x3a"), 0x4268: (b"\x70", b"\xce"), 0x426C: (b"\x1c", b"\x26"),
+        0x41B6: (bytes.fromhex("a0b10120"), branch(0x41B6, 0x46B0, link=True)),
+        # Call flush in playlist.s, and add it and names to the size of its bank.
+        0x4328: (bytes.fromhex("00f093f9"), bytes.fromhex("00f0b4f9")),
+        0x820: (struct.pack("<I", 0x694), struct.pack("<I", 0x750)),
+        # Read the tags of WAV and unknown files too: bge to nop.
+        0x41AA: (b"\x20\xda", b"\x00\xbf"),
+        # The reader's spare field becomes the disc number.
+        0x19D16: (b"TENC", b"TPOS"),
+        0x19D2F: (b"TEN", b"TPA"),
+        0x1AC5D: (b"XXXXX", b"DISC\0"),
+        0x1AC6F: (b"\x05", b"\x04"),
+        0x1B322: (bytes(12), b"DISCNUMBER=\0"),
+        0x1B340: (b"\0", b"\x0b"),
+        # Compare the one-byte sort keys as unsigned: ldrsb to ldrb.
+        0x9C14: (b"\x76\x56", b"\x76\x5c"),
+        0x9C1A: (b"\xbf\x56", b"\xbf\x5c"),
+        0x9C28: (b"\x76\x56", b"\x76\x5c"),
+        0x9C2E: (b"\xbf\x56", b"\xbf\x5c"),
+    },
 }
 
 
@@ -66,7 +144,7 @@ def require(ok, message):
         raise SystemExit("error: " + message)
 
 
-def assemble(source):
+def assemble(source, **symbols):
     """{section: bytes}. The code has no absolute references, so it needs no linker."""
     with tempfile.TemporaryDirectory() as tmp:
         obj, binary = str(Path(tmp) / "p.o"), Path(tmp) / "p.bin"
@@ -74,13 +152,50 @@ def assemble(source):
         def run(tool, *args):
             return subprocess.run(["arm-none-eabi-" + tool, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
 
-        run("as", "--fatal-warnings", str(SOURCES / source), "-o", obj)
+        run("as", "--fatal-warnings", *("--defsym=%s=%#x" % s for s in symbols.items()), str(SOURCES / source), "-o", obj)
         require("RELOCATION RECORDS" not in run("objdump", "-r", obj), source + " needs a linker")
         out = {}
         for name in re.findall(r"\.p[0-9a-f]{8}\b", run("objdump", "-h", obj)) or [".text"]:
             run("objcopy", "-O", "binary", "-j", name, obj, str(binary))
             out[name] = binary.read_bytes()
         return out
+
+
+def format_edits(name):
+    """{file offset: (stock bytes, new bytes)} that add formats.s and guard.s to one copy of the tag reader, and end its long lines."""
+    reader, reader_address, shift, parser, parser_address, size = FORMATS[name]
+    code = assemble("formats.s", READER=reader_address, PARSER=parser_address, SHIFT=shift)[".text"]
+    require(PARSER_LEN + len(code) <= PARSER_MAX, "formats.s is too large")
+    entry = parser_address + PARSER_LEN + 0x18
+    guard = assemble("guard.s", READER=reader_address, SHIFT=shift)[".text"]
+    require(READER_LEN + len(guard) <= READER_MAX, "guard.s is too large")
+    call, read = shift + 0xCC, shift + 0x11A
+    return {
+        size: (struct.pack("<I", PARSER_LEN), struct.pack("<I", PARSER_LEN + len(code))),
+        parser + PARSER_LEN: (bytes(len(code)), code),
+        parser + 0xDA: (bytes.fromhex("fff7a0ff"), bytes.fromhex("00f001fa")),  # bl to genre
+        reader + shift + 0xA6: (b"\x1f\xda", b"\x00\xbf"),  # do not skip WAV and unknown files: bge to nop
+        reader + call: (bytes.fromhex("52f821008047"), branch(call, READER_LEN, link=True) + b"\x00\xbf"),  # r2: parse
+        reader + read: (bytes.fromhex("2de9f843"), branch(read, READER_LEN + 0x40)),
+        GUARD[name]: (struct.pack("<I", READER_LEN), struct.pack("<I", READER_LEN + len(guard))),
+        reader + READER_LEN: (bytes(len(guard)), guard),
+        reader + shift + 0x2A4: (struct.pack("<I", reader_address + 0x314), struct.pack("<I", entry | 1)),
+        # A count that nothing reads follows the reader's 64-byte line buffer. Kept at 0, it ends a longer line there.
+        **dict.fromkeys((reader + shift + at for at in (0x50, 0x84, 0x9A)), (b"\x40\x1c", b"\x00\x1c")),
+    }
+
+
+def volume_edits(name):
+    """{file offset: (stock bytes, new bytes)} that make the volume buttons and the slider start from the receiver's level."""
+    button, address, set_volume, slider = VOLUME[name]
+    code = assemble("volume.s", START=address, SET_VOLUME=set_volume)[".text"]
+    require(len(code) == VOLUME_LEN, "volume.s has the wrong size")
+    stock = bytes.fromhex("70b505460b480068447c012d07d109480068007ca04206dd601cc4b203e0002c01dd601ec4b20348006844742046")
+    return {
+        button: (stock + branch(address + len(stock), set_volume, link=True) + b"\x70\xbd", code),
+        # The slider's arguments are the addresses of the level (r0) and the limit (r1), and 0 (r2).
+        slider: (bytes.fromhex("0022da480168103100681130"), branch(SLIDER, address + TAKE_OVER, link=True) + bytes.fromhex("1031481c002200bf")),
+    }
 
 
 def patch(name, stock):
@@ -95,13 +210,22 @@ def patch(name, stock):
         require(stock[offset:offset + len(old)] == old, "unexpected bytes at %#x" % offset)
         put(offset, new, len(old))
 
-    put(APPS[name][1], assemble("title.s")[".text"], TITLE_LEN)
-    replace(APPS[name][2], *UTF8_BRANCH)
-    if name == "playlist.ap":
-        for section, code in assemble("playlist.s").items():
-            put(SCAN[section][0], code, SCAN[section][1])
-        for offset, (old, new) in SCAN_DATA.items():
+    if name in READERS:
+        title, utf8, genre = READERS[name]
+        put(title, assemble("title.s")[".text"], TITLE_LEN)
+        replace(utf8, *UTF8_BRANCH)
+        replace(genre, b"XXX", b"TCO")
+        for offset, (old, new) in format_edits(name).items():
             replace(offset, old, new)
+    if name in VOLUME:
+        for offset, (old, new) in volume_edits(name).items():
+            replace(offset, old, new)
+    if name in CODE:
+        source, places = CODE[name]
+        for section, code in assemble(source).items():
+            put(places[section][0], code, places[section][1])
+    for offset, (old, new) in DATA.get(name, {}).items():
+        replace(offset, old, new)
     return bytes(out)
 
 
@@ -110,7 +234,7 @@ def stock_apps(fw):
     require(fw[:16] == fwu.FWU_SIG, "not a firmware package")
     plain, _, _ = fwu.decrypt_body(fw, fwu.get_key(fw)[0])
     files = dict(repack.FirmwareDB(plain).files("FWIM"))
-    for name, (digest, *_) in APPS.items():
+    for name, digest in APPS.items():
         require(hashlib.sha256(files.get(name, b"")).hexdigest() == digest, "%s is not from firmware 20250704" % name)
     return {name: files[name] for name in APPS}
 
@@ -145,12 +269,13 @@ def main():
     ap.add_argument("--from-device", type=Path, required=True, metavar="LFI")
     ap.add_argument("--version", default="dev", help="shown as MDL-<version>, at most 7 characters (default: dev)")
     args = ap.parse_args()
+    require(not args.outdir.exists(), "%s exists" % args.outdir)
     apps = args.outdir / "apps"
     stock = stock_apps(args.fw.read_bytes())
     lfi = args.from_device.read_bytes()
     check_device(lfi, stock)
     config = patch_version(dict(repack.lfi_device_files(lfi))[CONFIG.upper()], args.version)
-    apps.mkdir(parents=True, exist_ok=True)
+    apps.mkdir(parents=True)
     replace = ["--from-device", str(args.from_device)]
     for name, data in stock.items():
         new = patch(name, data)

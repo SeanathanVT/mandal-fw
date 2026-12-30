@@ -153,7 +153,7 @@ mkdir -p work/module
    ```
 
 7. **Test recovery mode.** Unplug the player's own USB cable first: its main chip uses the same USB ID,
-   `10d6:10d6`. Install the two packages below and the [udev rule](../../README.md#quick-start-the-read-only-adfu-dry-run)
+   `10d6:10d6`. Install the two packages below and the [udev rule](../backup.md#3-allow-usb-access-without-sudo-one-time)
    (step 3 there). Connect a cable to the module's USB lines, hold GPIO5 low while the player starts, and
    identify the chip:
 
