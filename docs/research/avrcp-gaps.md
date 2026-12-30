@@ -37,7 +37,7 @@ receiver stays muted, the first song after a connection starts at 0, a song keep
 after a restart is shown as paused. With version code `0x70715`, the player announces no phone, headset or
 Bluetooth speaker service.
 
-Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-volume-presses), are on the spare unit too. Both work there with a laptop, and still need a test in a Kia.
+Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-volume-presses), are on the spare unit too. Both work there with a laptop and with a Kia.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
@@ -78,7 +78,8 @@ in the emulator, a new level from the receiver still reaches the player.
 
 The stock handler (`0xbf04bf98`) accepts every operation, also as a status request and for the vendor-unique group commands, whose reply it
 cuts short. The player acts on play, stop, pause, next and previous only. Rewind, fast forward, volume and mute are dropped.
-The patch refuses them. Android accepts every button in the same place, so a receiver that reacts badly to a refusal is possible. **Hypothesis:** none does. A test in a car would show it.
+The patch refuses them. Android accepts every button in the same place, so a receiver that reacts badly to a refusal is possible. **Hypothesis:** none does. A Kia works with the patch, but its
+log does not show whether it sends one of these buttons. A log of a receiver that sends one would confirm it.
 
 **Confirmed** (code read): play and pause act as one toggle. `btengine.ap` turns play into pause while music plays (`0x1e8afa9e`), and pause into
 play while it is paused (`0x1e8afaaa`). A receiver that sends pause to a paused player starts it. Stop is always sent as pause. This stays as in the stock
@@ -182,7 +183,7 @@ the removed records that mode is useless. **Confirmed** (code read): the change 
 (`0xbf09acf8`, a reading of 44 to 85), the input that also has [key 7](avrcp-module-patch.md#changes-in-avrcp). The patch disables the press. `btengine.ap` has no
 builder for the commands that select an input or send a key (`0x2e`, `0x2f`), so the player cannot ask for the mode.
 
-**Confirmed** (spare unit, 2026-12-30): pairing, reconnecting and playback work without the phone role. A receiver that was paired before may
+**Confirmed** (spare unit, 2026-12-30): pairing, reconnecting and playback work without the phone role. After a new pairing, a Kia lists the player for music only (human test, version code `0x70715`). A receiver that was paired before may
 keep the old list of services until it is paired again. A car does not need the role to show metadata: a [Koensayr](../koensayr-notes.md) Y1 announces no
 hands-free service and works with cars.
 
@@ -224,7 +225,9 @@ to a phone that has already said yes would confirm it.
 - A no on the player ends the attempt, and the player keeps working.
 - A Sonos pairs without a question.
 
-Not tested with this image: a car, no answer on the player, and a pairing that the other side starts.
+**Confirmed** (human test, 2026-12-30, version code `0x70715`): the player and a Kia show the same code, and yes on both sides pairs them. The car reconnects after it is turned off and on.
+
+Not tested: no answer on the player, and a pairing that the other side starts.
 
 **Confirmed** (human test and `avrcp-debug` log, 2026-12-30): a Sonos, which announces no display and no input, still pairs with version code `0x70712`.
 
@@ -238,6 +241,9 @@ The patch rounds to the nearest step in the module (`0xbf05a814`) and in the pla
 or a press in the other direction is lost. **Confirmed** (emulator): all 128 volumes give the same step on both sides, and each of the player's levels comes back unchanged.
 
 **Confirmed** (spare unit, 2026-12-30): with a laptop that reports each level one lower, as the Kia does, all 12 of 12 presses are sent.
+
+**Confirmed** (human test and `avrcp-debug` log, 2026-12-30, version code `0x70715`): with a Kia, three presses down and three up are all sent: 57, 53, 49, 53, 57, 61. The car still
+rounds (57 becomes 55, 53 becomes 52), and the next press goes out.
 
 **Hypothesis:** the module's scale has 31 steps, like the player's. That explains every press in both tests.
 

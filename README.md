@@ -23,7 +23,7 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - The player's volume buttons continue from a volume set on the connected device
 - Pairing with a code, which some cars require
 
-These work on the test unit; pairing with a code has only been tried with a laptop so far. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
+These work on the test unit. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
 ## Known limitations
 
