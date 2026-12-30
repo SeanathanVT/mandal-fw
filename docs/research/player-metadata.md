@@ -67,6 +67,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | all four | `0xc5d4`, `0x2add4`, `0x185d4`, `0x175d4` | The file name is used only when the title is empty |
 | all four | `0x15d0c`, `0x3890c`, `0x1c90c`, `0x2410c` | A one-character UTF-8 tag no longer writes to address 1 |
 | all four | `0x1312c`, `0x35d2c`, `0x19d2c`, `0x2152c` | The reader's ID3v2.2 table names the genre tag (`TCO`) |
+| all four | `0xbc50`, `0x2a450`, `0x17c9c`, `0x16c50` and two more in each | A FLAC, Ogg or APE line over 64 bytes ends there, without stray bytes |
 | `mengine.ap` | `0xc731` | A receiver shows `Unknown` for a missing genre, not `Unknown Ge` |
 | `playlist.ap` | `0x4004` | The same title rule in the scan |
 | `playlist.ap` | `0x4270`, `0x19d16`-`0x1b340` | The reader's spare field (`TENC`, `TEN`) reads the disc number: `TPOS`, `TPA`, `DISC`, `DISCNUMBER` |
@@ -80,7 +81,6 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `mengine.ap` | `0x7800` | New sender: tags, track number, number of tracks, play position, the shuffle and repeat settings, and the battery status |
 | `mengine.ap` | `0x7aa0` | New text converter with [higher limits](#text-limits), which sends only whole characters, and the code that takes over a receiver's shuffle and repeat choice |
 | `mengine.ap` | `0xbd26` | The reader copies more than 64 bytes into the sender's buffers |
-| `mengine.ap` | `0xbc50`, `0xbc84`, `0xbc9a` | A FLAC, Ogg or APE line over 64 bytes ends there, without stray bytes |
 | `mengine.ap` | `0x124da`, `0x1250e`, `0x12542` | A full ID3v1 field (30 characters) no longer runs on into the next one |
 | `btengine.ap` | `0x7392`, `0x7444` | The genre packet holds 52 bytes, not 20, and the artist packet moves up behind it |
 | `btengine.ap` | `0x2e5c` | A key number without a meaning goes to the unused byte `0x10e527` for `mengine.ap`. Stock drops it |
@@ -205,9 +205,6 @@ and the bank's size in the table grows from `0x4e0` to `0x6c0`. The largest stoc
 - **Ogg and APE:** a field with a non-ASCII character is converted from UTF-8.
 
 **Not measured:** the time at the start of a big WAV file with its tags after the sound. The reader jumps there, and how fast the player does that is unknown.
-
-**Confirmed** (emulator): in `music.ap`, `playlist.ap` and `mainmenu.AP`, a FLAC, Ogg or APE title that fills the reader's 64-byte line gets one stray character at its end.
-The fix for it is in `mengine.ap` only.
 
 ### Possible improvement
 

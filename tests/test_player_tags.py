@@ -374,6 +374,14 @@ class TestFormats(unittest.TestCase):
             self.assertEqual(other[3].replace("Unknown Genre", "Unknown"), fields[0][3])
         return fields[0]
 
+    def test_long_titles_end_cleanly(self):
+        """FLAC and Ogg comments, with their names, and APE items fill the reader's 64-byte line."""
+        for make, kind, size in ((flac, FLAC, 58), (ogg, OGG, 58), (ape, APE, 64)):
+            for text in ("x", "é"):
+                title = self.read(make({"title": text * 80}), kind)[0]
+                self.assertEqual(title, text * min(size // len(text.encode()), len(title)), (kind, text))
+                self.assertGreater(len(title), 27)
+
     def test_wav(self):
         tags = self.TAGS
         for chunks in ((WAV_FORMAT, info_list(tags), WAV_AUDIO), (WAV_FORMAT, WAV_AUDIO, info_list(tags)),

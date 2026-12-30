@@ -73,8 +73,6 @@ CODE = {
 DATA = {
     "mengine.ap": {
         0xC731: (b"Unknown Genre", b"Unknown".ljust(13, b"\0")),
-        # A count that nothing reads follows the reader's 64-byte line buffer. Kept at 0, it ends a longer line there.
-        **dict.fromkeys((0xBC50, 0xBC84, 0xBC9A), (b"\x40\x1c", b"\x00\x1c")),
         # ID3v1 fields have 30 bytes. Stock copies as much as fits, so a full title runs on into the artist.
         **dict.fromkeys((0x124DA, 0x1250E, 0x12542), (b"\x8a\x1e", b"\x1e\x22")),
     },
@@ -129,7 +127,7 @@ def assemble(source, **symbols):
 
 
 def format_edits(name):
-    """{file offset: (stock bytes, new bytes)} that add formats.s to one copy of the tag reader."""
+    """{file offset: (stock bytes, new bytes)} that add formats.s to one copy of the tag reader, and end its long lines."""
     reader, reader_address, shift, parser, parser_address, size = FORMATS[name]
     code = assemble("formats.s", READER=reader_address, PARSER=parser_address, SHIFT=shift)[".text"]
     require(PARSER_LEN + len(code) <= PARSER_MAX, "formats.s is too large")
@@ -141,6 +139,8 @@ def format_edits(name):
         reader + shift + 0xA6: (b"\x1f\xda", b"\x00\xbf"),  # do not skip WAV and unknown files: bge to nop
         reader + shift + 0xCC: (bytes.fromhex("52f821008047"), bytes.fromhex("904700bf00bf")),  # blx r2, to parse
         reader + shift + 0x2A4: (struct.pack("<I", reader_address + 0x314), struct.pack("<I", entry | 1)),
+        # A count that nothing reads follows the reader's 64-byte line buffer. Kept at 0, it ends a longer line there.
+        **dict.fromkeys((reader + shift + at for at in (0x50, 0x84, 0x9A)), (b"\x40\x1c", b"\x00\x1c")),
     }
 
 
