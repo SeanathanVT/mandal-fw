@@ -84,6 +84,8 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | all four | `0x1838`, `0x185c`, `0x1814`, `0x1868` | The size of the bank with that code |
 | all four | `0xbd1a`, `0x2a51a`, `0x17d66`, `0x16d1a` | Every read of a parser goes through that code |
 | `btengine.ap` | `0x3314` | A receiver that is [turned down to zero](avrcp-gaps.md#volume-turned-to-zero) stays there |
+| `music.ap`, `mainmenu.AP`, `playlist.ap`, `setting.ap` | `0x20e24`, `0x105b8`, `0x1480c`, `0x18a24` | The volume buttons continue from a [level set on the receiver](avrcp-gaps.md#volume-changed-on-the-receiver) |
+| The same four | `0x218ac`, `0x110ac`, `0x154ac`, `0x194ac` | So does the volume slider |
 | `mengine.ap` | `0x5a90` | Every way to start a song reads its tags, also resuming at a position. A start from the beginning clears the [last stored time](avrcp-gaps.md#wrong-position) |
 | `mengine.ap` | `0x7800` | New sender: tags, track number, number of tracks, play position, the shuffle and repeat settings, and the battery status |
 | `mengine.ap` | `0x7aa0` | New text converter with [higher limits](#text-limits), which sends only whole characters, and the code that takes over a receiver's shuffle and repeat choice |

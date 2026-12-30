@@ -5,7 +5,7 @@ This is a code reading. Four gaps found are built since: the play status after c
 [shuffle and repeat](avrcp-module-patch.md#shuffle-and-repeat), the [battery status](avrcp-module-patch.md#battery-status),
 and the [notices for the start and end of a song, the system status and the song list](avrcp-module-patch.md#notices-at-a-new-song).
 
-Twelve [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The fixes have not run on a player yet.
+Thirteen [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The module's fixes run on the spare unit (2026-12-30). The player's have not run on a unit yet.
 More findings are [not fixed](#found-not-fixed), each with a reason to leave it.
 
 Date: 2026-12-30. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
@@ -28,7 +28,8 @@ The module patch has 1,976 of its 6,532 bytes free, `trace` has 1,032.
 ## Faults in what is served
 
 Found by sending whole frames through the module's receive function (`0xbf04c098`) in the emulator, and by reading the `btmon` captures.
-The twelve in this table are fixed in the patches and pass the emulator tests. No fix has run on a player yet.
+The thirteen in this table are fixed in the patches and pass the emulator tests. The module image with its fixes runs on the spare unit (2026-12-30): pairing, reconnecting,
+playback, tags, the player's volume buttons and the Sonos controls work, and so do the built-in speaker and the headphone jack. The player's fixes have not run on a unit yet.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
@@ -42,6 +43,7 @@ The twelve in this table are fixed in the patches and pass the emulator tests. N
 | A receiver that registers again, or reconnects, can get a notice twice or without asking | Patch | Needless requests | One place for each receiver, cleared when it disconnects |
 | Nothing is sent during a pause | Patch | No song info for a receiver that connects then | [Paused songs](#paused-songs) |
 | The receiver's volume jumps back from zero | Stock | Mute is undone once per connection | [Volume turned to zero](#volume-turned-to-zero) |
+| The player's volume buttons ignore a change made on the receiver | Stock | The next press sends the receiver back to the old level | [Volume changed on the receiver](#volume-changed-on-the-receiver) |
 | No answer to an unknown AV/C opcode | Stock | The receiver has to wait for its timeout | [Not implemented](#malformed-commands) |
 | A parameter length beyond the end of the frame is accepted | Stock and patch | A damaged command is answered as a whole one | [Invalid parameter](#malformed-commands) |
 
@@ -116,6 +118,21 @@ turned down to 0 later, or muted, gets its old volume back once. This needs a re
 
 The patch clears the flag at the first level, whatever it is. A receiver that starts at 0 still gets the player's level.
 
+### Volume changed on the receiver
+
+A fault of the stock player. **Confirmed** (human test with a Sonos, `trace` log, code read and emulator): after a change on the receiver, a press on the player sends
+the player's old level plus or minus one. In the log, the Sonos reports 53, and the next press sends 78.
+
+The player holds two levels. The live one (`0x202fc3`) is what the engine, the module and a receiver's report use. The stored one (offset `0x11` of the settings that
+`0x202f88` points to) is where the volume buttons and the volume slider start. Every control of the player changes both. A report changes the live one only.
+
+The patch ([`volume.s`](../../patches/player_tags/volume.s)) starts the buttons and the slider from the live level, up to the user's volume limit, and stores it.
+It is in `music.ap`, `mainmenu.AP`, `playlist.ap` and `setting.ap`. The other apps, such as the radio and the file browser, keep the stock code.
+
+- The player has one level for all outputs, and sends the stored one when a receiver connects or disconnects. A press or an opened slider stores the receiver's level,
+  so the headphones and the built-in speaker then start there too. A change on the receiver alone is not stored.
+- An open screen does not show a change on the receiver by itself. The slider shows it when it opens.
+
 ### Malformed commands
 
 **Confirmed** (emulator): the stock module gives no answer to an unknown AV/C opcode, and AVRCP commands were answered even if their stated parameter length was
@@ -166,7 +183,7 @@ hands-free service and works with cars.
 
 **Confirmed** (captures, `trace` logs and code read): the player sends its own volume with SetAbsoluteVolume as soon as AVRCP connects. The status bar code of each app
 does it when the connected flag changes (`0x18dc1d7c`). The player registers for the receiver's volume about a second later. A level other than 0 that the
-receiver then reports is taken over.
+receiver then reports becomes the [live level](#volume-changed-on-the-receiver).
 
 **This is normal for a source.** Android does the same: it sends the level that it stored for the device, or half volume for a new one, and ignores the
 level the receiver reports first (`AvrcpVolumeManager.switchVolumeDevice`, `Device::HandleVolumeChanged`). The difference is that Android stores a level per device.

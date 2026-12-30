@@ -1020,6 +1020,60 @@ class TestBluetooth(unittest.TestCase):
 
 
 @unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
+class TestVolume(unittest.TestCase):
+    """The apps keep a stored level. A receiver's report changes only the live one."""
+
+    KEYS = {"music.ap": 0x18DA1C24, "mainmenu.AP": 0x18DA1BB8, "playlist.ap": 0x18DA1A0C, "setting.ap": 0x18DA1C24}
+    SLIDER_CASE, SLIDER = 0x18DE1AAC, 0x18D21A00
+    POINTER, LIVE, STORED = 0x202F88, 0x202FC3, 0x209000
+
+    def player(self, app, apps, live, stored, limit):
+        player = Player(app, apps[app])
+        player.uc.mem_write(self.POINTER, struct.pack("<I", self.STORED))
+        player.uc.mem_write(self.STORED + 0x10, bytes([limit, stored]))
+        player.uc.mem_write(self.LIVE, bytes([live]))
+        return player
+
+    def press(self, app, apps, up, live, stored, limit=31):
+        """(live, stored) after one press of a volume button."""
+        player = self.player(app, apps, live, stored, limit)
+        player.call(self.KEYS[app], up)
+        return player.uc.mem_read(self.LIVE, 1)[0], player.uc.mem_read(self.STORED + 0x11, 1)[0]
+
+    def slider(self, app, apps, live, stored, limit=31):
+        """The slider's arguments, and the level it starts from."""
+        player, got = self.player(app, apps, live, stored, limit), []
+        player.hooks = {self.SLIDER: lambda: (got.extend(player.args()[:3]), player.uc.reg_write(UC_ARM_REG_PC, STOP | 1))}
+        player.call(self.SLIDER_CASE)
+        return got, player.uc.mem_read(self.STORED + 0x11, 1)[0]
+
+    def test_buttons_continue_from_the_receivers_level(self):
+        for app in self.KEYS:
+            with self.subTest(app=app):
+                self.assertEqual(self.press(app, STOCK_APPS, 1, live=12, stored=18), (19, 19))
+                self.assertEqual(self.press(app, PATCHED_APPS, 1, live=12, stored=18), (13, 13))
+                self.assertEqual(self.press(app, PATCHED_APPS, 0, live=12, stored=18), (11, 11))
+
+    def test_buttons_are_unchanged_when_both_levels_match(self):
+        for app, up, level, limit in itertools.product(self.KEYS, (0, 1), range(32), (20, 31)):
+            if level <= limit:
+                self.assertEqual(*(self.press(app, apps, up, level, level, limit) for apps in (STOCK_APPS, PATCHED_APPS)), (app, up, level, limit))
+
+    def test_buttons_respect_the_volume_limit(self):
+        """A receiver can be louder than the limit that the user has set for the player."""
+        for app in self.KEYS:
+            self.assertEqual([self.press(app, PATCHED_APPS, up, live=30, stored=10, limit=20) for up in (0, 1)], [(19, 19), (20, 20)], app)
+
+    def test_slider_starts_from_the_receivers_level(self):
+        arguments = [self.STORED + 0x11, self.STORED + 0x10, 0]
+        for app in self.KEYS:
+            with self.subTest(app=app):
+                self.assertEqual(self.slider(app, STOCK_APPS, live=12, stored=18), (arguments, 18))
+                self.assertEqual(self.slider(app, PATCHED_APPS, live=12, stored=18), (arguments, 12))
+                self.assertEqual(self.slider(app, PATCHED_APPS, live=30, stored=18, limit=20), (arguments, 20))
+
+
+@unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
 class TestPatch(unittest.TestCase):
     def test_backup_must_hold_the_stock_apps(self):
         files = [(name, data.ljust(len(data) + 100, b"\0")) for name, data in STOCK_APPS.items()]
@@ -1034,6 +1088,7 @@ class TestPatch(unittest.TestCase):
             spans = list(zip(pp.READERS.get(name, ()), (pp.TITLE_LEN, 2, 3)))
             spans += pp.CODE.get(name, ("", {}))[1].values()
             spans += [(offset, len(old)) for offset, (old, _) in pp.format_edits(name).items()] if name in pp.READERS else []
+            spans += [(offset, len(old)) for offset, (old, _) in pp.volume_edits(name).items()] if name in pp.VOLUME else []
             spans += [(offset, len(old)) for offset, (old, _) in pp.DATA.get(name, {}).items()]
             changed = [i for i, (a, b) in enumerate(zip(stock, PATCHED_APPS[name])) if a != b]
             self.assertEqual(len(stock), len(PATCHED_APPS[name]))

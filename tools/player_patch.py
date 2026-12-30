@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Patch the player's own apps: song titles from tags, tags of WAV files, albums in track order,
-and full song info for Bluetooth receivers.
+full song info for Bluetooth receivers, and volume buttons that follow the receiver.
 
 Design and evidence: docs/research/player-metadata.md. Talks to no device.
 Needs the arm-none-eabi binutils.
@@ -54,6 +54,16 @@ FORMATS = {
 GUARD = {"mengine.ap": 0x1838, "music.ap": 0x185C, "playlist.ap": 0x1814, "mainmenu.AP": 0x1868}  # file offset of the size of the reader's bank
 READER_LEN = 0x598
 READER_MAX = 0x6E0  # as PARSER_MAX, for the reader's bank
+# {app: (file offset and address of the volume button code, address of the function that sets the volume, file offset of the slider's call)}
+VOLUME = {
+    "music.ap": (0x20E24, 0x18DA1C24, 0x18B61B60, 0x218AC),
+    "mainmenu.AP": (0x105B8, 0x18DA1BB8, 0x18B61A00, 0x110AC),
+    "playlist.ap": (0x1480C, 0x18DA1A0C, 0x18B61A00, 0x154AC),
+    "setting.ap": (0x18A24, 0x18DA1C24, 0x18B61B08, 0x194AC),
+}
+VOLUME_LEN = 52
+SLIDER = 0x18DE1AAC
+TAKE_OVER = 0x20  # of volume.s
 PARSER_LEN = 0x4E0
 PARSER_MAX = 0x75C  # the largest stock bank in the same memory
 # config.bin starts with 16 bytes, then (offset, size) pairs; setting.ap shows entry 0x94 as the version
@@ -159,6 +169,19 @@ def format_edits(name):
     }
 
 
+def volume_edits(name):
+    """{file offset: (stock bytes, new bytes)} that make the volume buttons and the slider start from the receiver's level."""
+    button, address, set_volume, slider = VOLUME[name]
+    code = assemble("volume.s", START=address, SET_VOLUME=set_volume)[".text"]
+    require(len(code) == VOLUME_LEN, "volume.s has the wrong size")
+    stock = bytes.fromhex("70b505460b480068447c012d07d109480068007ca04206dd601cc4b203e0002c01dd601ec4b20348006844742046")
+    return {
+        button: (stock + branch(address + len(stock), set_volume, link=True) + b"\x70\xbd", code),
+        # The slider's arguments are the addresses of the level (r0) and the limit (r1), and 0 (r2).
+        slider: (bytes.fromhex("0022da480168103100681130"), branch(SLIDER, address + TAKE_OVER, link=True) + bytes.fromhex("1031481c002200bf")),
+    }
+
+
 def patch(name, stock):
     """The patched app; the caller has checked the hash of the stock one."""
     out = bytearray(stock)
@@ -177,6 +200,9 @@ def patch(name, stock):
         replace(utf8, *UTF8_BRANCH)
         replace(genre, b"XXX", b"TCO")
         for offset, (old, new) in format_edits(name).items():
+            replace(offset, old, new)
+    if name in VOLUME:
+        for offset, (old, new) in volume_edits(name).items():
             replace(offset, old, new)
     if name in CODE:
         source, places = CODE[name]
