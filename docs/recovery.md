@@ -132,8 +132,8 @@ second one ([details](research/adfu-dump-design.md#what-a-write-does)). As long 
 again. If the power is lost first, a repair needs USB recovery mode. Whether a player that does not start can enter it is not
 known, and the vendor tool on Windows is untested on this player.
 
-**The test resets the player's settings and Bluetooth pairings.** **Confirmed** for the settings (section 6). Music on the internal
-storage is not in the area that is written. **Hypothesis**; would confirm: step 5.
+**The test resets the player's settings and Bluetooth pairings.** Music on the internal
+storage stays. **Confirmed** (section 6).
 
 ### Step 1: back up the unit (read-only)
 
@@ -204,5 +204,8 @@ unit's own backup (`7bd8be19…`) from a Linux laptop:
 **Patched images over USB: Confirmed (2026-12-29, human, spare unit).** The tool wrote the
 [player patch](research/player-metadata.md#the-patch), its read-back matched, and System Info then showed `MDL-dev`.
 Writing stock back over a patched image is untested.
+
+**What a flash keeps: Confirmed (2026-12-30, human, spare unit).** After flashes of patched images, the music is still there.
+The settings and the Bluetooth pairings are gone.
 
 Not recorded for the stock reflash: the separate checks of touch, buttons, playback, the SD card and Bluetooth, and whether the music was still there.

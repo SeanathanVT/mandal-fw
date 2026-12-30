@@ -28,6 +28,7 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
   ([details](research/avrcp-module-patch.md#backup-and-recovery-2026-12-25)).
 - Disconnect every Bluetooth device before a flash, and turn off Bluetooth on paired ones so that they do not
   reconnect. On the spare unit, `meta` failed once, probably with a laptop connected, and installed with nothing connected.
+- A flash removes the paired devices (human test, spare unit, 2026-12-30). Pair them again afterwards.
 - Restart the player right before each flash, and play nothing in between. The module can crash if it runs
   out of memory during an upgrade.
 - At any **Stop**, change nothing more on the player and keep every file.

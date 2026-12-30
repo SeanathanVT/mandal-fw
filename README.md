@@ -27,7 +27,7 @@ Compared with stock firmware 20250704. "Works" means it works on the test unit. 
 
 Song lists change after the player rebuilds its music library.
 
-Installing the player part resets the player's settings and removes its Bluetooth pairings, so you need to pair your devices again.
+Your music stays on the player when you install Mandal. The player part resets the settings, and both the player and the Bluetooth part remove the paired devices, so you need to pair them again.
 
 ### On your Bluetooth speaker, headphones or car
 
