@@ -46,6 +46,7 @@ BASE = 0xBF000000
 CODE_STUB, CODE, CODE_END = 0xBF00DFE4, 0xBF00DFE8, 0xBF00F96C
 ADD_UART_MASTER_APP = 0xBF0096E8
 KEY_7_NEXT_APP = 0xBF09AC6C
+KEY_42_RECEIVER_MODE = 0xBF09ACF8
 VENDOR_PTR, OLD_VENDOR = 0xBF0B2450, 0xBF04C2B5
 # {UART command case: its handler in meta.c}. Stock only prints a debug message there.
 UART_CASES, UART_CASE_LEN = {0xBF012B34: "meta_rx", 0xBF012B58: "position_rx"}, 0x16
@@ -54,6 +55,10 @@ PASS_THROUGH_PTR, OLD_PASS_THROUGH = 0xBF0B2468, 0xBF04BF99
 DISCONNECTED_PTR, OLD_DISCONNECTED = 0xBF0B2824, 0xBF04BCA1
 SDP_FEATURES, CONTROLLER_FEATURES = 0xBF0B00A4, 0xBF0B05A0
 DEVICE_CLASS = 0xBF059F98
+# {call address: the function that registers an A2DP Sink, Hands-Free or Hands-Free Gateway record}
+OTHER_ROLE_RECORDS = {0xBF06F5DC: 0xBF045A98, 0xBF06F5F4: 0xBF045B44, 0xBF06F5FA: 0xBF045B6C}
+# {where a new or a stored connection takes over "connect hands-free": (srl of the flag, li 0)}
+WANT_HANDS_FREE = {0xBF0377D6: ("8a34", "006c"), 0xBF038AD0: ("ba35", "006d")}
 SDP_RECORD_PTR, OLD_SDP_RECORD, SDP_RECORD_COUNT = 0xBF045B40, 0xBF0B0040, 0xBF045B2E
 SETTING_CALL, READ_SETTING = 0xBF055F7E, 0xBF056150
 # {call address: (original function, its wrapper in trace.c)}
@@ -242,6 +247,12 @@ def patch_zephyr(stock, image):
         put(SDP_FEATURES, b"\x02\x00", b"\x11\x00")  # AVRCP Target category 1 (player) with player settings
         put(CONTROLLER_FEATURES, b"\x01\x00", b"\x02\x00")  # category 2, which sends the volume
         put(DEVICE_CLASS, struct.pack("<I", 0x2F042C), struct.pack("<I", 0x28041C))  # VCR to portable audio player
+        # A music player is no speaker, headset or phone, and must not become a receiver without those records.
+        for address, register in OTHER_ROLE_RECORDS.items():
+            put(address, jal(register), bytes.fromhex("00650065"))
+        for address, (old, new) in WANT_HANDS_FREE.items():
+            put(address, bytes.fromhex(old), bytes.fromhex(new))
+        put(KEY_42_RECEIVER_MODE, struct.pack("<II", 42, 0x04000000), struct.pack("<II", 42, 0))
         put(SDP_RECORD_PTR, struct.pack("<I", OLD_SDP_RECORD), struct.pack("<I", symbols["target_record"]))
         put(SDP_RECORD_COUNT, bytes.fromhex("056a"), bytes.fromhex("086a"))  # li v0, number of attributes
         put(BSS_END_LITERAL, struct.pack("<I", BSS_END), struct.pack("<I", BSS_END + 4))

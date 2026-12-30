@@ -37,6 +37,8 @@ The version code must be higher than the installed one, or the updater skips the
 | `0xbf00dfe4`-`0xbf00f96c` | New code, 4,428 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
+| `0xbf09acf8` | The key map entry "key 42, short press: transmitter or receiver mode" is disabled |
+| `0xbf06f5dc`, `0xbf06f5f4`, `0xbf06f5fa`, `0xbf0377d6`, `0xbf038ad0` | The module is no longer a [phone, headset or Bluetooth speaker](avrcp-gaps.md#phone-headset-and-bluetooth-speaker-roles) |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist, track number, number of tracks and total time |
 | `0xbf012b58` | The log-only `0x32` handler calls `position_rx`, which stores the play position and the player's settings |
 | `0xbf0b2450` | The AVRCP vendor-command pointer goes to the new handler, which passes on anything it does not serve |

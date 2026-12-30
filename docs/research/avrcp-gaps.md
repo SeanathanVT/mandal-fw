@@ -5,8 +5,8 @@ This is a code reading. Four gaps found are built since: the play status after c
 [shuffle and repeat](avrcp-module-patch.md#shuffle-and-repeat), the [battery status](avrcp-module-patch.md#battery-status),
 and the [notices for the start and end of a song, the system status and the song list](avrcp-module-patch.md#notices-at-a-new-song).
 
-Six [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The fixes have not run on a player yet.
-Three more findings are [not fixed](#found-not-fixed). The main one: the player announces itself as a phone.
+Seven [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The fixes have not run on a player yet.
+Two more findings are [not fixed](#found-not-fixed).
 
 Date: 2026-12-29. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
 Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
@@ -28,13 +28,14 @@ The module patch has 2,104 of its 6,532 bytes free, `trace` has 1,160.
 ## Faults in what is served
 
 Found by sending whole frames through the module's receive function (`0xbf04c098`) in the emulator, and by reading the `btmon` captures.
-The six in this table are fixed in the patches and pass the emulator tests. No fix has run on a player yet.
+The seven in this table are fixed in the patches and pass the emulator tests. No fix has run on a player yet.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
 | The module announces itself as a VCR | Stock | A wrong icon, for example | [Portable audio player](avrcp-module-patch.md#device-type) |
 | The Controller record declares category 1, not 2 | Stock | BlueZ refuses the player's volume | `0xbf0b05a0`: `0x0001` to `0x0002` |
 | The Target record declares category 2 | Stock | Volume buttons are mandatory for it, and the player has none | `0xbf0b00a4`: `0x0002` to `0x0011` (category 1 and player settings); requests for the player's own volume are rejected |
+| The module acts as a phone, a headset and a Bluetooth speaker | Stock | A car may list the player as a phone | [Not announced and not connected](#phone-headset-and-bluetooth-speaker-roles) |
 | Every button is accepted | Stock | A receiver is told that rewind or mute worked | Not implemented, for all but the five that work |
 | Commands of other companies are answered as AVRCP | Stock and patch | Wrong answer to a vendor's own command | Not implemented |
 | The position is wrong at two moments | Patch | See [below](#wrong-position) | One line in each patch |
@@ -80,39 +81,46 @@ With two receivers connected, the position of the other one stops too.
 **Hypothesis:** this is what happened in the capture. A song that had played to its end would look the same. The capture described in
 [STATUS.md](STATUS.md) would tell them apart.
 
-## Found, not fixed
+### Phone, headset and Bluetooth speaker roles
 
-### Phone, headset and speaker roles
-
-The stock module announces services that a music player does not have, and connects to a receiver as a phone.
+The stock module announces services that a music player does not have, and connects to a receiver as a phone. The patch stops both.
+A "speaker" here is a Bluetooth speaker that plays another device's music, not the player's built-in one. The amplifier and headphone settings are in the main
+firmware's `config.txt` (`SETTING_AP_ID_PA_OUTPUT_MODE`, `MFP_EARPHONE_DETECT_PIN`), which this patch does not touch. **Hypothesis:** the built-in speaker works as before; playing a
+song through it after the flash would confirm it.
 
 **Confirmed** (service records of the spare unit; the emulator returns the first six):
 
-| Service | Registered at | True for this player |
+| Service | Registered at | In the patch |
 |---|---|---|
-| A2DP Source, AVRCP Target, AVRCP Controller | `0xbf06f5e2`, `0xbf06f5ee`, `0xbf06f5e8` | Yes |
-| A2DP Sink (a speaker) | `0xbf06f5dc` | No |
-| Hands-Free (a headset, `0x111E`) | `0xbf06f5f4` | No |
-| Hands-Free Gateway (a phone, `0x111F`) | `0xbf06f5fa` | No |
-| HID (a remote control) | `0xbf04d6d0` | Unknown: no capture shows a HID connection |
+| A2DP Source, AVRCP Target, AVRCP Controller | `0xbf06f5e2`, `0xbf06f5ee`, `0xbf06f5e8` | Kept |
+| A2DP Sink (a Bluetooth speaker) | `0xbf06f5dc` | Removed |
+| Hands-Free (a headset, `0x111E`) | `0xbf06f5f4` | Removed |
+| Hands-Free Gateway (a phone, `0x111F`) | `0xbf06f5fa` | Removed |
+| HID (a remote control) | `0xbf04d6d0` | Kept, purpose unknown. No capture shows a HID connection |
 
-**Confirmed** (captures): the player also opens the phone connection itself. In all seven captures of a full connection it searches the laptop for Hands-Free and connects
-to that channel. The laptop never starts the hands-free exchange, so the player closes the channel after 6 to 8 seconds and tries once more.
+**Confirmed** (captures of the stock connection code): the player opens the phone connection itself. In all seven captures of a full connection it searches the
+laptop for Hands-Free and connects to that channel. The laptop never starts the hands-free exchange, so the player closes the channel after 6 to 8 seconds and tries once more.
 
 **Confirmed** (code read):
 
-- The auto-connect code (`0xbf037eae`) connects every wanted profile that is missing: hands-free, audio, AVRCP, HID. In transmitter mode the first is the
-  phone role (`0xbf03d6bc`).
-- The wanted bit for hands-free is `0x40` of byte 30 in the connection entry. Two places set it: a connect request (`0xbf0377ee`) and the stored
-  reconnect data (`0xbf038ade`).
+- The connect timer (`0xbf0379e8`) connects every wanted profile that is missing. The wanted flag for hands-free comes from a connect request (`0xbf0377d6`) or
+  from the stored reconnect data (`0xbf038ad0`). The patch loads 0 in both places, so a pairing made with the stock image needs no reset.
+- The stock module clears the same flag itself (`0xbf037956`) when a hands-free connection fails (`0xbf03d594`).
 - Asked for its phone number, the phone role answers `1234567` (`0xbf0ad6cc`).
 
-**Hypothesis:** a car lists the player as a phone, and may take the phone slot or show a phone without signal. A test in a car would show it.
-A car does not need this role to show metadata: a [Koensayr](../koensayr-notes.md) Y1 announces no hands-free service and works with cars.
+**Confirmed** (emulator): on a connect request, the stock module connects audio, AVRCP and then hands-free. The patched one connects audio and AVRCP, and
+ends in the same finished state.
 
-**Possible fix:** load 0 in place of the bit at `0xbf0377d6` and `0xbf038ad0`, and remove the calls at `0xbf06f5dc`, `0xbf06f5f4` and `0xbf06f5fa`.
-All are changes in place, so they use none of the patch's free space. **Confirmed** (emulator prototype): audio and AVRCP are still wanted on both paths, and of the first six services
-only the three true ones remain. **Open:** pairing, reconnecting and playback on a player, and the purpose of the HID record.
+**Receiver mode.** The module can also change from transmitter to receiver, where it plays a phone's music as a Bluetooth speaker, and it stores that choice (`TR_SYS_MODE`). Without
+the removed records that mode is useless. **Confirmed** (code read): the change comes from a short press of key 42 on the module's own key input
+(`0xbf09acf8`, a reading of 44 to 85), the input that also has [key 7](avrcp-module-patch.md#changes-in-meta). The patch disables the press. `btengine.ap` has no
+builder for the commands that select an input or send a key (`0x2e`, `0x2f`), so the player cannot ask for the mode.
+
+**Hypothesis:** nothing on the player depends on the phone role. Pairing, reconnecting and playback with the changed image would confirm it. A receiver that was paired before may
+keep the old list of services until it is paired again. A car does not need the role to show metadata: a [Koensayr](../koensayr-notes.md) Y1 announces no
+hands-free service and works with cars.
+
+## Found, not fixed
 
 ### Volume on connecting
 
@@ -198,7 +206,6 @@ It needs all of the following, and none exists:
 
 Next is the player list, alone, with the previous module image ready as the way back.
 
-First, the images with the [fixed faults](#faults-in-what-is-served) have to run on the spare unit. If the [phone role](#phone-headset-and-speaker-roles)
-is removed too, that belongs in the same module flash.
+First, the images with the [fixed faults](#faults-in-what-is-served) have to run on the spare unit.
 
 After the player list, every mandatory item for a category 1 Target is served. In the logs so far, a Sonos does not ask for it. A laptop with BlueZ can test it.

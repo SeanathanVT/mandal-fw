@@ -41,8 +41,11 @@ try:
         UC_MIPS_REG_A3,
         UC_MIPS_REG_PC,
         UC_MIPS_REG_RA,
+        UC_MIPS_REG_S0,
+        UC_MIPS_REG_S1,
         UC_MIPS_REG_SP,
         UC_MIPS_REG_V0,
+        UC_MIPS_REG_V1,
     )
 except ImportError:
     Uc = None
@@ -294,6 +297,54 @@ class Module:
             if not state[0]:
                 return out
 
+    def connect(self, ticks=6):
+        """Pass the module a connect request, then run its connect timer; returns the profiles it connects."""
+        profiles = {0xBF03D6BC: 0xBF034F1C, 0xBF03B174: 0xBF034EF4, 0xBF03BB0C: 0xBF034F08}  # {connect: is connected}
+        state, message, request, kernel = 0xBFC41000, 0xBFC42000, 0xBFC42100, 0xBFC44000
+        connected = []
+
+        def hook(uc, address, size, _):
+            address = (address | 0xA0000000) & 0xFFFFFFFF
+            if address in profiles:
+                connected.append(address)
+                self._return()
+            elif address in profiles.values():
+                self._return(int(any(profiles[c] == address for c in connected)))
+            elif address == 0xBF034BD8:  # the connected devices: none
+                self.write(self._args()[0] + 6, bytes(8))
+                self._return()
+
+        handle = self.uc.hook_add(UC_HOOK_CODE, hook)
+        # One link, a link to the receiver, transmitter mode; the rest is timers, locks and messages.
+        self.stubs.update({0xBF059F00: 1, 0xBF034B48: 0xBFC43000, 0xBF056EA0: 1, 0xBF076A8C: 100000, 0xBF036050: 1})
+        self.stubs.update(dict.fromkeys((0xBF034F44, 0xBF034F30, 0xBF036968, 0xBF0368E0, 0xBF036E50, 0xBF039340, 0xBF03A814,
+                                         0xBF03A8E0, 0xBF0771CC, 0xBF0772FC), 0))
+        self.write(0xBFC292C0, p32(kernel))
+        self.write(kernel + 84, p32(kernel + 84) * 2)
+        self.write(0xBFC26FE4, p32(state))
+        self.write(state, bytes(256))
+        self.write(state + 140, p32(1))
+        self.write(request, bytes.fromhex("010203040506 0303 28") + bytes(5) + b"\x07" + bytes(20))  # tries; hands-free, audio, AVRCP
+        self.write(message, bytes([0, 0, 4, 0]) + p32(request))
+        self.call(0xBF037630, message)
+        self.write(state + 36, [4])  # the link is up, connect the profiles
+        while self.read(state + 30, 1)[0] & 1 and ticks:
+            self.call(0xBF0379E8)
+            ticks -= 1
+        self.uc.hook_del(handle)
+        assert ticks, "the module keeps trying to connect"
+        return connected
+
+    def stored_profiles(self, stored):
+        """The wanted profiles that the module takes from its stored reconnect data."""
+        source, entry = 0xBFC41000, 0xBFC41100
+        self.write(source, bytes(6) + bytes([stored, 0]))
+        self.write(entry, bytes(64))
+        for register, value in ((UC_MIPS_REG_S0, entry), (UC_MIPS_REG_S1, source), (UC_MIPS_REG_V1, 1), (UC_MIPS_REG_A2, 0)):
+            self.uc.reg_write(register, value)
+        self.uc.emu_start(0xBF038ACE | 1, 0xBF038AF4, count=100)
+        return self.read(entry + 30, 1)[0]
+
     def next_app(self):
         self.call(0xBF0570B4, 0, 1, 0)
         return self.app_name()
@@ -489,7 +540,7 @@ class TestUpdateFiles(unittest.TestCase):
         raw, matrix = stock_and_matrix()
         files = mp.parse_aota(raw)
         stock = mp.cipher_for(files, matrix).decrypt(files["zephyr.bin"][2])
-        for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.VENDOR_PTR, mp.PLAY_STATE_CALL, mp.SETTING_CALL, mp.SDP_FEATURES,
+        for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.KEY_42_RECEIVER_MODE, *mp.OTHER_ROLE_RECORDS, *mp.WANT_HANDS_FREE, mp.VENDOR_PTR, mp.PLAY_STATE_CALL, mp.SETTING_CALL, mp.SDP_FEATURES,
                         mp.CONTROLLER_FEATURES, mp.DEVICE_CLASS, mp.PASS_THROUGH_PTR, mp.DISCONNECTED_PTR, mp.SDP_RECORD_PTR, mp.SDP_RECORD_COUNT,
                         mp.BSS_END_LITERAL, *mp.TRACE_CALLS):
             other = bytearray(stock)
@@ -518,7 +569,9 @@ class TestUpdateFiles(unittest.TestCase):
         stock = mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
         app = {0xBF0096E8: ("3e18cb5c", "00650065"), 0xBF09AC70: ("00000004", "00000000")}
         meta = {0xBF0B00A4: ("0200", "1100"), 0xBF0B05A0: ("0100", "0200"), 0xBF059F98: ("2c042f00", "1c042800"),
-                0xBF045B2E: ("056a", "086a"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf")}
+                0xBF045B2E: ("056a", "086a"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf"),
+                0xBF06F5DC: ("3e18a616", "00650065"), 0xBF06F5F4: ("3e18d116", "00650065"), 0xBF06F5FA: ("3e18db16", "00650065"),
+                0xBF0377D6: ("8a34", "006c"), 0xBF038AD0: ("ba35", "006d"), 0xBF09ACFC: ("00000004", "00000000")}
         for image, sites in (("dump", app), ("meta", app | meta), ("trace", app | meta)):
             zephyr = mp.build(*stock_and_matrix(), image, 0x70701)[1]
             self.assertEqual(len(zephyr), len(stock))
@@ -554,10 +607,11 @@ class TestAppSwitch(unittest.TestCase):
                 self.assertGreater(len(set(apps)), 1)
                 self.assertNotIn("tr_uartm", apps)
 
-    def test_only_the_key_7_short_press_is_disabled(self):
-        events = 0x04000007, 0x10000007, 0x10000001, 0x04000009
-        stock = [[(6, 2)], [(6, 0x71)], [(6, 0xCF)], [(6, 0xC8)]]
-        for image, want in (("stock", stock), ("dump", [[]] + stock[1:]), ("meta", [[]] + stock[1:]), ("trace", [[]] + stock[1:])):
+    def test_disabled_key_presses(self):
+        """Key 7 changes the app, key 42 changes between transmitter and receiver."""
+        events = 0x04000007, 0x0400002A, 0x10000007, 0x10000001, 0x04000009
+        stock = [[(6, 2)], [(6, 0x64)], [(6, 0x71)], [(6, 0xCF)], [(6, 0xC8)]]
+        for image, want in (("stock", stock), ("dump", [[]] + stock[1:]), ("meta", [[], []] + stock[2:]), ("trace", [[], []] + stock[2:])):
             with self.subTest(image):
                 m = Module(mp.build(*stock_and_matrix(), image, 0x70701)[1])
                 self.assertEqual([m.key(e) for e in events], want)
@@ -608,6 +662,21 @@ class TestMetadata(unittest.TestCase):
         (record,), _ = element(self.m.service_record(0x110E, 672, register=0xBF045AF4))
         attributes = dict(zip(record[::2], record[1::2]))
         self.assertEqual((attributes[1], attributes[0x311]), ([0x110E, 0x110F], 2))
+
+    def test_only_the_player_services_are_announced(self):
+        self.m.stubs.update({0xBF075DD4: 0, 0xBF0455D8: 0})
+        for name, uuid, want in (("A2DP Source", 0x110A, 1), ("AVRCP Target", 0x110C, 1), ("AVRCP Controller", 0x110F, 1),
+                                 ("A2DP Sink", 0x110B, 0), ("Hands-Free", 0x111E, 0), ("Hands-Free Gateway", 0x111F, 0)):
+            with self.subTest(name):
+                records, _ = element(self.m.service_record(uuid, 672, register=0xBF06F590))
+                self.assertEqual(len(records), want)
+
+    def test_connects_audio_and_avrcp_but_not_as_a_phone(self):
+        phone, audio, avrcp = 0xBF03D6BC, 0xBF03B174, 0xBF03BB0C
+        stock = Module(mp.build(*stock_and_matrix(), "stock", 0x70701)[1])
+        self.assertEqual(stock.connect(), [audio, avrcp, phone])
+        self.assertEqual(self.m.connect(), [audio, avrcp])
+        self.assertEqual((stock.stored_profiles(0x71), self.m.stored_profiles(0x71)), (0x60, 0x20))
 
     def test_device_class(self):
         """Portable audio player with the audio and capturing services; a receiver's class is unchanged."""

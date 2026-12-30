@@ -279,7 +279,7 @@ Sources: oemdrivers.com ATS2851 page; antoniovazquezblanco
 the **chip's capability**, not necessarily what this firmware build enables. Treat the
 version numbers as **vendor-spec Confirmed** but **device-unverified** (the device firmware
 that would prove them, `BTUPG.HEX`, is absent). The A09/A16 image advertises A2DP 1.3, AVRCP 1.6
-and HFP 1.7 in its SDP records. It also [connects as a phone](avrcp-gaps.md#phone-headset-and-speaker-roles).
+and HFP 1.7 in its SDP records. It also [connects as a phone](avrcp-gaps.md#phone-headset-and-bluetooth-speaker-roles), which the patch stops.
 
 **Confirmed (vendor spec):** the Actions
 [Wireless Transmitter table](https://www.actionstech.com/index.php?id=3575&siteId=4) (fetched
