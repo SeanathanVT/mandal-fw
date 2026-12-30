@@ -29,15 +29,15 @@ The module patch has 1,512 of its 6,532 bytes free, `avrcp-debug` has 344.
 
 Found by sending whole frames through the module's receive function (`0xbf04c098`) in the emulator, and by reading the `btmon` captures.
 The thirteen in this table are fixed in the patches and pass the emulator tests. Both images with the fixes run on the spare unit (2026-12-30): pairing, reconnecting,
-playback, tags, the player's volume buttons and the Sonos controls work, and so do the built-in speaker and the headphone jack.
-The buttons and the slider continue from a volume set on the Sonos.
+playback, tags, the player's volume buttons and the Bluetooth speaker's controls work, and so do the built-in speaker and the headphone jack.
+The buttons and the slider continue from a volume set on the Bluetooth speaker.
 
 **Confirmed** (spare unit, 2026-12-30, module version code `0x70713`, [`receiver_check.py`](../../tools/receiver_check.py) on a laptop): rewind, fast forward, mute and volume buttons are refused, a muted
 receiver stays muted, the first song after a connection starts at 0, a song keeps its place over a reconnect, and a song that was paused before the first connection
 after a restart is shown as paused. With version code `0x70715`, the player announces no phone, headset or
 Bluetooth speaker service.
 
-Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-volume-presses), are on the spare unit too. Both work there with a laptop and with a Kia.
+Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-volume-presses), are on the spare unit too. Both work there with a laptop and with a car.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
@@ -64,7 +64,7 @@ The sender of SetAbsoluteVolume is a category 2 Controller. Table 4.5 excludes t
 - The stock Controller record (`0x110e`, `0x110f`, table `0xbf0b053c`) has the features `0x0001`, in the emulator and in a capture.
 - BlueZ 5.86 and 5.88 answer SetAbsoluteVolume with "invalid parameter" unless that record has category 2 (`avrcp_volume_supported` in
   `profiles/audio/avrcp.c`). The laptop refused all 22 volume commands in seven captures that way.
-- A Sonos accepts the volume without it.
+- The Bluetooth speaker used for testing accepts the volume without it.
 - Android's current source has the same roles: a category 1 Target and a category 2 Controller. It does not list `VolumeChanged`, and rejects a registration for it
   and SetAbsoluteVolume, with the same errors as the patch (`system/profile/avrcp/device.cc`, `system/btif/avrcp/avrcp_service.cc`).
 - No receiver sent SetAbsoluteVolume to the player in nine captures. The laptop registered for the player's `VolumeChanged` 15 times.
@@ -72,24 +72,24 @@ The sender of SetAbsoluteVolume is a category 2 Controller. Table 4.5 excludes t
 The specification (6.13.2) expects the device that plays the sound to receive the command. The player's own registration for the receiver's volume is unchanged:
 in the emulator, a new level from the receiver still reaches the player.
 
-**Confirmed** (human test, 2026-12-30, spare unit): with `0x0002`, as in the patch, BlueZ accepts the volume. One press on the player moved the laptop's level from 61 to 66. A Sonos still accepts it.
+**Confirmed** (human test, 2026-12-30, spare unit): with `0x0002`, as in the patch, BlueZ accepts the volume. One press on the player moved the laptop's level from 61 to 66. The Bluetooth speaker still accepts it.
 
 ### Buttons
 
 The stock handler (`0xbf04bf98`) accepts every operation, also as a status request and for the vendor-unique group commands, whose reply it
 cuts short. The player acts on play, stop, pause, next and previous only. Rewind, fast forward, volume and mute are dropped.
-The patch refuses them. Android accepts every button in the same place, so a receiver that reacts badly to a refusal is possible. **Hypothesis:** none does. A Kia works with the patch, but its
+The patch refuses them. Android accepts every button in the same place, so a receiver that reacts badly to a refusal is possible. **Hypothesis:** none does. A car works with the patch, but its
 log does not show whether it sends one of these buttons. A log of a receiver that sends one would confirm it.
 
 **Confirmed** (code read): play and pause act as one toggle. `btengine.ap` turns play into pause while music plays (`0x1e8afa9e`), and pause into
 play while it is paused (`0x1e8afaaa`). A receiver that sends pause to a paused player starts it. Stop is always sent as pause. This stays as in the stock
-player: after a pause on the player, one press in a Kia starts the music (human test, 2026-12-30).
+player: after a pause on the player, one press in a car starts the music (human test, 2026-12-30).
 
 **Confirmed** (emulator, stock and patched engine): a second pause leaves the song paused, and a second play leaves it playing. Both only repeat the
 stream command to the module (`0x17` suspend, `0x16` start). What the module does with a repeated one is not tested.
 
 - **Pause always pauses** is possible with one instruction (`0x1e8afaaa`: `movs r4, #1` to `#2`). No other button changes.
-- **Play must stay a toggle.** Koensayr's notes say that a Kia EV6, a Samsung TV and a Sonos send play for both actions
+- **Play must stay a toggle.** Koensayr's notes say that a car, a TV and a Bluetooth speaker send play for both actions
   ([INVESTIGATION.md](https://github.com/SeanathanVT/koensayr/blob/main/docs/INVESTIGATION.md), Trace 55). With a strict play, they could not pause.
 
 ### Wrong position
@@ -128,8 +128,8 @@ The patch clears the flag at the first level, whatever it is. A receiver that st
 
 ### Volume changed on the receiver
 
-A fault of the stock player. **Confirmed** (human test with a Sonos, `avrcp-debug` log, code read and emulator): after a change on the receiver, a press on the stock player sends
-the player's old level plus or minus one. In the log, the Sonos reports 53, and the next press sends 78.
+A fault of the stock player. **Confirmed** (human test with a Bluetooth speaker, `avrcp-debug` log, code read and emulator): after a change on the receiver, a press on the stock player sends
+the player's old level plus or minus one. In the log, the Bluetooth speaker reports 53, and the next press sends 78.
 
 The player holds two levels. The live one (`0x202fc3`) is what the engine, the module and a receiver's report use. The stored one (offset `0x11` of the settings that
 `0x202f88` points to) is where the volume buttons and the volume slider start. Every control of the player changes both. A report changes the live one only.
@@ -137,7 +137,7 @@ The player holds two levels. The live one (`0x202fc3`) is what the engine, the m
 The patch ([`volume.s`](../../patches/player_tags/volume.s)) starts the buttons and the slider from the live level, up to the user's volume limit, and stores it.
 It is in `music.ap`, `mainmenu.AP`, `playlist.ap` and `setting.ap`. The other apps, such as the radio and the file browser, keep the stock code.
 
-**Confirmed** (human test with a Sonos, 2026-12-30): one press moves the Sonos by one step from its own level, and the slider opens at that level.
+**Confirmed** (human test with a Bluetooth speaker, 2026-12-30): one press moves the Bluetooth speaker by one step from its own level, and the slider opens at that level.
 
 - The player has one level for all outputs, and sends the stored one when a receiver connects or disconnects. A press or an opened slider stores the receiver's level,
   so the headphones and the built-in speaker then start there too. A change on the receiver alone is not stored.
@@ -183,20 +183,20 @@ the removed records that mode is useless. **Confirmed** (code read): the change 
 (`0xbf09acf8`, a reading of 44 to 85), the input that also has [key 7](avrcp-module-patch.md#changes-in-avrcp). The patch disables the press. `btengine.ap` has no
 builder for the commands that select an input or send a key (`0x2e`, `0x2f`), so the player cannot ask for the mode.
 
-**Confirmed** (spare unit, 2026-12-30): pairing, reconnecting and playback work without the phone role. After a new pairing, a Kia lists the player for music only (human test, version code `0x70715`). A receiver that was paired before may
+**Confirmed** (spare unit, 2026-12-30): pairing, reconnecting and playback work without the phone role. After a new pairing, a car lists the player for music only (human test, version code `0x70715`). A receiver that was paired before may
 keep the old list of services until it is paired again. A car does not need the role to show metadata: a [Koensayr](../koensayr-notes.md) Y1 announces no
 hands-free service and works with cars.
 
 ### Pairing code
 
-A Kia does not pair with the stock image or with the patched one before version code `0x70712` (human test, 2026-12-30). The player lists the car and reports a failed pairing after 2 to 3 seconds. The car stays
+The test car does not pair with the stock image or with the patched one before version code `0x70712` (human test, 2026-12-30). The player lists the car and reports a failed pairing after 2 to 3 seconds. The car stays
 in its pairing screen and shows nothing. When other devices pair with it, it shows a six-digit code to compare.
 
 **Confirmed** (six pairings in the `btmon` captures, and code read): the stock player announces that it has no display and no input (IO capability 3) and does not ask for protection
 against interception (requirement 4). Both follow from the missing callbacks for the code (`0xbf0667b4`, pointer at `0xbfc28f08`). The module can compare codes, but its command "pin code"
 to the player only prints a line, and `btengine.ap` has no known message for it.
 
-**Confirmed** (human test, 2026-12-30): with an `avrcp-debug` image (version code `0x70712`) that announces a display and a yes/no input and accepts every code, the Kia pairs and its AVRCP functions
+**Confirmed** (human test, 2026-12-30): with an `avrcp-debug` image (version code `0x70712`) that announces a display and a yes/no input and accepts every code, the car pairs and its AVRCP functions
 work. A laptop then asks to compare a code too. Without a code comparison, the car refuses.
 
 **The patch** ([`bt.s`](../../patches/player_tags/bt.s), [`btengine.s`](../../patches/player_tags/btengine.s) and `avrcp`) needs both images. When the player starts a connection:
@@ -223,26 +223,26 @@ to a phone that has already said yes would confirm it.
 - The player shows the code of a laptop, and yes on both sides pairs them.
 - A late yes on the player still pairs: 9.6 seconds after the code appeared, and 8.1 after the laptop's yes (`btmon` capture).
 - A no on the player ends the attempt, and the player keeps working.
-- A Sonos pairs without a question.
+- A Bluetooth speaker pairs without a question.
 
-**Confirmed** (human test, 2026-12-30, version code `0x70715`): the player and a Kia show the same code, and yes on both sides pairs them. The car reconnects after it is turned off and on.
+**Confirmed** (human test, 2026-12-30, version code `0x70715`): the player and a car show the same code, and yes on both sides pairs them. The car reconnects after it is turned off and on.
 
 Not tested: no answer on the player, and a pairing that the other side starts.
 
-**Confirmed** (human test and `avrcp-debug` log, 2026-12-30): a Sonos, which announces no display and no input, still pairs with version code `0x70712`.
+**Confirmed** (human test and `avrcp-debug` log, 2026-12-30): a Bluetooth speaker, which announces no display and no input, still pairs with version code `0x70712`.
 
 ### Lost volume presses
 
-A fault of the stock module. **Confirmed** (`avrcp-debug` log with a Kia and code read): the module converts a volume to a coarser scale (`0xbf05a80c`) and sends nothing if the new
-level falls on the step of the old one (`0xbf0550f8`). A Kia rounds each level to its own scale and reports that: 74 becomes 73. The player's next press asks for 70, which is on the
+A fault of the stock module. **Confirmed** (`avrcp-debug` log with a car and code read): the module converts a volume to a coarser scale (`0xbf05a80c`) and sends nothing if the new
+level falls on the step of the old one (`0xbf0550f8`). The test car rounds each level to its own scale and reports that: 74 becomes 73. The player's next press asks for 70, which is on the
 same step as 73, since both chips round down. Two of six presses in the log were lost this way.
 
 The patch rounds to the nearest step in the module (`0xbf05a814`) and in the player (`0x1e8afbe0`), so 73 is on the step of 74 again. Both must round in the same way,
 or a press in the other direction is lost. **Confirmed** (emulator): all 128 volumes give the same step on both sides, and each of the player's levels comes back unchanged.
 
-**Confirmed** (spare unit, 2026-12-30): with a laptop that reports each level one lower, as the Kia does, all 12 of 12 presses are sent.
+**Confirmed** (spare unit, 2026-12-30): with a laptop that reports each level one lower, as the car does, all 12 of 12 presses are sent.
 
-**Confirmed** (human test and `avrcp-debug` log, 2026-12-30, version code `0x70715`): with a Kia, three presses down and three up are all sent: 57, 53, 49, 53, 57, 61. The car still
+**Confirmed** (human test and `avrcp-debug` log, 2026-12-30, version code `0x70715`): with a car, three presses down and three up are all sent: 57, 53, 49, 53, 57, 61. The car still
 rounds (57 becomes 55, 53 becomes 52), and the next press goes out.
 
 **Hypothesis:** the module's scale has 31 steps, like the player's. That explains every press in both tests.
@@ -260,7 +260,7 @@ level the receiver reports first (`AvrcpVolumeManager.switchVolumeDevice`, `Devi
 The player has one level for headphones, speaker and Bluetooth.
 
 A car that accepts the volume can jump to the player's level at each connection. BlueZ refused the command before the
-[category fix](#volume-category), so the fix can make this visible on more receivers. No jump was noticed in a Kia (human test, 2026-12-30). Plan: leave it.
+[category fix](#volume-category), so the fix can make this visible on more receivers. No jump was noticed in a car (human test, 2026-12-30). Plan: leave it.
 
 ### Loose answers
 
@@ -337,4 +337,4 @@ It needs all of the following, and none exists:
 
 Next is the player list, alone, with the previous module image ready as the way back.
 
-After the player list, every mandatory item for a category 1 Target is served. In the logs so far, a Sonos does not ask for it. A laptop with BlueZ can test it.
+After the player list, every mandatory item for a category 1 Target is served. In the logs so far, the Bluetooth speaker does not ask for it. A laptop with BlueZ can test it.

@@ -147,7 +147,7 @@ at each Bluetooth start (`0x1e82fc0a`) touches it, so no old value is left over.
 
 Eight bytes of variables are at `0x200a88`-`0x200a8f`, between two variables of the stock app that the code refers to.
 No reference to them exists in `mengine.ap`. **Confirmed** (spare unit, 2026-12-29): with the patch, songs play, pause, skip, seek and
-resume normally without Bluetooth, and a Sonos that connects during a song shows its tags. Read from a laptop, the module serves
+resume normally without Bluetooth, and a Bluetooth speaker that connects during a song shows its tags. Read from a laptop, the module serves
 track 1 to 4 of 24 for four songs in a row, and a position that starts near 0 at each song (human test).
 
 ### Shuffle and repeat on the player's screens

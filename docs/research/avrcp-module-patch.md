@@ -1,7 +1,7 @@
 # AVRCP module patch
 
 A patch to the ATS2851 module firmware that serves track metadata over AVRCP. It is built and passes
-its emulator tests. **It runs on one spare unit, and a Sonos shows its track info. Nothing here is approved for flashing another unit**; see
+its emulator tests. **It runs on one spare unit, and a Bluetooth speaker shows its track info. Nothing here is approved for flashing another unit**; see
 [Gates](#gates-before-any-flash).
 
 Date: 2026-12-26. Target image: the A09/A16 `btupg.hex` (7.7.0_2211110908, sha256 `83518a9a…`),
@@ -71,7 +71,7 @@ Every request gets an answer:
 | Buttons | Play, stop, pause, next and previous are accepted. Others are not implemented |
 | Commands with another company's ID, and unknown AV/C opcodes | Not implemented |
 | A parameter length longer than the frame | Rejected, invalid parameter |
-| Character sets (`0x17`) | Rejected, invalid command, as on a Pixel 4 (Koensayr, Trace 33). Support is optional, and text is always UTF-8 |
+| Character sets (`0x17`) | Rejected, invalid command, as on an Android phone (Koensayr, Trace 33). Support is optional, and text is always UTF-8 |
 | Anything else | Rejected, invalid command |
 
 Three faults of the stock image in these answers are fixed (**Confirmed** in its code). The faults in its records, buttons and position are in
@@ -90,9 +90,9 @@ never returns a blank or mixed track. `TrackChanged` reports `0xffffffffffffffff
 new track, and when the player reports a seek of more than 2 seconds. The player, the list of players and the
 system status ("on") never change, so their three events only get the first (interim) answer.
 
-**Confirmed** (spare unit, 2026-12-29, version code `0x70707`): with all events offered, a Sonos registers for `PlaybackStatusChanged`,
+**Confirmed** (spare unit, 2026-12-29, version code `0x70707`): with all events offered, a Bluetooth speaker registers for `PlaybackStatusChanged`,
 `TrackChanged` and `AddressedPlayerChanged`, and gets the interim answer to each. It does not register for the position or the list of players, and does not
-send SetAddressedPlayer. Those three pass their emulator tests only. Pause, play, next and previous in the Sonos app control the
+send SetAddressedPlayer. Those three pass their emulator tests only. Pause, play, next and previous in the speaker's app control the
 player (human test).
 
 **Play status of a new connection.** The firmware takes the play state from the audio channel (`0xbf03ac38`) and drops it while no
@@ -149,7 +149,7 @@ A receiver that registers for `BatteryStatusChanged` gets the player's battery s
 ### Notices at a new song
 
 A new song completes up to five registrations, in this order: `TrackReachedEnd`, `PlaybackPositionChanged`, `TrackChanged`,
-`TrackReachedStart`, `NowPlayingContentChanged`. The position comes before the new song, as on a Pixel 4
+`TrackReachedStart`, `NowPlayingContentChanged`. The position comes before the new song, as on an Android phone
 (Koensayr, Trace 82).
 
 - **End of a song.** The module compares its own clock with the song's length. A song that is skipped earlier gives no notice. A skip or a
@@ -157,11 +157,11 @@ A new song completes up to five registrations, in this order: `TrackReachedEnd`,
   unknown length has no end notice.
 - **Start of a song.** Also sent when the player goes back to the beginning of the same song.
 - **List of songs being played.** The specification (5.10) lets a player without a shared list use the current song as the list, so
-  it changes with every song. For a fixed list of several songs, a new song alone should not complete this event (6.9.5). A Pixel 4
+  it changes with every song. For a fixed list of several songs, a new song alone should not complete this event (6.9.5). An Android phone
   sends it with every song as well (Koensayr, Trace 82).
 
-**Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `avrcp-debug` log): a Sonos registers for `NowPlayingContentChanged`. A new song
-completes `TrackChanged`, then `NowPlayingContentChanged`, and the Sonos registers for both again. It asks for the tags once, 16 ms after
+**Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `avrcp-debug` log): a Bluetooth speaker registers for `NowPlayingContentChanged`. A new song
+completes `TrackChanged`, then `NowPlayingContentChanged`, and the Bluetooth speaker registers for both again. It asks for the tags once, 16 ms after
 the notices. A laptop (BlueZ) registers for the position as well, and gets position 0, `TrackChanged` and `NowPlayingContentChanged` in this
 order within 9 ms, at all four new songs of a `btmon` capture. The first song of two captures
 also got a notice with 4 seconds 56 to 59 ms later, and was back at 0 within another 26 ms ([cause and fix](avrcp-gaps.md#wrong-position)). **Confirmed** (spare unit, 2026-12-30): at the end of a song, a laptop
@@ -181,10 +181,10 @@ three attributes. AVRCP requires none of them:
 The reason is in the traces of
 [Koensayr's investigation](https://github.com/SeanathanVT/koensayr/blob/main/docs/INVESTIGATION.md):
 
-- A Kia EV6 registered for no events in one capture, and 143 times in the next, after a provider name was added to the player's
+- A car registered for no events in one capture, and 143 times in the next, after a provider name was added to the player's
   record (Trace 78). **Hypothesis:** the name helps. It is not the only factor: the car also registered in an older capture without
   the name, and did not in a later one with it.
-- That change had replaced the browse group list. A Chevrolet Bolt EV then read the capabilities and sent nothing more (Trace 87).
+- That change had replaced the browse group list. Another car then read the capabilities and sent nothing more (Trace 87).
   So the record needs both.
 
 The new table is in the patch (`target_record`). The stock code that registers the record (`0xbf045b1c`) gets its address and length.
@@ -232,7 +232,7 @@ receiver connects, in whole seconds.
 **Track numbers arrive inside the genre packet.** Its last three bytes are a zero, the track number and the number of tracks. The
 patched player sends 52 bytes, with at most 40 of genre (**Confirmed** on the spare unit: genre `Punk`, track 3 of 15). The stock player
 sends 20, and the module looks for no numbers there. **Confirmed** on the spare unit (2026-12-29, version code `0x70706`): the module serves the numbers and
-the position to a laptop. The Sonos asks for the numbers, and never asked for the position in the logs.
+the position to a laptop. The Bluetooth speaker asks for the numbers, and never asked for the position in the logs.
 
 **Confirmed** (static analysis of this image):
 
@@ -266,7 +266,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
 
 **Confirmed** (spare unit, 2026-12-29):
 
-- A Sonos shows title and artist from the player (human field test). The stock player showed none
+- A Bluetooth speaker shows title and artist from the player (human field test). The stock player showed none
   ([STATUS.md](STATUS.md)).
 - In a `btmon` capture, the module accepts the `TrackChanged` registration and answers GetElementAttributes. The
   stock module did not offer `TrackChanged`. Audio ran for 104 seconds with no gap over 0.25 seconds.
@@ -277,22 +277,22 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   silence. The replies hold no attributes until a song starts.
 - **The title is always the file name, and the player cuts long text.** Both happen in the player, before the module
   gets the text. Cause, limits and a player patch: [player-metadata.md](player-metadata.md).
-- **The second version of `avrcp` runs** (version code `0x70704`). The Sonos app shows title, artist and
+- **The second version of `avrcp` runs** (version code `0x70704`). The speaker's app shows title, artist and
   album; its web app shows no album. A laptop reads the play status and position from version code `0x70707`.
-- **Absolute volume works with a Sonos.** A laptop (BlueZ) [refuses it](avrcp-gaps.md#volume-category) from images before the category fix, and accepts it from later ones. In `avrcp-debug` logs, the Sonos accepts every level the module sends within about 50 ms, and its iOS app
+- **Absolute volume works with a Bluetooth speaker.** A laptop (BlueZ) [refuses it](avrcp-gaps.md#volume-category) from images before the category fix, and accepts it from later ones. In `avrcp-debug` logs, the Bluetooth speaker accepts every level the module sends within about 50 ms, and its app
   follows the player's volume buttons. Its web app does not.
-- **With the images of 2026-12-29, a Sonos showed the first song late, together with its sound.** With those of 2026-12-30 (module version code
+- **With the images of 2026-12-29, a Bluetooth speaker showed the first song late, together with its sound.** With those of 2026-12-30 (module version code
   `0x70711`), the sound starts after about 2 to 3 seconds, also after Bluetooth was turned off and on and after a restart (human test). Which change
-  did that is unknown. Before, both started about 14 to 18 seconds into the first song (human timing), also when the player was connected for 88 seconds before it. The log shows the Sonos asking for the
+  did that is unknown. Before, both started about 14 to 18 seconds into the first song (human timing), also when the player was connected for 88 seconds before it. The log shows the Bluetooth speaker asking for the
   tags and getting them within 30 ms of the song's notice. In the second `btmon` capture, the first song's audio leaves the
-  player within 0.5 seconds of its notice. A phone plays its first song on the same Sonos almost at once.
+  player within 0.5 seconds of its notice. A phone plays its first song on the same Bluetooth speaker almost at once.
   **Confirmed** (static analysis): the module opens the audio stream 2 seconds after any receiver connects, whether or not
   music plays (`0xbf03f94c`, called every 10 ms from `0xbf03fd44`), and suspends it when its line input stops. That silence is not
-  the cause: with a song already playing when the Sonos connects, its sound starts about as late (human test). The stream
+  the cause: with a song already playing when the Bluetooth speaker connects, its sound starts about as late (human test). The stream
   itself looks normal in three `btmon` captures: SBC at 44.1 kHz, bitpool 48, in real time from the first second. The cause is unknown.
 - **A song that started before the receiver connected shows the previous song's tags.** The player sends tags only when a song
   starts while Bluetooth audio is connected, and the module keeps the last tags it got across a reconnect. The
-  [player patch](player-metadata.md#bluetooth-messages) sends them on connecting, and the Sonos then shows the right song (human test, 2026-12-29).
+  [player patch](player-metadata.md#bluetooth-messages) sends them on connecting, and the Bluetooth speaker then shows the right song (human test, 2026-12-29).
 
 The two captures are from the first version of `avrcp`. It answered GetPlayStatus and unknown requests like the stock image.
 
@@ -310,7 +310,7 @@ that are not logged. A restart clears it. An entry holds a time, the message typ
 bytes. It holds no song text, addresses, keys or codes. Repeated messages raise a counter. A GetElementAttributes request
 with the identifier `MNDT` plus an entry number returns up to 15 entries.
 
-**Confirmed** (spare unit, 2026-12-29): it installs with version code `0x70705`, logs a Sonos session, and reports the name
+**Confirmed** (spare unit, 2026-12-29): it installs with version code `0x70705`, logs a Bluetooth speaker session, and reports the name
 `AGPTEK M3PL`. The log is read back from a laptop.
 
 ## Changes in `dump`
@@ -447,5 +447,5 @@ Each step needs the human's approval and stops the sequence if it fails. Each ne
    way back, for as long as the module starts and accepts upgrades. It needs a backup through the board, so the
    spare unit cannot do it.
 3. `avrcp`: a receiver shows title, artist and album, and follows track changes. **Installed** on the spare unit, second
-   version; all three appear in the Sonos app.
+   version; all three appear in the speaker's app.
 4. `avrcp-debug`: logs what a receiver and the module exchange. **Installed** on the spare unit.

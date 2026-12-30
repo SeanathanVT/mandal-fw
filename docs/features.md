@@ -35,17 +35,17 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Track number | Sent, with the album's number of tracks if the song's tag has it, such as `3/12` | Verified on device |
 | Song length and position | Sent, and right after you skip within a song | Verified on device |
 | Song info when connecting during a song | The current song is shown, not the one before it | Verified on device |
-| Pairing with a code | When you connect from the player, it shows the six-digit code and asks if it is the one on your device. Stock shows no code, and some cars, such as a Kia, then refuse to pair | Verified on device with a Kia and a laptop |
+| Pairing with a code | When you connect from the player, it shows the six-digit code and asks if it is the one on your device. Stock shows no code, and some cars then refuse to pair | Verified on device with a car and a laptop |
 | Bluetooth name | `AGPTEK M3PL` instead of `ZS285AH_TARNS` | Verified on device |
 | Genre | Sent | Verified on device |
 | Device type | Announced as a portable audio player. Stock says it is a video recorder, so some devices show the wrong icon | Verified on device with a laptop |
-| Phone features | Not announced. Stock connects as a phone as well, so a car could list the player as one | Verified on device with a Kia and a laptop |
+| Phone features | Not announced. Stock connects as a phone as well, so a car could list the player as one | Verified on device with a car and a laptop |
 | Volume from the player | Accepted by more devices. Some refuse the stock player's volume | Verified on device |
 | Volume changed on your device | The player's volume buttons continue from there. With stock, the next press jumps back to the old volume | Verified on device |
-| Volume steps | Each press of a volume button counts. With stock, a press can do nothing if your device rounds the volume | Verified on device with a Kia and a laptop |
+| Volume steps | Each press of a volume button counts. With stock, a press can do nothing if your device rounds the volume | Verified on device with a car and a laptop |
 | Buttons the player does not have | Rewind, fast forward and mute are refused. Stock reports them as done | Verified on device with a laptop |
 | Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Verified on device with a laptop |
-| Progress display | Regular position updates for devices that ask for them | Verified on device with a Kia and a laptop |
+| Progress display | Regular position updates for devices that ask for them | Verified on device with a car and a laptop |
 | Connecting while paused | Shown as paused, not as stopped | Verified on device |
 | Play status when connecting during a song | Shown as playing, also if your device opens its remote control connection after the sound has started | Verified on device with a laptop |
 | Muting your device | It stays muted. The stock player may turn it back up, once per connection | Verified on device with a laptop |

@@ -1712,7 +1712,7 @@ class TestVolumeSteps(unittest.TestCase):
             self.assertEqual([self.level(m, v, steps) for v in range(129)], want)
 
     def test_no_press_is_lost_when_a_receiver_rounds(self):
-        """Values from a Kia: it answers 74 with 73. The player's steps below and above are 70 and 78."""
+        """Values from a car: it answers 74 with 73. The player's steps below and above are 70 and 78."""
         stock, avrcp = Module(stock_and_matrix_image()), Module(mp.build(*stock_and_matrix(), "avrcp", 0x70701)[1])
         self.assertEqual([self.level(stock, v) for v in (73, 70)], [17, 17])
         self.assertEqual([self.level(avrcp, v) for v in (70, 73, 74, 78)], [17, 18, 18, 19])

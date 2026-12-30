@@ -307,7 +307,7 @@ class Check:
             self.r.pump(1)
 
     def volume(self):
-        """Report each level one lower, as a Kia does with 74 and 73."""
+        """Report each level one lower, as a car does with 74 and 73."""
         self.playing()
         self.r.round = True
         self.r.report(64)

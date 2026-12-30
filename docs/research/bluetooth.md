@@ -28,11 +28,11 @@ elapsed time to the module (commands `0x31` and `0x32`, see
 [Track metadata path](#track-metadata-path)). In the A09/A16 module image, the handlers for
 both commands write a log line and discard the data, and the AVRCP Target never answers
 `GetElementAttributes` (PDU `0x20`). The M3PL's own module image has not been seen; the field
-test (no metadata on a Sonos) is consistent with the same behaviour.
+test (no metadata on a Bluetooth speaker) is consistent with the same behaviour.
 
 **Feasibility of enabling AVRCP metadata:** not possible with a host-only patch. The missing
 piece is in the module firmware. A module patch for the A09/A16 image runs on a spare
-unit, and a Sonos shows its title and artist (2026-12-29). The M3PL's own module image has no backup; it can
+unit, and a Bluetooth speaker shows its title and artist (2026-12-29). The M3PL's own module image has no backup; it can
 only be read through the board ([module-recovery.md](module-recovery.md)). Design and gates:
 [avrcp-module-patch.md](avrcp-module-patch.md).
 
@@ -299,7 +299,7 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
 - **Where AVRCP runs:** in the ATS2851 module. The host has no AVRCP code. **Confirmed**
   (vocabulary sweep, engine command surface).
 - **Roles:** as an A2DP source, the M3PL is the AVRCP **Target** (TG) and the headphone or
-  speaker is the **Controller** (CT). **Confirmed** (captures and the `avrcp-debug` log, 2026-12-29): a Sonos sends the player its requests.
+  speaker is the **Controller** (CT). **Confirmed** (captures and the `avrcp-debug` log, 2026-12-29): a Bluetooth speaker sends the player its requests.
 - **Host side:** track info and elapsed time are sent to the module, and absolute volume is
   synchronised (`BTSTACK_AVRCP_VOLUME_SYNC = 1`; 0-31 mapped to 0-127). **Confirmed.**
 - **Module side, A09/A16 image (7.7.0_2211110908):** **Confirmed** by disassembly of the
@@ -348,9 +348,9 @@ gap is in the module:
 3. **Make the device a Controller that shows a phone's metadata.** Out of scope: the device is
    a transmitter and the UI has no screen for it.
 
-**Field test (human, 2026-12-19).** The stock M3PL was paired to a Sonos, an independently
-verified AVRCP 1.6 controller that displays metadata from iPhone, Android and a
-Koensayr-patched Y1. Properly tagged tracks played with audio working, and the Sonos displayed
+**Field test (human, 2026-12-19).** The stock M3PL was paired to a Bluetooth speaker, an independently
+verified AVRCP 1.6 controller that displays metadata from phones and a
+Koensayr-patched Y1. Properly tagged tracks played with audio working, and the Bluetooth speaker displayed
 **no** track metadata ([avrcp-metadata-test.md](avrcp-metadata-test.md)).
 
 **PDU capture (human, 2026-12-25).** With audio streaming to a Fedora 45 host, the module did not
