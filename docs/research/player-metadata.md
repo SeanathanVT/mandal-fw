@@ -122,8 +122,7 @@ The stock sender (`0x1a171600`) runs only when a song starts from its beginning 
 - keeps the texts as UTF-8, so sending them again needs no conversion.
 
 Apart from the changes in the table, `btengine.ap` stays as it is. Its handler for the position message (`0x332c`) builds UART command `0x32` with the same routines
-as the commands the stock player uses (**Confirmed**, code read). An unpatched module ignores all of this. The first version of the
-patched module takes the first 20 bytes of the genre and no track numbers from this player, so both need the update.
+as the commands the stock player uses (**Confirmed**, code read). An unpatched module ignores all of this.
 
 **Memory.** The raw texts are read into 460 bytes of the sender's own bank (`0x1a171abc`), where the stock converter kept its output.
 **Confirmed** (bank tables of all apps, emulator): during playback only `mengine.ap` puts code in that area, and the reader does not switch

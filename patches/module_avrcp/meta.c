@@ -93,8 +93,7 @@ static u8 setting(u8 mode, u32 id) { return 1 + (id == REPEAT_ATTRIBUTE ? mode &
 static u8 play_status(u8 *sess)
 {
 	struct meta *m = META;
-	if (sess[148] == STOPPED && m && m->known) sess[148] = PAUSED;
-	return sess[148];
+	return sess[148] == STOPPED && m && m->known ? PAUSED : sess[148];
 }
 
 static void run_clock(struct meta *m, int on)
@@ -147,7 +146,7 @@ static NOINLINE u8 *event_pdu(u8 *sess, int ctype, int event)
 
 static void remember(struct reg *r, u8 *sess, u32 due)
 {
-	if (r->sess && r->sess != (u32 *)sess && (r[1].sess == (u32 *)sess || !r[1].sess)) r++;
+	if (r[1].sess == (u32 *)sess || (r->sess && r->sess != (u32 *)sess && !r[1].sess)) r++;
 	r->conn = *(u32 *)sess; r->tid = sess[146]; r->due = due; r->sess = (u32 *)sess;
 }
 
@@ -237,8 +236,8 @@ void meta_rx(void *pkt)
 	if (n > max) n = max;
 	for (i = 0; i < n; i++) d[i] = rx_byte(5 + i, pkt);
 	/* The patched player ends the genre early and puts the track number and count in the last two bytes.
-	 * Its packet has 52 bytes, 20 in the first version, like the stock player's. */
-	if (sub == 4 && (n == 20 || n == 52) && !d[n - 3]) { t->track = d[n - 2]; t->tracks = d[n - 1]; }
+	 * Its packet has 52 bytes, the stock player's has 20. */
+	if (sub == 4 && n == 52 && !d[n - 3]) { t->track = d[n - 2]; t->tracks = d[n - 1]; }
 	clean_utf8(d, n);
 }
 
@@ -347,7 +346,7 @@ static NOINLINE void register_fixed(void *sess, int event)
 static NOINLINE void register_play_status(void *sess, u8 *in)
 {
 	struct meta *m = get_meta();
-	play_status(sess);
+	((u8 *)sess)[148] = play_status(sess);
 	old_vendor(sess, in, 0);
 	if (m) remember(m->status, sess, 0);
 }
@@ -451,11 +450,16 @@ void pass_through(void *sess, u8 *in, int is_rsp)
 	else old_pass_through(sess, in, is_rsp);
 }
 
-/* Without a receiver nothing reports a pause, so the clock would run on.
+/* Without a receiver nothing reports a pause, so the clock would run on. The next connection can have the same address,
+ * so its registrations must go.
  * shortcut: with two receivers the other one's position stops too, count the sessions if the player ever plays to two. */
 void disconnected(void *sess)
 {
-	if (META) run_clock(META, 0);
+	struct meta *m = META; struct reg *r;
+	if (m) {
+		run_clock(m, 0);
+		for (r = m->track; r < m->list + 2; r++) if (r->sess == sess) r->sess = 0;
+	}
 	old_disconnected(sess);
 }
 

@@ -34,7 +34,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,540 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,556 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf09acf8` | The key map entry "key 42, short press: transmitter or receiver mode" is disabled |
@@ -48,7 +48,7 @@ The version code must be higher than the installed one, or the updater skips the
 | `0xbf0b05a0` | Controller SDP SupportedFeatures `0x0001` to `0x0002`: category 2, the role that [sends the volume](avrcp-gaps.md#volume-category) |
 | `0xbf0b2468` | The button pointer goes to `pass_through`, which refuses [buttons that do nothing](avrcp-gaps.md#buttons) |
 | `0xbf04c15c` | Frames with an unknown AV/C opcode also reach `pass_through`, which refuses them |
-| `0xbf0b2824` | The disconnect pointer goes to `disconnected`, which stops the [module's clock](avrcp-gaps.md#wrong-position) first |
+| `0xbf0b2824` | The disconnect pointer goes to `disconnected`, which stops the [module's clock](avrcp-gaps.md#wrong-position) and clears that receiver's notice registrations first |
 | `0xbf059f98` | Class of Device `0x2f042c` (VCR) to `0x28041c` (portable audio player), [see below](#device-type) |
 | `0xbf045b2e`, `0xbf045b40` | The Target's service record has eight attributes instead of five, [see below](#service-record) |
 | `0xbf073e14` | The startup clear covers 4 more bytes, `0xbfc2b53c`, which hold the patch's pointer |
@@ -221,8 +221,8 @@ the elapsed time (`0x32`), so with it the position is wrong after a seek. The pa
 receiver connects, in whole seconds.
 
 **Track numbers arrive inside the genre packet.** Its last three bytes are a zero, the track number and the number of tracks. The
-patched player sends 52 bytes, with at most 40 of genre. Its first version sent 20, the size of the stock packet, with at most
-17 of genre. The module accepts both (**Confirmed** for 52 bytes on the spare unit: genre `Punk`, track 3 of 15), and reads the numbers only after that zero, so a long genre from an unpatched player is not taken for a number. **Confirmed** on the spare unit (2026-12-29, version code `0x70706`): the module serves the numbers and
+patched player sends 52 bytes, with at most 40 of genre (**Confirmed** on the spare unit: genre `Punk`, track 3 of 15). The stock player
+sends 20, and the module looks for no numbers there. **Confirmed** on the spare unit (2026-12-29, version code `0x70706`): the module serves the numbers and
 the position to a laptop. The Sonos asks for the numbers, and never asked for the position in the logs.
 
 **Confirmed** (static analysis of this image):

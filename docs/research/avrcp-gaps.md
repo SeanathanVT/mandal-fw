@@ -23,7 +23,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 1,992 of its 6,532 bytes free, `trace` has 1,032.
+The module patch has 1,976 of its 6,532 bytes free, `trace` has 1,032.
 
 ## Faults in what is served
 

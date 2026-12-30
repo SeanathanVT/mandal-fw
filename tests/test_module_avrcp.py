@@ -780,13 +780,12 @@ class TestMetadata(unittest.TestCase):
     def test_track_numbers(self):
         """The patched player ends the genre early and adds the track number and the number of tracks."""
         for number, total, want in ((3, 12, {4: b"3", 5: b"12"}), (255, 255, {4: b"255", 5: b"255"}), (7, 0, {4: b"7"}), (0, 0, {})):
-            for size in (20, 52):
-                self.m.track(b"One", genre=b"Jazz".ljust(size - 2, b"\0") + bytes([number, total]))
-                self.assertEqual(self.m.attributes(), {1: b"One", 6: b"Jazz"} | want)
+            self.m.track(b"One", genre=b"Jazz".ljust(50, b"\0") + bytes([number, total]))
+            self.assertEqual(self.m.attributes(), {1: b"One", 6: b"Jazz"} | want)
         self.m.track(b"One", genre=b"G" * 40 + bytes(10) + b"\x0a\x0b")
         self.assertEqual(self.m.attributes(4, 5, 6), {4: b"10", 5: b"11", 6: b"G" * 40})
         self.m.track(b"One", genre=b"G" * 17 + b"\0\x0a\x0b")
-        self.assertEqual(self.m.attributes(4, 5, 6), {4: b"10", 5: b"11", 6: b"G" * 17})
+        self.assertEqual(self.m.attributes(4, 5, 6), {4: b"", 5: b"", 6: b"G" * 17}, "the stock player's packet has no numbers")
         for genre in (b"G" * 18, b"G" * 19, b"G" * 20):  # from an unpatched player
             self.m.track(b"One", genre=genre)
             self.assertEqual(self.m.attributes(), {1: b"One", 6: genre})
@@ -1085,6 +1084,46 @@ class TestMetadata(unittest.TestCase):
         self.m.settings(paused=True)
         self.assertEqual((self.m.work(), self.m.play_state(9)), ([], []), "already known")
         self.assertEqual(self.m.play_state(7), [(4, 13, 0x31, b"\1\1")])
+
+    def test_a_new_connection_starts_without_registrations(self):
+        """It can get the connection address of the one before."""
+        self.volume_callbacks()
+        self.m.stubs[0xBF04BCA0] = 0
+        other = SESSION + 0x400
+        for session in (SESSION, other):
+            for event in (1, 2, 3, 4, 5, 6, 8, 9):
+                self.assertEqual(len(self.m.avrcp(0x31, bytes([event]) + p32(1 << 24), ctype=3, session=session, label=session >> 10 & 15)), 1)
+        self.m.work()
+        self.m.call(self.symbols["disconnected"], SESSION)
+        self.m.track(b"One", seconds=100)
+        self.m.settings(1, 1, paused=True, battery=3)
+        self.m.seconds(0)
+        replies = self.m.work() + self.m.play_state(7) + self.m.play_state(7, other)
+        self.assertEqual({r[0] for r in replies}, {other >> 10 & 15})
+        self.assertEqual(sorted(r[3][0] for r in replies), [1, 2, 4, 5, 6, 8, 9])
+
+    def test_a_receiver_that_registers_again_is_stored_once(self):
+        """Also when the place before its own has become free."""
+        def register(label, session=SESSION):
+            return self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3, label=label, session=session)
+        self.volume_callbacks()
+        other = SESSION + 0x400
+        register(6, other)
+        register(4)
+        self.assertEqual(self.m.play_state(7, other), [(6, 13, 0x31, b"\1\1")])
+        register(5)
+        self.assertEqual(self.m.play_state(7), [(5, 13, 0x31, b"\1\1")])
+        self.assertEqual(self.m.play_state(9), [], "one notice per registration")
+
+    def test_a_poll_does_not_replace_the_pause_notice(self):
+        self.volume_callbacks()
+        self.assertEqual(self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3), [(5, 15, 0x31, b"\1\0")])
+        self.m.track(b"One", seconds=100)
+        self.m.work()
+        self.assertEqual(self.m.play_status()[2], 2)
+        self.m.settings(paused=True)
+        self.assertEqual(self.m.work(), [(5, 13, 0x31, b"\1\2")])
+        self.assertEqual(self.m.play_state(9), [])
 
     def test_the_clock_follows_the_player(self):
         """A lost connection hides the pause from the module, but the player reports it on the next one."""
