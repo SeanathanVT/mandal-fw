@@ -75,7 +75,7 @@ CODE_WAIT, OLD_WAIT, LONG_WAIT = 0xBF079A1A, bytes.fromhex("87f6004b0210"), byte
 # Volume to volume step: (v + 1) * steps / 128, rounded down in stock and to the nearest step here, so v = 0 is tested first.
 VOLUME_STEP, OLD_STEP, NEAREST_STEP = 0xBF05A814, bytes.fromhex("6267006a09207f5843670660014878e812ea5e32012a016a"), bytes.fromhex("7f5809600720014858e812ea404a5e32022a016850670065")
 BSS_END_LITERAL, BSS_END = 0xBF073E14, 0xBFC2B53C
-GCC = ("-mabi=32 -EL -march=mips32r2 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
+GCC = ("-std=gnu17 -mabi=32 -EL -march=mips32r2 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
        "-fno-jump-tables -fno-builtin -fno-tree-loop-distribute-patterns -Os -Wall -Werror").split()
 
 
