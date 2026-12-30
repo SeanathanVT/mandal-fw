@@ -35,7 +35,7 @@ The version code must be higher than the installed one, or the updater skips the
 | Where | Change |
 |---|---|
 | `0xbf00dfe4`-`0xbf00f96c` | New code, 5,132 bytes, over the thread of the `tr_uartm` app |
-| `0xbf00b794`-`0xbf00c188` | The [player list](#player-list), 1,932 bytes, over the factory self-test app `att` |
+| `0xbf00b794`-`0xbf00c188` | The [player list](#player-list), 1,996 bytes, over the factory self-test app `att` |
 | `0xbf0096f8`, `0xbf00b6b4` | `att` is no longer added to the app-switch list, and the function that starts it returns at once |
 | `0xbf04c864`, `0xbf044b9a`, `0xbf0451b4`, `0xbf044ee4` | The browsing channel is registered, asks for its mode, checks the receiver's, and the mode is announced |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
@@ -181,13 +181,14 @@ current play status. Source: [`browse.c`](../../patches/module_avrcp/browse.c).
 | GetFolderItems (`0x71`), list of players | The player. A first item above 0 gives "range out of bounds" |
 | GetTotalNumberOfItems (`0x75`), list of players | 1 |
 | Both, for folders, search results or the songs being played | Error "player not browsable" |
-| Any other browsing command | Error "player not browsable", because the player offers no folders |
-| Not a browsing command | General Reject (`0xa0`) |
+| SetBrowsedPlayer, ChangePath, GetItemAttributes, Search (`0x70`, `0x72`, `0x73`, `0x80`) | Error "player not browsable", because the player offers no folders |
+| Anything else | General Reject (`0xa0`) |
 
 - **Features of the player.** Play, stop, pause, next, previous and "advanced control" are set, "browsing" is not. Android's
   current source sends the same for a player without folders, plus rewind and fast forward (`gfi.cc`), which [do nothing here](avrcp-gaps.md#buttons). The service record does declare browsing, because the channel exists.
 - **The channel** uses Enhanced Retransmission Mode, as AVRCP requires, with one frame under way in each direction and frames of up to 335 bytes. An answer that is not acknowledged within 2 seconds
-  is followed by a poll every 12 seconds. The channel closes after as many tries as the receiver allows.
+  is followed by a poll every 12 seconds. The channel closes when as many polls as the receiver allows get no reply. A receiver that
+  says it is busy gets no answer until it is ready.
 - **Other channels** refuse that mode, because the stock code would agree to it and then fail. Their setup is otherwise as in stock.
 - One receiver at a time can have the channel.
 
@@ -288,13 +289,13 @@ the position to a laptop. The Bluetooth speaker asks for the numbers, and never 
 - **Memory use is one allocation of 844 bytes**, kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
-  the next command. The [player list](#player-list) adds 276 bytes, only once a receiver opens its channel. An upgrade needs three free pages. **Confirmed** (emulator): the module's updater still
+  the next command. The [player list](#player-list) adds 280 bytes, only once a receiver opens its channel. An upgrade needs three free pages. **Confirmed** (emulator): the module's updater still
   completes with both allocations, and with the log. **Hypothesis:** enough pages are free in normal use.
   Reading that byte on a running module would confirm it.
 - **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes, and
   the notices take up to 264 of the work queue's 1,280 (`0xbf076d20`), 280 in `avrcp-debug`. Requests that
-  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack. The player list takes up to 276 bytes of that stack (260 for
-  opening a channel in stock).
+  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack. The player list takes up to 276 bytes of that stack, 292 in
+  `avrcp-debug`.
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 309 bytes.
 - **The host sends UTF-8.** `mengine.ap` (`0x1a1718a0`) converts UTF-16 tags to UTF-8, passes

@@ -33,14 +33,14 @@ enum { MODE_OPTION = 4, RETRANSMISSION = 3, UNACCEPTABLE = 1 };
 enum { CONFIGURING = 2, CONNECTED = 3 }; /* channel states */
 enum { ACKNOWLEDGED = 1, REQUEST_AGREED = 2 }; /* channel flags: our request, the receiver's */
 /* Bits of a frame's control field, and a supervisory frame's function. */
-enum { SUPERVISORY = 1, REJECT = 4, POLL = 0x10, FINAL = 0x80, SEGMENT = 0xc000 };
-enum { INVALID_PARAMETER = 1, SUCCESS = 4, INVALID_SCOPE = 10, OUT_OF_RANGE = 11, NOT_BROWSABLE = 22 };
-enum { GET_FOLDER_ITEMS = 0x71, GET_NUMBER_OF_ITEMS = 0x75, GENERAL_REJECT = 0xa0 };
+enum { SUPERVISORY = 1, REJECT = 4, NOT_READY = 8, FUNCTION = 12, POLL = 0x10, FINAL = 0x80, SEGMENT = 0xc000 };
+enum { INVALID_PARAMETER = 1, SUCCESS = 4, INVALID_SCOPE = 10, OUT_OF_RANGE = 11, NOT_BROWSABLE = 18 };
+enum { SET_BROWSED_PLAYER = 0x70, GET_FOLDER_ITEMS, CHANGE_PATH, GET_ITEM_ATTRIBUTES, GET_NUMBER_OF_ITEMS = 0x75, SEARCH = 0x80, GENERAL_REJECT = 0xa0 };
 
 struct browser {
 	u8 chan[80]; /* first, so that the firmware's pointer to the channel is a pointer to this */
 	u32 ops[8], timer[10]; void *conn;
-	u8 up, sent, received, tries, polling, transmit, len, pending_len;
+	u8 up, sent, received, tries, polling, busy, transmit, len, pending_len;
 	u8 frame[56], pending[56];
 };
 
@@ -79,11 +79,14 @@ static NOINLINE void send_answer(struct browser *b)
 	work_submit(WORK_Q, b->timer, RETRANSMIT_MS);
 }
 
-static NOINLINE int send_pending(struct browser *b)
+/* Sends the unacknowledged answer again if the receiver lacks it, else one that waits. Returns 0 if there is none to send. */
+static NOINLINE int send_next(struct browser *b, int lacking)
 {
-	if (b->len || !b->pending_len) return 0;
-	copy(b->frame, b->pending, b->len = b->pending_len);
-	b->pending_len = 0; b->tries = 1;
+	if (b->busy || (b->len ? !lacking : !b->pending_len)) return 0;
+	if (!b->len) {
+		copy(b->frame, b->pending, b->len = b->pending_len);
+		b->pending_len = b->tries = 0;
+	}
 	send_answer(b);
 	return 1;
 }
@@ -107,6 +110,11 @@ enum { PLAY_STATE = 15 };
 static const u8 one_player[] = { SUCCESS, 0, 0, 0, 0, 0, 1 };
 _Static_assert(6 + sizeof(player) <= sizeof(((struct browser *)0)->frame), "answer is too long");
 
+static int is_browsing(int pdu)
+{
+	return (pdu >= SET_BROWSED_PLAYER && pdu <= GET_ITEM_ATTRIBUTES) || pdu == GET_NUMBER_OF_ITEMS || pdu == SEARCH;
+}
+
 /* 0 or an error. p is the parameters, n is negative if some are missing. */
 static NOINLINE int check(int pdu, const u8 *p, int n)
 {
@@ -126,7 +134,7 @@ static NOINLINE void answer(struct browser *b, const u8 *in, int n)
 	LOG(ASKED, in + 3, n - 3);
 	d[0] = in[0] | 2; d[1] = in[1]; d[2] = in[2];
 	if (in[1] != 0x11 || in[2] != 0x0e) { d[0] |= 1; b->pending_len = 3; return; } /* not AVRCP */
-	d[3] = n > 3 && in[3] >= 0x70 && in[3] <= 0x80 ? in[3] : GENERAL_REJECT;
+	d[3] = n > 3 && is_browsing(in[3]) ? in[3] : GENERAL_REJECT;
 	if (d[3] != GENERAL_REJECT) status = check(d[3], in + 6, n < 6 || n - 6 < (in[4] << 8 | in[5]) ? -1 : in[4] << 8 | in[5]);
 	d[6] = status;
 	if (!status && d[3] == GET_FOLDER_ITEMS) from = player, size = sizeof(player);
@@ -142,9 +150,10 @@ static NOINLINE void answer(struct browser *b, const u8 *in, int n)
 static NOINLINE void supervise(struct browser *b, int control)
 {
 	if (control & POLL) send_ready(b, FINAL);
+	b->busy = (control & FUNCTION) == NOT_READY;
+	if (b->busy && control & FINAL) b->tries = 0; /* busy, but not gone */
 	/* Rejected, selectively rejected, or still missing in the reply to our poll. */
-	if (b->len && (control & REJECT || (control & FINAL && b->polling))) send_answer(b);
-	send_pending(b);
+	send_next(b, control & REJECT || (control & FINAL && b->polling));
 }
 
 static void receive(void *chan, u8 *buf)
@@ -162,7 +171,7 @@ static void receive(void *chan, u8 *buf)
 		b->received = (number + 1) & 63;
 		answer(b, p + 2, n - 4);
 	} else if (number != ((b->received - 1) & 63)) { send_ready(b, REJECT); return; }
-	if (!send_pending(b)) send_ready(b, 0);
+	if (!send_next(b, control & FINAL && b->polling)) send_ready(b, 0);
 }
 
 static void opened(void *chan) { ((struct browser *)chan)->up = 1; LOG(OPENED, 0, 0); }
@@ -188,7 +197,7 @@ static int accept(void *conn, void **chan)
 	}
 	if (b->conn) return -12;
 	for (i = 0; i < sizeof(b->chan); i++) b->chan[i] = 0;
-	b->sent = b->received = b->polling = b->len = b->pending_len = 0;
+	b->sent = b->received = b->polling = b->busy = b->len = b->pending_len = 0;
 	*(u32 **)(b->chan + 4) = b->ops; *(u16 *)(b->chan + 66) = MTU;
 	b->conn = conn; *chan = b;
 	return 0;
@@ -230,7 +239,7 @@ int check_mode(void **signals, int ident, u8 *buf)
 		d[15] = RETRANSMIT_MS & 255; d[16] = RETRANSMIT_MS >> 8; d[17] = MONITOR_MS & 255; d[18] = MONITOR_MS >> 8;
 		b->transmit = o[4] ? o[4] : 255;
 	}
-	LOG(AGREED, d + 8, 5);
+	LOG(AGREED, ((const u8[]){ !agreed, o ? o[2] : 0, ours }), 3);
 	l2cap_send(*signals, 1, r);
 	if (!agreed) return 1;
 	set_bits(chan + 72, REQUEST_AGREED);

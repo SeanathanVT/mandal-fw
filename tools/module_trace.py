@@ -90,7 +90,7 @@ def describe_step(data):
 def describe_browsing(data):
     step, first = data[:2]
     if step == 1:
-        return "channel mode %d %s" % (data[5], "refused" if first else "agreed")
+        return "channel mode %d %s" % (data[2], "refused" if first else "agreed") + ("" if data[3] else " on another channel")
     if step in BROWSING_STEPS:
         return BROWSING_STEPS[step]
     text = "%s %s" % ("receiver asks" if step == 4 else "module sends", BROWSING_PDUS.get(first, "PDU %#x" % first))

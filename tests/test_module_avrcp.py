@@ -1894,14 +1894,15 @@ class TestPlayerList(unittest.TestCase):
         self.assertEqual(states, [0, 1, 2, 1])
 
     def test_refused_commands(self):
-        cases = [(0x71, b"\1" + self.LIST[1:], 22), (0x71, b"\3" + self.LIST[1:], 22), (0x71, b"\4" + self.LIST[1:], 10),
+        not_browsable = 0x12
+        cases = [(0x71, b"\1" + self.LIST[1:], not_browsable), (0x71, b"\3" + self.LIST[1:], not_browsable), (0x71, b"\4" + self.LIST[1:], 10),
                  (0x71, b"\0" + struct.pack(">II", 1, 9) + b"\0", 11), (0x71, b"\0" + struct.pack(">II", 5, 2) + b"\0", 11),
                  (0x71, b"\0" + struct.pack(">II", 0x80000000, 0) + b"\0", 11), (0x71, b"\0" * 9, 1), (0x71, b"", 1), (0x75, b"", 1),
-                 (0x75, b"\1", 22), (0x75, b"\xff", 10), (0x70, b"\0\1", 22), (0x72, bytes(11), 22), (0x73, bytes(12), 22), (0x80, bytes(5), 22)]
+                 (0x75, b"\1", not_browsable), (0x75, b"\xff", 10), *((pdu, bytes(12), not_browsable) for pdu in (0x70, 0x72, 0x73, 0x80))]
         for pdu, params, status in cases:
             with self.subTest(pdu=hex(pdu), params=params.hex()):
                 self.assertEqual(self.link().open().answer(pdu, params), (pdu, bytes([status])))
-        for pdu in (0, 0x20, 0x6F, 0x81, 0xA0, 0xFF):
+        for pdu in (0, 0x20, 0x6F, 0x74, *range(0x76, 0x80), 0x81, 0xA0, 0xFF):
             self.assertEqual(self.link().open().answer(pdu, b"\0"), (0xA0, b"\0"), hex(pdu))
 
     def test_malformed_commands(self):
@@ -1928,10 +1929,43 @@ class TestPlayerList(unittest.TestCase):
         self.assertEqual((link.acknowledge(), link.later(60000), link.state()), ([], [], 3))
 
     def test_a_silent_receiver_is_disconnected(self):
-        for transmit, polls in ((1, 0), (3, 2)):
+        for transmit, polls in ((1, 1), (3, 3)):
             link = self.link().open(transmit=transmit)
             link.ask(avctp(0x75, b"\0"))
             self.assertEqual(link.later(60000), [("ready", 1, 0, 1)] * polls + [("signal", 6)])
+
+    def test_each_answer_has_its_own_polls(self):
+        link = self.link().open(transmit=1)
+        for _ in range(3):
+            link.answer(0x75, b"\0")
+            self.assertEqual(link.later(2010), [("ready", 1, 0, link.asked)])
+            self.assertEqual((link.acknowledge(0x80), link.state()), ([], 3))
+
+    def test_a_reply_to_a_poll_on_a_command(self):
+        """The receiver says what it lacks in the header of its next command."""
+        link = self.link().open()
+        ((_, _, _, first),) = link.ask(avctp(0x75, b"\0", 1))
+        self.assertEqual(link.later(2010), [("ready", 1, 0, 1)])
+        self.assertEqual(link.frame_in(1 << 1 | 0x80, avctp(0x75, b"\0", 2)), [("data", 0, 2, first)])
+        link.answered = 1
+        ((_, number, _, second),) = link.acknowledge()
+        self.assertEqual((number, second[0]), (1, 0x22))
+
+    def test_a_busy_receiver_gets_no_data(self):
+        busy = 8
+        link = self.link().open(transmit=1)
+        link.ask(avctp(0x75, b"\0", 1))
+        link.ask(avctp(0x75, b"\0", 2))
+        link.answered = 1
+        self.assertEqual(link.acknowledge(busy), [])
+        self.assertEqual(link.acknowledge(busy | 0x10), [("ready", 0, 1, 2)])
+        ((kind, number, _, _),) = link.acknowledge()
+        self.assertEqual((kind, number), ("data", 1))
+        for wait in (2010, 12010, 12010):  # it dropped the answer, but still replies to each poll
+            self.assertEqual(link.later(wait), [("ready", 1, 0, 2)])
+            self.assertEqual(link.acknowledge(busy | 0x80), [])
+        self.assertEqual(link.later(12010), [("ready", 1, 0, 2)])
+        self.assertEqual(link.acknowledge(0x80)[0][:2], ("data", 1))
 
     def test_repeated_and_missing_commands(self):
         link = self.link().open()
@@ -2002,13 +2036,15 @@ class TestPlayerList(unittest.TestCase):
 
     def test_stack(self):
         """The receive thread has 1,536 bytes."""
-        link = self.link()
-        used = [(link.connect_to(link.BROWSING), link.stack())[1], (link.ask_mode(mode(3)), link.stack())[1]]
-        link = self.link().open()
-        used += [(link.answer(0x71, self.LIST), link.stack())[1]]
         stock = Link(self.stock)
-        self.assertLess(max(used), 330)
-        self.assertLess(used[0] - (stock.connect_to(stock.SDP), stock.stack())[1], 64)
+        for image in self.images:
+            with self.subTest(image):
+                link = self.link(image)
+                used = [(link.connect_to(link.BROWSING), link.stack())[1], (link.ask_mode(mode(3)), link.stack())[1]]
+                link = self.link(image).open()
+                used += [(link.answer(0x71, self.LIST), link.stack())[1]]
+                self.assertLess(max(used), 330)
+                self.assertLess(used[0] - (stock.connect_to(stock.SDP), stock.stack())[1], 80)
 
     def test_the_log(self):
         def entries(link):
@@ -2019,7 +2055,11 @@ class TestPlayerList(unittest.TestCase):
         refused = self.link("avrcp-debug")
         refused.connect_to(refused.BROWSING)
         refused.ask_mode(mode(4))
-        self.assertEqual(entries(refused), [("browsing", "receiver wants the channel"), ("browsing", "channel mode 3 refused")])
+        self.assertEqual(entries(refused), [("browsing", "receiver wants the channel"), ("browsing", "channel mode 4 refused")])
+        other = self.link("avrcp-debug")
+        other.connect_to(other.SDP)
+        other.ask_mode(mode(3))
+        self.assertEqual(entries(other), [("browsing", "channel mode 3 refused on another channel")])
         link = self.link("avrcp-debug").open()
         link.answer(0x71, self.LIST)
         link.answer(0x20, b"\0")
