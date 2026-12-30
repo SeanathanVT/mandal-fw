@@ -1067,6 +1067,25 @@ class TestMetadata(unittest.TestCase):
             self.assertEqual(self.m.play_state(state), [])
         self.assertEqual(self.m.play_state(7), [(5, 13, 0x31, b"\1\1")])
 
+    def test_a_pause_reported_after_the_registration_is_announced(self):
+        """The player sends a paused song only after the connection, so the first answer can be too early."""
+        def register(label, session=SESSION):
+            return self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3, label=label, session=session)
+        self.volume_callbacks()
+        other = SESSION + 0x400
+        self.assertEqual(register(4) + register(6, other), [(4, 15, 0x31, b"\1\0"), (6, 15, 0x31, b"\1\0")])
+        self.m.settings(paused=True)
+        self.assertEqual(self.m.work(), [], "no song yet")
+        self.m.track(b"One", seconds=100)
+        self.m.settings()
+        self.assertEqual(self.m.work(), [], "a song that is about to play")
+        self.m.settings(paused=True)
+        self.assertEqual(self.m.work(), [(4, 13, 0x31, b"\1\2"), (6, 13, 0x31, b"\1\2")])
+        self.assertEqual([r[3] for r in register(4)], [b"\1\2"])
+        self.m.settings(paused=True)
+        self.assertEqual((self.m.work(), self.m.play_state(9)), ([], []), "already known")
+        self.assertEqual(self.m.play_state(7), [(4, 13, 0x31, b"\1\1")])
+
     def test_the_clock_follows_the_player(self):
         """A lost connection hides the pause from the module, but the player reports it on the next one."""
         self.m.track(b"One", seconds=100)

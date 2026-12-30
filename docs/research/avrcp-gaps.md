@@ -23,7 +23,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 2,072 of its 6,532 bytes free, `trace` has 1,112.
+The module patch has 1,992 of its 6,532 bytes free, `trace` has 1,032.
 
 ## Faults in what is served
 
@@ -90,18 +90,21 @@ up to 250 ms later, corrects it. With 4.3 seconds stored, the emulator sends the
 ends during a song. A 94-second song at 8 seconds reads 94 of 94 ten minutes later, and paused. The patch stops the clock in the disconnect handler (`0xbf04bca0`).
 With two receivers connected, the position of the other one stops too.
 **Hypothesis:** this is what happened in the capture. A song that had played to its end would look the same, and so would the
-[missing pause report](#paused-songs) of the first player patch, which also left the clock running. The capture described in [STATUS.md](STATUS.md) would narrow it down.
+[missing pause report](#paused-songs), which also leaves the clock running. The capture described in [STATUS.md](STATUS.md) would narrow it down.
 
 ### Paused songs
 
 A fault of the player patch. **Confirmed** (code read and emulator): the engine's state byte (`0x20090c`) is 0 stopped, 1 paused, 2 playing, 3 seeking and
-4 fast forward or rewind. The first version took 4 for paused and did nothing in state 1. A receiver that connected during a pause got nothing from the player,
-other changes waited, and fast forward was reported as a pause.
+4 fast forward or rewind. The build on the spare unit takes 4 for paused and does nothing in state 1. A receiver that connects during a pause gets nothing from the player,
+other changes wait, and fast forward is reported as a pause.
 
-The sender runs in every state but stopped, and only state 1 counts as paused. The pause handler is the only code that sets it (`0x1a0b1a10`), so a song
+The patch fixes this. The sender runs in every state but stopped, and only state 1 counts as paused. The pause handler is the only code that sets it (`0x1a0b1a10`), so a song
 has always been read by then.
 
-On the spare unit, which has the first version, a connection during a pause looked right. **Hypothesis:** the module still had the song from an earlier
+A receiver can register for the play status before the player has sent the paused song. Its first answer is then "stopped", and the module sends the change to "paused"
+when the player reports the pause (**Confirmed**, emulator).
+
+On the spare unit, a connection during a pause looked right. **Hypothesis:** the module still had the song from an earlier
 connection. Pausing before the first connection after a restart would show it.
 
 ### Volume turned to zero

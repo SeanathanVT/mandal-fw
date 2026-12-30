@@ -187,6 +187,9 @@ static void tick(void *w)
 	if (changed & 1) send_changes(m->settings, SETTINGS_CHANGED);
 	if (changed & 2) send_changes(m->battery, BATTERY_CHANGED);
 	if (changed & 4) send_changes(m->start, TRACK_START);
+	/* A receiver that registered before the paused song arrived was told "stopped". */
+	for (i = 0; i < 2 && changed & 8 && m->known; i++)
+		if (m->status[i].sess && ((u8 *)m->status[i].sess)[148] == STOPPED) send_change(&m->status[i], PLAYBACK_STATUS);
 	for (i = 0; i < 2; i++) {
 		if (!m->position[i].sess) continue;
 		left = m->position[i].due - uptime();
@@ -248,6 +251,7 @@ static NOINLINE void settings_rx(struct meta *m, u8 v)
 	m->want = 0;
 	if (mode != m->mode) m->changed |= 1;
 	if (charge != m->charge) m->changed |= 2;
+	if (v & IS_PAUSED) m->changed |= 8;
 	m->mode = mode; m->charge = charge;
 	if (m->changed) work_submit(WORK_Q, m->tick, 0);
 }

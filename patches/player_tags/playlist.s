@@ -123,7 +123,7 @@ number:
 	.pool
 
 @ The last block of artist keys is written here. Stock never writes the last block of track numbers of a library with
-@ over 2,048 songs, and sorts by what an earlier scan left there. r0 to r3: the arguments of the write, r4: the song count.
+@ over 2,048 songs, and sorts by what an earlier scan left there. r0 to r3: the arguments of the write, r4: 8 bytes for each song in the block.
 	.section .p18041694, "ax"
 	.balign	4
 flush:

@@ -42,8 +42,15 @@ genre:
 @ Replaces the call of the parser. r1: the file kind. Returns 1 if the file was read.
 	.org	0x18
 parse:
-	push	{r4, r5, r6, r7, r8, r9, sl, lr}
-	sub	sp, #8
+	cmp	r1, #WAV
+	bhs	1f
+	cmp	r1, #APE
+	it	ne
+	cmpne	r1, #OGG
+	beq	1f
+	ldr	r2, =PARSERS		@ the other parsers get no extra stack frame, ID3v2.4 is the deepest of all
+	ldr	pc, [r2, r1, lsl #2]
+1:	push	{r4, r5, r6, r7, r8, r9, sl, lr}
 	ldr	r6, =FIELDS
 	ldr	r6, [r6]
 	mov	r4, r1
@@ -53,28 +60,25 @@ parse:
 	ldr	r0, [r2, r4, lsl #2]
 	blx	r0
 	mov	r8, r0
-	cmp	r4, #APE
-	it	ne
-	cmpne	r4, #OGG
-	bne	4f
 	movs	r4, #0			@ their texts are UTF-8, which the reader takes for the menu language's code page
 1:	adds	r0, r6, r4
 	ldrb	r0, [r0, #SIZES]
 	cbz	r0, 3f
 	ldr	r2, [r6, r4, lsl #2]
-	strd	r0, r2, [sp]
 	mov	r1, r2
 	movs	r3, #0
-2:	ldrb	r0, [r1], #1
-	orrs	r3, r0
-	cmp	r0, #0
+2:	ldrb	ip, [r1], #1
+	orr	r3, ip
+	cmp	ip, #0
 	bne	2b
 	cmp	r3, #0x80
 	blo	3f
 	subs	r1, r1, r2
 	subs	r1, #1
+	push	{r0, r2}
 	mov	r0, sp
 	bl	FROM_UTF8
+	add	sp, #8
 3:	adds	r4, #1
 	cmp	r4, #4
 	bne	1b
@@ -116,7 +120,6 @@ next:
 done:
 	movs	r0, #1
 return:
-	add	sp, #8
 	pop	{r4, r5, r6, r7, r8, r9, sl, pc}
 
 list:

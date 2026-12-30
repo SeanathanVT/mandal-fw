@@ -34,7 +34,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,460 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,540 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf09acf8` | The key map entry "key 42, short press: transmitter or receiver mode" is disabled |
@@ -95,8 +95,8 @@ player (human test).
 
 **Play status of a new connection.** The firmware takes the play state from the audio channel (`0xbf03ac38`) and drops it while no
 receiver is connected (`0xbf04cf94`), so every connection starts as "stopped", also with a paused song. The patch reports "paused"
-whenever a song is loaded and no sound is sent. The player should also report a pause, so that the position stops if the connection was lost
-during a song. Its first version [never did](avrcp-gaps.md#paused-songs). **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
+whenever a song is loaded and no sound is sent. The player also reports a pause ([avrcp-gaps.md](avrcp-gaps.md#paused-songs)), so that the position stops if the connection was lost
+during a song. **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
 "paused" in its first answer. In that capture the position was the song's full length (94 of 94 seconds), and stayed there
 when sound started again, until the next song. The likely cause is fixed since, in the emulator only: [avrcp-gaps.md](avrcp-gaps.md#wrong-position).
 
@@ -246,7 +246,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.
   Reading that byte on a running module would confirm it.
 - **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes, and
-  the notices at a new song take 228 of the work queue's 1,280 (`0xbf076d20`). Requests that
+  the notices take up to 264 of the work queue's 1,280 (`0xbf076d20`), 280 in `trace`. Requests that
   the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack.
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 309 bytes.

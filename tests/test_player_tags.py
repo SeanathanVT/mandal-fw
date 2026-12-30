@@ -418,6 +418,22 @@ class TestFormats(unittest.TestCase):
                 self.assertTrue(title == "Song.wav" or self.WANT[0].startswith(title), (size, title))
                 self.assertTrue(artist == "Unknown Artist" or "Mi6".startswith(artist), (size, artist))
 
+    def test_no_format_needs_more_stack_than_stock(self):
+        def deepest(app, apps, files):
+            used = []
+            for data, kind in files:
+                player = Player(app, apps[app])
+                player.uc.mem_write(STACK - 0x400, b"\xa5" * 0x400)
+                player.read_tags("x", data, kind)
+                used.append(len(bytes(player.uc.mem_read(STACK - 0x400, 0x400)).lstrip(b"\xa5")))
+            return max(used)
+
+        wav = [(riff(WAV_FORMAT, WAV_AUDIO, chunk), WAV) for chunk in (info_list(self.TAGS), id3_chunk(2, 0, self.TAGS), id3_chunk(4, 3, self.TAGS))]
+        accents = [(make(dict.fromkeys(TAGS, "é" * 28)), kind) for make, kind in ((ogg, OGG), (ape, APE))]
+        for app in READERS:
+            with self.subTest(app=app):
+                self.assertLessEqual(deepest(app, PATCHED_APPS, TestTitle.FILES + accents + wav), deepest(app, STOCK_APPS, TestTitle.FILES))
+
     def test_m4a_genre(self):
         for genre, want in (("Trip Hop", "Trip Hop"), (18, "Rock")):
             self.assertEqual(self.read(mp4(dict(TAGS, genre=genre)), M4A)[3], want)
