@@ -1,11 +1,12 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**. Long Bluetooth texts, non-Latin letters in Ogg and APE, and libraries of over 2,048 songs
+**It runs on one spare unit (2026-12-29)**. Long Bluetooth texts and non-Latin letters in Ogg and APE
 only pass their emulator tests.
 
 **Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
 tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
+With 2,200 other generated songs in 110 albums, albums 1, 103 and 110 are in track order. In the emulator, stock puts albums 103 to 110 in title order.
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:

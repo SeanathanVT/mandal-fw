@@ -50,7 +50,7 @@ Last updated: 2026-12-30 (The AVRCP metadata patch for the ATS2851 module is bui
 - **Thirteen faults in what a receiver gets are fixed in the patches** ([avrcp-gaps.md](avrcp-gaps.md#faults-in-what-is-served), 2026-12-30): among them the device type, the volume category, the phone role, buttons, the position, paused songs, a receiver turned down to zero and the [volume jump after a change on the receiver](avrcp-gaps.md#volume-changed-on-the-receiver). Both images run on the spare unit (2026-12-30), where the volume fix is confirmed with a Sonos.
 
 - **More file formats and large libraries** ([player-metadata.md](player-metadata.md#wav-m4a-ogg-and-ape), 2026-12-30): the patch reads the tags of WAV files, M4A genres as text, and accents in Ogg and APE, and
-  sorts libraries of over 2,048 songs. The formats work on the spare unit. Large libraries have emulator tests only. Opus files cannot be played at all.
+  sorts libraries of over 2,048 songs. Both work on the spare unit. Opus files cannot be played at all.
 
 - **The stock package can overwrite the touch controller's firmware** ([firmware-map.md](firmware-map.md#touch-controller-firmware), 2026-12-29): at startup the player writes `ctsxx.bin` to the chip when the versions differ, and the package holds an older version than the units. Images for flashing must be built with `--from-device`. This replaces the 2026-12-24 decision to build from the stock files by default.
 

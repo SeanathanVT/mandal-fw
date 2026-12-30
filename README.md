@@ -22,7 +22,7 @@ Compared with stock firmware 20250704. "Works" means it works on the test unit. 
 | Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Works |
 | Genre in M4A files | Often missing | Read from the file | Works |
 | Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Works with Western accents. Other alphabets are untested |
-| Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Untested |
+| Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Works |
 | Version in System Info | `AGP-M3-V1.0` | `MDL-` and the Mandal version, so you can tell it is installed | Works |
 
 Song lists change after the player rebuilds its music library.
