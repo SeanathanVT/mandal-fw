@@ -68,7 +68,12 @@ TRACE_CALLS = {
     0xBF012408: (0xBF05D8D0, "trace_get_volume"),
     0xBF0124C0: (0xBF05D920, "trace_set_volume"),
     0xBF010572: (0xBF00FA88, "trace_volume_event"),
+    0xBF062812: (0xBF07010C, "trace_hci"),
+    0xBF063190: (0xBF066824, "trace_code"),
 }
+# Pairing, in the `trace` image. With DISPLAY_YES_NO, receivers compare a code instead of refusing an unchecked pairing.
+IO_CAPABILITY, OLD_IO_CAPABILITY, DISPLAY_YES_NO = 0xBF0667B4, bytes.fromhex("0ab2609a"), bytes.fromhex("016aa0e8")  # li v0,1; jrc ra
+SHOW_CODE_CALL, CODE_HANDLER = 0xBF0631F8, 0xBF066824  # for a receiver with only a keyboard; stock would use a missing callback
 BSS_END_LITERAL, BSS_END = 0xBF073E14, 0xBFC2B53C
 GCC = ("-mabi=32 -EL -march=mips32r2 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
        "-fno-jump-tables -fno-builtin -fno-tree-loop-distribute-patterns -Os -Wall -Werror").split()
@@ -261,6 +266,8 @@ def patch_zephyr(stock, image):
     if image == "trace":
         for address, (function, wrapper) in TRACE_CALLS.items():
             put(address, jal(function), jal(symbols[wrapper]))
+        put(IO_CAPABILITY, OLD_IO_CAPABILITY, DISPLAY_YES_NO)
+        put(SHOW_CODE_CALL, jal(CODE_HANDLER), bytes.fromhex("00650065"))
     return bytes(out), sites, symbols
 
 

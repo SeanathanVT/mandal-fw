@@ -66,6 +66,10 @@ def stock_and_matrix():
     return mp.STOCK.read_bytes(), json.loads(mp.MATRIX.read_text())["columns"]
 
 
+def stock_and_matrix_image():
+    return mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
+
+
 class Module:
     """The patched image with only hardware, scheduler and allocator calls replaced."""
 
@@ -79,7 +83,7 @@ class Module:
         self.heap, self.live, self.acks, self.sent, self.uart = 0xBFC60000, 0, 0, [], []
         self.buffers, self.stored_name = True, b""
         self.free_pages(7)
-        self.guards, self.stubs = [], {}
+        self.guards, self.stubs, self.stub_calls = [], {}, []
         self.app, self.messages = 0xBF099ED8, []  # "main"
         self.now = 0
         self.write(TIMEOUTS, p32(TIMEOUTS) * 2)
@@ -167,6 +171,7 @@ class Module:
         elif address == 0xBF036544:  # receiver's Bluetooth address
             self._return(0xBFC7E600)
         elif address in self.stubs:
+            self.stub_calls.append((address, a0))
             self._return(self.stubs[address])
         elif address == 0xBF056150:  # settings store
             value = self.stored_name[:a2]
@@ -185,6 +190,14 @@ class Module:
         self.uc.reg_write(UC_MIPS_REG_RA, STOP | 1)
         self.uc.emu_start(function | 1, STOP, count=200000)
         assert self.uc.reg_read(UC_MIPS_REG_PC) & 0x1FFFFFFE == STOP & 0x1FFFFFFF, "did not return"
+
+    def pairing_log(self, code, data):
+        """Only the logger in front of the module's handler."""
+        event = 0xBFC70000
+        self.write(event, bytes([code, len(data)]) + data)
+        self.write(0xBFC70108, p32(event) + struct.pack("<HH", len(data) + 2, 64) + p32(event))
+        self.call(self.symbols["trace_hci"], 0xBFC70108, 2)
+        assert self.word(0xBFC70108) == event + 2, "the header stays in the buffer"
 
     def host(self, payload, at=0, command=0x31):
         """One player-to-module packet through the real command dispatcher."""
@@ -542,7 +555,7 @@ class TestUpdateFiles(unittest.TestCase):
         stock = mp.cipher_for(files, matrix).decrypt(files["zephyr.bin"][2])
         for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.KEY_42_RECEIVER_MODE, *mp.OTHER_ROLE_RECORDS, *mp.WANT_HANDS_FREE, mp.VENDOR_PTR, mp.OTHER_OPCODES, mp.PLAY_STATE_CALL, mp.SETTING_CALL, mp.SDP_FEATURES,
                         mp.CONTROLLER_FEATURES, mp.DEVICE_CLASS, mp.PASS_THROUGH_PTR, mp.DISCONNECTED_PTR, mp.SDP_RECORD_PTR, mp.SDP_RECORD_COUNT,
-                        mp.BSS_END_LITERAL, *mp.TRACE_CALLS):
+                        mp.BSS_END_LITERAL, *mp.TRACE_CALLS, mp.IO_CAPABILITY, mp.SHOW_CODE_CALL):
             other = bytearray(stock)
             other[address - mp.BASE] ^= 1
             with self.assertRaisesRegex(SystemExit, "unexpected bytes at %#x" % address):
@@ -573,7 +586,8 @@ class TestUpdateFiles(unittest.TestCase):
                 0xBF06F5DC: ("3e18a616", "00650065"), 0xBF06F5F4: ("3e18d116", "00650065"), 0xBF06F5FA: ("3e18db16", "00650065"),
                 0xBF0377D6: ("8a34", "006c"), 0xBF038AD0: ("ba35", "006d"), 0xBF09ACFC: ("00000004", "00000000"),
                 0xBF04C15C: ("a961", "0065")}
-        for image, sites in (("dump", app), ("meta", app | meta), ("trace", app | meta)):
+        trace = {0xBF0667B4: ("0ab2609a", "016aa0e8"), 0xBF0631F8: ("3e18099a", "00650065")}
+        for image, sites in (("dump", app), ("meta", app | meta), ("trace", app | meta | trace)):
             zephyr = mp.build(*stock_and_matrix(), image, 0x70701)[1]
             self.assertEqual(len(zephyr), len(stock))
             self.assertEqual(zephyr[0xDFE4:0xDFE8].hex(), "20e80065")
@@ -582,7 +596,7 @@ class TestUpdateFiles(unittest.TestCase):
                     self.assertEqual(zephyr[case + 6:case + 0x16], b"\0\x65" * 8)
             rest = bytearray(zephyr)
             code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x12B58, 0x12B6E), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82), (0x45B40, 0x45B44), (0xB2468, 0xB246C), (0xB2824, 0xB2828)] * (image != "dump")
-            code += [(0x4BF1C, 0x4BF20), (0x12408, 0x1240C), (0x124C0, 0x124C4), (0x10572, 0x10576)] * (image == "trace")
+            code += [(0x4BF1C, 0x4BF20), (0x12408, 0x1240C), (0x124C0, 0x124C4), (0x10572, 0x10576), (0x62812, 0x62816), (0x63190, 0x63194)] * (image == "trace")
             for start, end in code:
                 rest[start:end] = stock[start:end]
             for address, (before, after) in sites.items():
@@ -1588,6 +1602,61 @@ class TestTrace(unittest.TestCase):
             self.volume_calls()
         self.assertEqual(self.events()[2:], [("receiver answers", 1, "SetAbsoluteVolume REJECTED, error 1")] + [
             ("player reads volume", 1, "128"), ("player sets volume", 1, "77, result 0"), ("volume to player", 1, "33")] * 2)
+
+    def pairing_event(self, code, data, receiver_can=1, initiator=True):
+        """One controller event through the module's own handler. Returns the opcode and the data of its answer, or None."""
+        event, buf, conn, answer = 0xBFC70000, 0xBFC70100, 0xBFC70200, 0xBFC70300
+        self.m.write(event, bytes([code, len(data)]) + data)
+        self.m.write(buf, bytes(8) + p32(event) + struct.pack("<HH", len(data) + 2, 64) + p32(event))
+        self.m.write(conn, bytes(128))
+        self.m.write(conn + 4, p32(initiator << 5))
+        self.m.write(conn + 9, [2])
+        self.m.write(conn + 86, [receiver_can, 4])
+        self.m.write(answer, bytes(8) + p32(answer + 32) + struct.pack("<HH", 0, 64) + p32(answer + 32) + bytes(64))
+        self.m.write(0xBFC7C000 + 24, p32(buf))
+        self.m.stub_calls = []
+        uc = self.m.uc
+        uc.reg_write(UC_MIPS_REG_SP, 0xBFC7C000)
+        uc.reg_write(UC_MIPS_REG_S0, event)
+        # connection lookup, transmitter mode, command buffer, send, connection release
+        with mock.patch.object(self.m, "stubs", {0xBF066628: conn, 0xBF056EA0: 1, 0xBF061D78: answer, 0xBF061F44: 0, 0xBF067214: 0,
+                                                 0xBF06783C: 0, 0xBF061D4C: 0}):
+            uc.emu_start(0xBF06280A | 1, 0xBF062718, count=20000)
+        sent = [a0 for address, a0 in self.m.stub_calls if address == 0xBF061F44]
+        return (sent[0], self.m.read(answer + 32, self.m.word(answer + 12) & 0xFFFF)) if sent else None
+
+    ADDRESS = bytes.fromhex("a1b2c3d4e5f6")
+
+    def test_the_player_can_compare_a_code(self):
+        self.assertEqual(self.pairing_event(0x31, self.ADDRESS), (0x42B, self.ADDRESS + bytes([1, 0, 5])))
+
+    def test_the_stock_module_cannot(self):
+        self.m = Module(stock_and_matrix_image())
+        self.assertEqual(self.pairing_event(0x31, self.ADDRESS), (0x42B, self.ADDRESS + bytes([3, 0, 4])))
+
+    def test_a_code_is_accepted(self):
+        for receiver_can in (0, 1, 3):  # display only, display and yes/no, nothing
+            self.assertEqual(self.pairing_event(0x33, self.ADDRESS + struct.pack("<I", 123456), receiver_can)[0], 0x42C, receiver_can)
+
+    def test_a_receiver_with_only_a_keyboard_gets_no_answer(self):
+        self.assertIsNone(self.pairing_event(0x3B, self.ADDRESS + struct.pack("<I", 123456), 2))
+
+    def test_pairing_is_logged_without_an_avrcp_message(self):
+        code = struct.pack("<I", 123456)
+        self.pairing_event(0x31, self.ADDRESS)
+        self.pairing_event(0x32, self.ADDRESS + bytes([1, 0, 5]))
+        self.pairing_event(0x33, self.ADDRESS + code)
+        self.m.pairing_log(0x36, b"\x05" + self.ADDRESS)
+        self.m.pairing_log(0x18, self.ADDRESS + b"\xaa" * 16 + b"\x08")
+        self.m.pairing_log(0x03, b"\x04" + bytes(2) + self.ADDRESS + bytes(2))
+        self.m.pairing_log(0x05, b"\x00\x40\x00\x13")
+        self.m.pairing_log(0x13, bytes(5))  # not about pairing
+        self.assertEqual([(kind, text) for kind, _, text in self.events()], [("pairing", text) for text in (
+            "asked what the player can do", "receiver can: display and yes/no, wants 5", "code to compare", "pairing ended, error 0x05",
+            "new key, type 8", "connection, error 0x04", "disconnected, reason 0x13")])
+        text = module_trace.render(*self.log())
+        for secret in (self.ADDRESS, code, b"\xaa" * 4):
+            self.assertNotIn(secret.hex(), text)
 
     def test_play_state(self):
         self.m.avrcp(0x10, b"\x03")

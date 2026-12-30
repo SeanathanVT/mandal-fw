@@ -54,6 +54,7 @@ Stock sends no song info at all. What you see also depends on what your device c
 
 ### Not possible yet
 
+- The player does not pair with a Kia, with or without Mandal. The likely cause: the car wants you to compare a code, and the player does not show one.
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
 - Albums with similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990", are listed as one album, as in stock.

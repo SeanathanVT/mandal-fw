@@ -23,7 +23,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 1,976 of its 6,532 bytes free, `trace` has 1,032.
+The module patch has 1,976 of its 6,532 bytes free, `trace` has 792.
 
 ## Faults in what is served
 
@@ -181,6 +181,21 @@ keep the old list of services until it is paired again. A car does not need the 
 hands-free service and works with cars.
 
 ## Found, not fixed
+
+### Pairing code
+
+A Kia does not pair, with the stock image or the patched one (human test, 2026-12-30). The player lists the car and reports a failed pairing after 2 to 3 seconds. The car stays
+in its pairing screen and shows nothing. When other devices pair with it, it shows a six-digit code to compare.
+
+**Confirmed** (six pairings in the `btmon` captures, and code read): the player announces that it has no display and no input (IO capability 3) and does not ask for protection
+against interception (requirement 4). Both follow from the missing callbacks for the code (`0xbf0667b4`, pointer at `0xbfc28f08`). The module can compare codes, but its command "pin code"
+to the player only prints a line, and `btengine.ap` has no known message for it.
+
+**Hypothesis:** the car refuses a pairing without a code comparison. A pairing with the [`trace` image](avrcp-module-patch.md#changes-in-trace), which announces a display and a yes/no input, would confirm it.
+Its log shows the step and the error otherwise.
+
+Plan, if confirmed: the player shows the code and asks. `bt.ap` has a question box with a text made at run time (`0x18101040`). Open: whether it can appear while the player
+connects, and whether the answer arrives before the receiver gives up.
 
 ### Volume on connecting
 

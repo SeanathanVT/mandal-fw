@@ -3,7 +3,7 @@
 
 Needs the `trace` image from tools/module_patch.py running on the module, and the
 same kind of link as tools/module_dump.py. Never writes to the module. The log is
-lost when the module restarts. It holds no song text and no addresses.
+lost when the module restarts. It holds no song text, addresses, keys or codes.
 
 Usage: module_trace.py AA:BB:CC:DD:EE:FF OUT
 """
@@ -18,8 +18,12 @@ import module_dump
 
 MAGIC, ENTRIES, ENTRY = b"MNDT", 96, struct.Struct("<IBB10s")
 KINDS = ("receiver asks", "receiver answers", "module sends", "player reads volume", "player sets volume",
-         "volume to player", "new song tags", "play state")
-OUT = 2
+         "volume to player", "new song tags", "play state", "pairing")
+OUT, PAIRING = 2, 8
+STEPS = {3: "connection", 5: "disconnected, reason 0x%02x", 6: "authentication", 8: "encryption", 0x16: "PIN wanted",
+         0x17: "stored key wanted", 0x18: "new key, type %d", 0x31: "asked what the player can do", 0x33: "code to compare",
+         0x36: "pairing ended", 0x3B: "code to type on the receiver"}
+ABILITIES = {0: "display", 1: "display and yes/no", 2: "keyboard", 3: "nothing"}
 TYPES = {0: "CONTROL", 1: "STATUS", 3: "NOTIFY", 8: "NOT IMPLEMENTED", 9: "ACCEPTED", 10: "REJECTED", 12: "STABLE",
          13: "CHANGED", 15: "INTERIM"}
 PDUS = {0x10: "GetCapabilities", 0x11: "ListPlayerApplicationSettingAttributes", 0x12: "ListPlayerApplicationSettingValues",
@@ -67,7 +71,21 @@ def read_log(send, receive):
     return now, {n: e for n, e in log.items() if n >= total - ENTRIES}
 
 
+def describe_step(data):
+    code, value = data[:2]
+    if code == 0x32:
+        return "receiver can: %s, wants %d" % (ABILITIES.get(value, value), data[3])
+    text = STEPS.get(code, "event %#x" % code)
+    if "%" in text:
+        return text % value
+    if code in (3, 6, 8, 0x36):
+        return text + (", error 0x%02x" % value if value else ", ok")
+    return text
+
+
 def describe(kind, data):
+    if kind == PAIRING:
+        return describe_step(data)
     if kind > OUT:
         value = {3: "%d" % data[0], 4: "%d, result %d" % (data[0], data[1]), 5: "%d" % data[0], 7: "%d" % data[0]}
         return value.get(kind, "")

@@ -25,7 +25,7 @@ need the [player patch](player-metadata.md#bluetooth-messages).
 |---|---|---|
 | `dump` | Stock plus a flash read-out over Bluetooth | Backup, read by [`tools/module_dump.py`](../../tools/module_dump.py) |
 | `meta` | Stock plus track metadata | The feature |
-| `trace` | `meta` plus a log of AVRCP and volume messages | [Diagnosis](#changes-in-trace), read by [`tools/module_trace.py`](../../tools/module_trace.py) |
+| `trace` | `meta` plus a log of pairing, AVRCP and volume messages, and a test of the [pairing code](avrcp-gaps.md#pairing-code) | [Diagnosis](#changes-in-trace), read by [`tools/module_trace.py`](../../tools/module_trace.py) |
 | `stock` | Vendor code, version code raised | Removes the others again |
 
 The version code must be higher than the installed one, or the updater skips the file (`0xbf0306ce`).
@@ -291,14 +291,26 @@ Cover art is not possible with this patch: the player's commands carry only text
 
 ## Changes in `trace`
 
-Everything in `meta`, and calls at four more places go through a logger: every outgoing AVRCP message (`0xbf04bf1c`),
-the player reading and setting the volume (`0xbf012408`, `0xbf0124c0`), and volume events to the player (`0xbf010572`).
+Everything in `meta`, and calls at five more places go through a logger: every outgoing AVRCP message (`0xbf04bf1c`),
+the player reading and setting the volume (`0xbf012408`, `0xbf0124c0`), volume events to the player (`0xbf010572`), and
+events of the Bluetooth controller (`0xbf062812`), of which it keeps connections, pairing steps and their error codes.
 Incoming AVRCP messages, new tags and play states are logged in the patch's own handlers. Buttons and commands of other companies are not logged.
 
-The log keeps the last 96 entries in RAM, 1,544 bytes, allocated at the first AVRCP message. Volume and tag events before
-that message are not logged. A restart clears it. An entry holds a time, the message type and its first 8 parameter
-bytes. It holds no song text, addresses or keys. Repeated messages raise a counter. A GetElementAttributes request
+The log keeps the last 96 entries in RAM, 1,544 bytes, allocated at the first connection, pairing step or AVRCP message. Volume and tag events before
+that are not logged. A restart clears it. An entry holds a time, the message type and its first 8 parameter
+bytes. It holds no song text, addresses, keys or codes. Repeated messages raise a counter. A GetElementAttributes request
 with the identifier `MNDT` plus an entry number returns up to 15 entries.
+
+The image also tests the [pairing code](avrcp-gaps.md#pairing-code):
+
+| Where | Change |
+|---|---|
+| `0xbf0667b4` | The module announces a display and a yes/no input, and asks for protection against interception |
+| `0xbf063190` | A code to compare is accepted without asking. The user sees it on the receiver only |
+| `0xbf0631f8` | A code to type on the receiver is ignored, so a receiver with only a keyboard does not pair. The original code would use a missing callback |
+
+**The comparison protects only if the player shows the code**, so this is a test and not for normal use. A receiver takes the pairing for a checked one. The stock
+player accepts pairings without a check too. **Confirmed** (emulator): the module's own handlers give these answers, and receivers without a display still pair.
 
 **Confirmed** (spare unit, 2026-12-29): it installs with version code `0x70705`, logs a Sonos session, and reports the name
 `AGPTEK M3PL`. The log is read back from a laptop.

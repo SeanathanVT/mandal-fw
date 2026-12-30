@@ -1,7 +1,8 @@
-/* Diagnostic image: meta plus a log in RAM of AVRCP messages, volume commands and play states.
+/* Diagnostic image: meta plus a log in RAM of pairing steps, AVRCP messages, volume commands and play states.
+ * It also tells receivers that the player can compare a pairing code, and accepts every code.
  * Request: GetElementAttributes with identifier "MNDT" + big-endian entry number.
  * Reply: that number, the clock and the entry count, big-endian, then up to PAGE entries.
- * The log holds no song text and no addresses. Read by tools/module_trace.py. */
+ * The log holds no song text, addresses, keys or codes. Read by tools/module_trace.py. */
 #define TRACE
 #define vendor meta_vendor
 #define meta_rx meta_store
@@ -15,11 +16,14 @@
 #define get_volume FN(int,0xbf05d8d0,int)
 #define set_volume FN(int,0xbf05d920,int,int)
 #define send_volume_event FN(void,0xbf00fa88,int)
+#define pull FN(u8*,0xbf07010c,void*,int)
+#define accept_code FN(int,0xbf066318,u8*)
+#define old_code FN(void,0xbf066824,u8*,u32)
 #define ENTRIES 96
 #define PAGE 15 /* keeps the reply within the size of a dump.c reply */
 struct entry { u32 ms; u8 kind, count, data[10]; };
 struct trace { u32 total, reading; struct entry e[ENTRIES]; };
-enum { COMMAND_IN, RESPONSE_IN, OUT, VOLUME_GET, VOLUME_SET, VOLUME_EVENT, TAGS, PLAY_STATE };
+enum { COMMAND_IN, RESPONSE_IN, OUT, VOLUME_GET, VOLUME_SET, VOLUME_EVENT, TAGS, PLAY_STATE, PAIRING };
 
 /* A polling receiver repeats the same few messages, so repeats raise a counter, but never across
  * a new song, a play state or a volume command, whose order in the log matters. */
@@ -44,7 +48,7 @@ static NOINLINE void add_event(int kind, int a, int b)
 	if (m) add(m->trace, kind, data);
 }
 
-/* Only AVRCP messages allocate, so that a module without a connection keeps its memory for an upgrade. */
+/* Only AVRCP messages and pairing steps allocate, so that a module without a connection keeps its memory for an upgrade. */
 static NOINLINE struct trace *get_trace(void)
 {
 	struct meta *m = get_meta();
@@ -91,6 +95,31 @@ int play_state(u8 *sess, int state)
 {
 	add_event(PLAY_STATE, state, 0);
 	return meta_play_state(sess, state);
+}
+
+/* Replaces the call that takes the header off every controller event. s holds a data pointer first.
+ * Logs the event code and at most three bytes that are no address, key or code. */
+u8 *trace_hci(u8 **s, int n)
+{
+	u8 *p = *s, code = p[0], data[10]; int at = 0, i;
+	if (code == 3 || code == 6 || code == 8 || code == 0x36) at = 2; /* status */
+	else if (code == 5) at = 5; /* reason */
+	else if (code == 0x18) at = 24; /* key type */
+	else if (code == 0x32) at = 8; /* abilities, out-of-band data, requirements */
+	else if (code != 0x16 && code != 0x17 && code != 0x31 && code != 0x33 && code != 0x3b) return pull(s, n);
+	for (i = 0; i < 10; i++) data[i] = 0;
+	data[0] = code;
+	for (i = 0; at && i < (code == 0x32 ? 3 : 1) && at + i < p[1] + 2; i++) data[1 + i] = p[at + i];
+	add(get_trace(), PAIRING, data);
+	return pull(s, n);
+}
+
+/* shortcut: the user sees the code on the receiver only, until the player can show it and ask. */
+void trace_code(u8 *conn, u32 code)
+{
+	if (conn[86] != 1) { old_code(conn, code); return; } /* no comparison: accepted as in stock */
+	conn[88] = 4; /* the method: compare */
+	accept_code(conn);
 }
 
 static NOINLINE void send_page(void *sess, u32 from)
