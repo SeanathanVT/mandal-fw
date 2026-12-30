@@ -227,7 +227,9 @@ to a phone that has already said yes would confirm it.
 
 **Confirmed** (human test, 2026-12-30, version code `0x70715`): the player and a car show the same code, and yes on both sides pairs them. The car reconnects after it is turned off and on.
 
-Not tested: no answer on the player, and a pairing that the other side starts.
+**Confirmed** (human test, 2026-12-30, version code `0x70716`): without an answer on the player, the box closes and the player keeps working.
+
+Not tested: a pairing that the other side starts.
 
 **Confirmed** (human test and `avrcp-debug` log, 2026-12-30): a Bluetooth speaker, which announces no display and no input, still pairs with version code `0x70712`.
 

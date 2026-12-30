@@ -15,6 +15,7 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Tags from WAV files, and genres from M4A and older MP3 files
 - Accents in Ogg and APE files are shown correctly
 - Damaged or half-downloaded songs no longer freeze the player
+- Longer artist, album and genre names in the lists
 
 **On your Bluetooth speaker, headphones or car**
 

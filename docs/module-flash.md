@@ -80,8 +80,8 @@ python3 tools/module_patch.py dump work/module/dump.hex --version-code 0x70701
 sha256sum work/module/dump.hex
 ```
 
-The tool refuses any other vendor image. A different compiler
-version can change the hash of the output.
+The tool refuses any other vendor image. A different compiler version gives a file with another hash: GCC 14.1.1 and 16.2.1 do for
+`avrcp`. **Do not flash a file from a compiler that has not passed the tests above.**
 
 Compare it with the backup read [through the board](research/module-recovery.md#order-on-the-spare-unit):
 
@@ -121,9 +121,9 @@ it before the player starts.
    sha256sum work/module/dump.hex /run/media/$USER/*/BTUPG.HEX
    ```
 
-3. Restart the player without the card and without a USB cable. Then insert the card. If an upgrade starts by
-   itself, continue at item 5.
-4. Open Bluetooth, turn it on, choose **BT Upgrade**, and confirm `BTUPG.HEX`.
+3. Restart the player without the card and without a USB cable. Turn Bluetooth off and on again. Without that, the spare unit refused
+   several upgrades, for an unknown reason. Then insert the card. If an upgrade starts by itself, continue at item 5.
+4. Open Bluetooth, choose **BT Upgrade**, and confirm `BTUPG.HEX`.
 5. Wait for 100% and the result message. If the upgrade failed or was refused, do not restart yet.
 6. Take the card out and look for `BTUPG.HEX` on the laptop. The player should delete it after a successful
    upgrade and keep it after a failed one. If it is still there, delete it.

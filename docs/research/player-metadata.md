@@ -263,7 +263,7 @@ Japanese ones three. With the patch, titles from UTF-8 ID3 tags, M4A and APE sti
 In the library of the stock player, UTF-16 leaves 12 letters of an artist, album or genre. ID3v2.4 UTF-8, FLAC, M4A and WMA tags are
 stored the same way. Tags in one-byte text get 27 letters.
 
-**Confirmed** (emulator, not tried on a player): with the patch, the scan stores these names as one-byte text, so 27 letters fit, or 17 of a genre from UTF-16.
+**Confirmed** (emulator and spare unit, 2026-12-30): with the patch, the scan stores these names as one-byte text, so 27 letters fit, or 17 of a genre from UTF-16.
 A letter that is not ASCII ends the name if more than 12 letters come before it. Otherwise the name stays in UTF-16, with 12 letters.
 With 2,240 random songs in ten tag formats, some of them damaged, the order, the groups and the rest of each record are the same as without this change.
 The reader writes the longer text to bytes `0x38` to `0xf4` of the record, which are filled in only later, so the scan needs no other memory.
