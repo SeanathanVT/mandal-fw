@@ -52,6 +52,7 @@ VENDOR_PTR, OLD_VENDOR = 0xBF0B2450, 0xBF04C2B5
 UART_CASES, UART_CASE_LEN = {0xBF012B34: "meta_rx", 0xBF012B58: "position_rx"}, 0x16
 PLAY_STATE_CALL, OLD_PLAY_STATE = 0xBF04CFA2, 0xBF04C7AC
 PASS_THROUGH_PTR, OLD_PASS_THROUGH = 0xBF0B2468, 0xBF04BF99
+OTHER_OPCODES = 0xBF04C15C  # the branch that drops a frame with an unknown AV/C opcode
 DISCONNECTED_PTR, OLD_DISCONNECTED = 0xBF0B2824, 0xBF04BCA1
 SDP_FEATURES, CONTROLLER_FEATURES = 0xBF0B00A4, 0xBF0B05A0
 DEVICE_CLASS = 0xBF059F98
@@ -255,6 +256,7 @@ def patch_zephyr(stock, image):
         put(KEY_42_RECEIVER_MODE, struct.pack("<II", 42, 0x04000000), struct.pack("<II", 42, 0))
         put(SDP_RECORD_PTR, struct.pack("<I", OLD_SDP_RECORD), struct.pack("<I", symbols["target_record"]))
         put(SDP_RECORD_COUNT, bytes.fromhex("056a"), bytes.fromhex("086a"))  # li v0, number of attributes
+        put(OTHER_OPCODES, bytes.fromhex("a961"), bytes.fromhex("0065"))  # to pass_through, which refuses it
         put(BSS_END_LITERAL, struct.pack("<I", BSS_END), struct.pack("<I", BSS_END + 4))
     if image == "trace":
         for address, (function, wrapper) in TRACE_CALLS.items():

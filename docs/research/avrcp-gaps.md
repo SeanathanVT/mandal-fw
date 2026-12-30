@@ -5,10 +5,10 @@ This is a code reading. Four gaps found are built since: the play status after c
 [shuffle and repeat](avrcp-module-patch.md#shuffle-and-repeat), the [battery status](avrcp-module-patch.md#battery-status),
 and the [notices for the start and end of a song, the system status and the song list](avrcp-module-patch.md#notices-at-a-new-song).
 
-Seven [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The fixes have not run on a player yet.
-More findings are [not fixed](#found-not-fixed), each with a tested change or a reason to leave it.
+Eleven [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The fixes have not run on a player yet.
+More findings are [not fixed](#found-not-fixed), each with a reason to leave it.
 
-Date: 2026-12-29. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
+Date: 2026-12-30. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
 Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 
 ---
@@ -23,12 +23,12 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 2,104 of its 6,532 bytes free, `trace` has 1,160.
+The module patch has 2,072 of its 6,532 bytes free, `trace` has 1,112.
 
 ## Faults in what is served
 
 Found by sending whole frames through the module's receive function (`0xbf04c098`) in the emulator, and by reading the `btmon` captures.
-The seven in this table are fixed in the patches and pass the emulator tests. No fix has run on a player yet.
+The eleven in this table are fixed in the patches and pass the emulator tests. No fix has run on a player yet.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
@@ -39,6 +39,10 @@ The seven in this table are fixed in the patches and pass the emulator tests. No
 | Every button is accepted | Stock | A receiver is told that rewind or mute worked | Not implemented, for all but the five that work |
 | Commands of other companies are answered as AVRCP | Stock and patch | Wrong answer to a vendor's own command | Not implemented |
 | The position is wrong at two moments | Patch | See [below](#wrong-position) | One line in each patch |
+| Nothing is sent during a pause | Patch | No song info for a receiver that connects then | [Paused songs](#paused-songs) |
+| The receiver's volume jumps back from zero | Stock | Mute is undone once per connection | [Volume turned to zero](#volume-turned-to-zero) |
+| No answer to an unknown AV/C opcode | Stock | The receiver has to wait for its timeout | [Not implemented](#malformed-commands) |
+| A parameter length beyond the end of the frame is accepted | Stock and patch | A damaged command is answered as a whole one | [Invalid parameter](#malformed-commands) |
 
 ### Volume category
 
@@ -85,8 +89,33 @@ up to 250 ms later, corrects it. With 4.3 seconds stored, the emulator sends the
 **After a reconnect**, one capture shows a paused song at 94 of 94 seconds. **Confirmed** (emulator): the module's clock runs on when the connection
 ends during a song. A 94-second song at 8 seconds reads 94 of 94 ten minutes later, and paused. The patch stops the clock in the disconnect handler (`0xbf04bca0`).
 With two receivers connected, the position of the other one stops too.
-**Hypothesis:** this is what happened in the capture. A song that had played to its end would look the same, and so would the player's
-[missing pause report](#paused-songs), which also leaves the clock running. The capture described in [STATUS.md](STATUS.md) would narrow it down.
+**Hypothesis:** this is what happened in the capture. A song that had played to its end would look the same, and so would the
+[missing pause report](#paused-songs) of the first player patch, which also left the clock running. The capture described in [STATUS.md](STATUS.md) would narrow it down.
+
+### Paused songs
+
+A fault of the player patch. **Confirmed** (code read and emulator): the engine's state byte (`0x20090c`) is 0 stopped, 1 paused, 2 playing, 3 seeking and
+4 fast forward or rewind. The first version took 4 for paused and did nothing in state 1. A receiver that connected during a pause got nothing from the player,
+other changes waited, and fast forward was reported as a pause.
+
+The sender runs in every state but stopped, and only state 1 counts as paused. The pause handler is the only code that sets it (`0x1a0b1a10`), so a song
+has always been read by then.
+
+On the spare unit, which has the first version, a connection during a pause looked right. **Hypothesis:** the module still had the song from an earlier
+connection. Pausing before the first connection after a restart would show it.
+
+### Volume turned to zero
+
+A fault of the stock player. **Confirmed** (code read and emulator): the first time in a connection that the receiver reports volume 0, the player sends its
+last level back (`0x10f316`). The rule is meant for a receiver that starts at 0, but the flag for it (`0x10e529`) is cleared only by a 0. A receiver that is
+turned down to 0 later, or muted, gets its old volume back once. This needs a receiver that reports its volume.
+
+The patch clears the flag at the first level, whatever it is. A receiver that starts at 0 still gets the player's level.
+
+### Malformed commands
+
+**Confirmed** (emulator): the stock module gives no answer to an unknown AV/C opcode, and AVRCP commands were answered even if their stated parameter length was
+longer than the frame. The patch answers "not implemented" and "invalid parameter". Android rejects both. All receiver commands in the captures have the right length.
 
 ### Phone, headset and Bluetooth speaker roles
 
@@ -129,27 +158,6 @@ hands-free service and works with cars.
 
 ## Found, not fixed
 
-### Paused songs
-
-A fault of the player patch. **Confirmed** (code read and emulator): the engine's state byte (`0x20090c`) is 0 stopped, 1 paused, 2 playing, 3 seeking and
-4 fast forward or rewind. The patch takes 4 for paused and does nothing in state 1.
-
-- A receiver that connects during a pause gets no tags, no position and no paused flag from the player until the song plays again. On the
-  spare unit it looked right. **Hypothesis:** the module still had the song from an earlier connection. Pausing before the first connection after a restart would show it.
-- Shuffle, repeat and battery changes wait until the song plays again.
-- Fast forward and rewind are reported as a pause, which stops the module's clock.
-
-A changed sender, 8 bytes different, fixes the tags, the position and the paused flag in the emulator: it runs in every state but stopped, and only state 1 counts as paused.
-
-### Volume turned to zero
-
-A fault of the stock player. **Confirmed** (code read and emulator): the first time in a connection that the receiver reports volume 0, the player sends its
-last level back (`0x10f316`). The rule is meant for a receiver that starts at 0, but the flag for it (`0x10e529`) is cleared only by a 0. A receiver that is
-turned down to 0 later, or muted, gets its old volume back once. This needs a receiver that reports its volume.
-
-Clearing the flag at the first level, whatever it is, fixes this in the emulator. The new code takes 22 of the 30 bytes of the old one. A receiver that starts at 0
-still gets the player's level.
-
 ### Volume on connecting
 
 **Confirmed** (captures, `trace` logs and code read): the player sends its own volume with SetAbsoluteVolume as soon as AVRCP connects. The status bar code of each app
@@ -169,8 +177,6 @@ The player has one level for headphones, speaker and Bluetooth.
 
 | Command | Answer | Specification | Android | Plan |
 |---|---|---|---|---|
-| Unknown AV/C opcode | None | Not implemented | Rejects it | Build |
-| Parameter length longer than the frame | Answered | Invalid | Rejects it | Build |
 | Position notice with interval 0 | Accepted | The interval is greater than 0 | Accepts it | Leave: a refusal could cost a car its progress bar |
 | Song attributes for an identifier other than 0 | The current song | Other values are reserved | Accepts it | Leave |
 | Wrong command type | Answered as usual | Not implemented | Accepts it | Leave |
@@ -179,9 +185,6 @@ The player has one level for headphones, speaker and Bluetooth.
 | UNIT INFO | Company `0x0003e0`, the Bluetooth ID of Actions | An IEEE company ID | Its own ID | Leave: there is no ID for this player |
 | Frame for another profile | Right error, label of an earlier frame | The label of the command | Not checked | Leave |
 | AVCTP fragment bits | Ignored | Matters only for commands over 672 bytes | Not checked | Leave |
-
-The two to build take 32 bytes in `meta` and 48 in `trace`, plus one instruction at `0xbf04c15c`. With them, 102 of the 103 module tests pass. The other one lists every
-changed byte and needs the new site. All receiver commands in the captures have the right length.
 
 ## Player list on a browsing channel
 
@@ -202,8 +205,8 @@ The only mandatory feature still missing. It needs a second L2CAP channel in Enh
 - Timers and spare memory are already in use by the patch.
 
 Work: the feature reply, channel configuration, one frame in flight with checksum, acknowledgement and resend, then GetFolderItems for the
-player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. That is 192 bytes too many for
-`meta` and 1,136 for `trace`. The draft has not run, and fixes usually add code, so the
+player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. That is 224 bytes too many for
+`meta` and 1,184 for `trace`. The draft has not run, and fixes usually add code, so the
 finished code probably needs more room (**Hypothesis**). The draft carries its own copy of the service record, which the patch already has.
 
 Risk: once the module announces the mode, a receiver may ask for it on another channel, where the stock code would accept and then fail. The

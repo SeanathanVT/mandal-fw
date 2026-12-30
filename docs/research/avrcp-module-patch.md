@@ -34,7 +34,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,428 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,460 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf09acf8` | The key map entry "key 42, short press: transmitter or receiver mode" is disabled |
@@ -47,6 +47,7 @@ The version code must be higher than the installed one, or the updater skips the
 | `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0011` (category 1, player, with application settings). **Hypothesis:** some Controllers need it before they ask for metadata |
 | `0xbf0b05a0` | Controller SDP SupportedFeatures `0x0001` to `0x0002`: category 2, the role that [sends the volume](avrcp-gaps.md#volume-category) |
 | `0xbf0b2468` | The button pointer goes to `pass_through`, which refuses [buttons that do nothing](avrcp-gaps.md#buttons) |
+| `0xbf04c15c` | Frames with an unknown AV/C opcode also reach `pass_through`, which refuses them |
 | `0xbf0b2824` | The disconnect pointer goes to `disconnected`, which stops the [module's clock](avrcp-gaps.md#wrong-position) first |
 | `0xbf059f98` | Class of Device `0x2f042c` (VCR) to `0x28041c` (portable audio player), [see below](#device-type) |
 | `0xbf045b2e`, `0xbf045b40` | The Target's service record has eight attributes instead of five, [see below](#service-record) |
@@ -66,7 +67,8 @@ Every request gets an answer:
 | Continue and abort (`0x40`, `0x41`) | Rejected, invalid parameter: no reply is ever split |
 | SetAbsoluteVolume (`0x50`) | Rejected, invalid command: the [volume is the receiver's](avrcp-gaps.md#volume-category) |
 | Buttons | Play, stop, pause, next and previous are accepted. Others are not implemented |
-| Commands with another company's ID | Not implemented |
+| Commands with another company's ID, and unknown AV/C opcodes | Not implemented |
+| A parameter length longer than the frame | Rejected, invalid parameter |
 | Character sets (`0x17`) | Rejected, invalid command, as on a Pixel 4 (Koensayr, Trace 33). Support is optional, and text is always UTF-8 |
 | Anything else | Rejected, invalid command |
 
@@ -94,7 +96,7 @@ player (human test).
 **Play status of a new connection.** The firmware takes the play state from the audio channel (`0xbf03ac38`) and drops it while no
 receiver is connected (`0xbf04cf94`), so every connection starts as "stopped", also with a paused song. The patch reports "paused"
 whenever a song is loaded and no sound is sent. The player should also report a pause, so that the position stops if the connection was lost
-during a song, but it [never does](avrcp-gaps.md#paused-songs). **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
+during a song. Its first version [never did](avrcp-gaps.md#paused-songs). **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
 "paused" in its first answer. In that capture the position was the song's full length (94 of 94 seconds), and stayed there
 when sound started again, until the next song. The likely cause is fixed since, in the emulator only: [avrcp-gaps.md](avrcp-gaps.md#wrong-position).
 
@@ -110,7 +112,7 @@ when sound started again, until the next song. The likely cause is fixed since, 
 - Until the first report, the module answers with the player's defaults: repeat all, shuffle off.
 - The player's fourth repeat mode plays the start of each song. AVRCP has no repeat value for it, so the player reports it as off. Any
   change by a receiver ends it.
-- The player takes a choice only while a song plays. One made [during a pause](avrcp-gaps.md#paused-songs) waits until the song plays again.
+- The player takes a choice while a song plays or is paused. One made while it is stopped waits for the next song.
 - Both images are needed. With the older player image, a receiver's choice is accepted but has no effect.
 - The player's own screens follow a change by a receiver ([how, and the limits](player-metadata.md#shuffle-and-repeat-on-the-players-screens)).
 

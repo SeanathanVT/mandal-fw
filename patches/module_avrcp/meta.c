@@ -442,6 +442,7 @@ static NOINLINE void not_implemented(void *sess, const u8 *p, u32 inlen)
 void pass_through(void *sess, u8 *in, int is_rsp)
 {
 	u8 *p = *(u8 **)(in + 8); u32 inlen = *(u16 *)(in + 12), key = inlen < 5 ? 9 : (p[3] & 0x7f) - 0x44;
+	if (p[2] != 0x7c) { if (!is_rsp) not_implemented(sess, p, inlen); return; } /* any other opcode */
 	if (!is_rsp && (p[0] || key > 8 || !(1 << key & 0x187))) not_implemented(sess, p, inlen);
 	else old_pass_through(sess, in, is_rsp);
 }
@@ -461,6 +462,7 @@ void vendor(void *sess, u8 *in, int is_rsp)
 	/* Another company's command, not the Bluetooth SIG's */
 	if (!is_rsp && inlen >= 6 && (p[3] << 16 | p[4] << 8 | p[5]) != 0x1958) { not_implemented(sess, p, inlen); return; }
 	if (!is_rsp && inlen >= 10) {
+		if ((u32)(p[8] << 8 | p[9]) > inlen - 10) { answer(sess, p[6], REJECTED, INVALID_PARAMETER); return; }
 		switch (p[6]) {
 		case 0x10: *(u16 *)((u8 *)sess + 128) = (2 << ADDRESSED_PLAYER) - (1 << PLAYBACK_STATUS); break; /* 1 to 11 */
 		case 0x31:

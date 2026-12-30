@@ -1,7 +1,8 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**, apart from genres from ID3v2.2 files, disc order and long Bluetooth texts, which only pass their emulator tests.
+**It runs on one spare unit (2026-12-29)**, apart from genres from ID3v2.2 files, disc order, long Bluetooth texts,
+WAV tags, M4A genres, accents in Ogg and APE, and libraries of over 2,048 songs, which only pass their emulator tests.
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:
@@ -51,7 +52,7 @@ text to UTF-8 (`0x1a1718a0`) and hands it to `btengine.ap` ([bluetooth.md](bluet
 5. **Similar names merge.** Each list groups by the first 8 bytes of its own field, ignoring case. The album list looks at the album name alone: "Greatest Hits 1980"
    and "Greatest Hits 1990" become one album, and so do equal names by two artists. "The Beatles" and "The Beatles Revival Band" become one artist.
 6. **Songs after number 2,048 lose their track number.** The scan writes the track numbers in blocks and never writes the last, partial one (end of `0x18041234`).
-   In a library of 2,200 songs, 16 albums play in title order. With 2,040 songs, none does. The patch does not change this.
+   In a library of 2,200 songs, 16 albums play in title order. With 2,040 songs, none does.
 
 The order of faults 1 and 2 matters: with only the title fixed, those albums would play in alphabetical order.
 
@@ -71,6 +72,10 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x4270`, `0x19d16`-`0x1b340` | The reader's spare field (`TENC`, `TEN`) reads the disc number: `TPOS`, `TPA`, `DISC`, `DISCNUMBER` |
 | `playlist.ap` | `0x40a4` | New sort number: track number, plus 36 for each disc after the first |
 | `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
+| `playlist.ap` | `0x4328`, `0x4694`, `0x820` | The last block of track numbers is written too, so libraries of over 2,048 songs sort correctly |
+| `playlist.ap` | `0x41aa` | The scan reads the tags of WAV files |
+| all four | `0x154e0`, `0x380e0`, `0x1c0e0`, `0x238e0` | [Tags of WAV files, M4A genres as text, and accents in Ogg and APE](#wav-m4a-ogg-and-ape) (480 bytes) |
+| `btengine.ap` | `0x3314` | A receiver that is [turned down to zero](avrcp-gaps.md#volume-turned-to-zero) stays there |
 | `mengine.ap` | `0x5a90` | Every way to start a song reads its tags, also resuming at a position. A start from the beginning clears the [last stored time](avrcp-gaps.md#wrong-position) |
 | `mengine.ap` | `0x7800` | New sender: tags, track number, number of tracks, play position, the shuffle and repeat settings, and the battery status |
 | `mengine.ap` | `0x7aa0` | New text converter with [higher limits](#text-limits), which sends only whole characters, and the code that takes over a receiver's shuffle and repeat choice |
@@ -106,7 +111,7 @@ The stock sender (`0x1a171600`) runs only when a song starts from its beginning 
 - sends the elapsed time after the tags (0 for a song that starts from its beginning), and when it differs by more than 2 seconds from the last check, as after a seek.
 - sends up to 40 bytes of genre, then the numbers ([format](avrcp-module-patch.md#compared-with-the-specification)).
   Each number has one byte; above 255 none is sent. The stock sender cuts the genre at 8 to 10 characters.
-- sends shuffle, repeat, pause ([wrongly](avrcp-gaps.md#paused-songs)) and the battery status with the tags and after each change ([format](avrcp-module-patch.md#shuffle-and-repeat)).
+- sends shuffle, repeat, [pause](avrcp-gaps.md#paused-songs) and the battery status with the tags and after each change ([format](avrcp-module-patch.md#shuffle-and-repeat)).
 - stores a receiver's shuffle and repeat choice where the settings menu's own message does (`0x20093b`, `0x20093c`, handler `0x1a091a3c`). The
   engine reads both when a song ends (`0x1a0b1ae8`).
 - passes that choice on to the player's own screens, [see below](#shuffle-and-repeat-on-the-players-screens).
@@ -169,7 +174,7 @@ image needs its own approval.
 
 ## Formats
 
-**Confirmed** (stock reader in the emulator). Title means the tag that is read before the file name replaces it.
+**Confirmed** (stock and patched readers in the emulator). The table shows the stock reader. Title means the tag that is read before the file name replaces it.
 
 | Format | Title, artist, album | Genre | Track number |
 |---|---|---|---|
@@ -178,28 +183,38 @@ image needs its own approval.
 | MP3, ID3v1 | Yes | Yes | Yes |
 | MP3, APEv2 tag only | No | No | No |
 | FLAC | Yes | Yes | Yes |
-| Ogg Vorbis | Yes, but non-ASCII text is garbled | Yes | No |
+| Ogg Vorbis | Yes, but non-ASCII text is garbled. Fixed by the patch | Yes | No |
 | Ogg Opus | Not playable: the player has no decoder and no entry for the file type | - | - |
-| APE | Yes, but non-ASCII text is garbled | Yes | Yes |
-| M4A, AAC | Yes | Only as a number (`gnre`), not as text (`©gen`) | Yes |
+| APE | Yes, but non-ASCII text is garbled. Fixed by the patch | Yes | Yes |
+| M4A, AAC | Yes | Only as a number (`gnre`), not as text (`©gen`). Fixed by the patch | Yes |
 | WMA | Yes | Yes | Yes |
-| WAV | No, never opened for tags | No | No |
+| WAV | No, never opened for tags. Fixed by the patch | No. Fixed by the patch | No. Fixed by the patch |
 
 ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropped. Of several artists, the first is kept.
 
-### Possible improvements
+### WAV, M4A, Ogg and APE
 
-**Confirmed** (prototypes in the emulator). None is in the patch, and none has run on a player.
+[`formats.s`](../../patches/player_tags/formats.s) adds these to each copy of the reader. It sits in the unused end of the MP4 parser's bank,
+and the bank's size in the table grows from `0x4e0` to `0x6c0`. The largest stock bank in the same memory has `0x75c`.
 
-| Improvement | Result | Size | Limits and risks |
-|---|---|---|---|
-| M4A genre as text | Works in all four apps | Together with WAV | Small |
-| WAV tags | Title, artist, album, genre and track number from `INFO` and `id3` chunks. Damaged files end cleanly | 560 bytes in each of the four apps | `INFO` text in UTF-8 loses its accents. The jump to the end of a big file takes time at the song start, not measured |
-| Accents in Ogg and APE | Right in all four apps | 72 bytes more | The code bank is then nearly full |
-| Track numbers above 2,048 songs | Right at 2,040, 2,050 and 2,200 songs | 40 bytes in `playlist.ap` | Small |
-| Similar names kept apart | No merged and no divided album in random libraries of up to 2,060 songs | About 700 bytes in `playlist.ap` | Large change. Up to one more read per song in groups of similar names. Accented names in UTF-16 are still compared by 12 letters. An album tagged `[Disc 1]` and `[Disc 2]` splits in two |
+- **WAV:** title, artist, album, genre and track number from `INFO` (`INAM`, `IART`, `IPRD`, `IGNR`, `ITRK` or `IPRT`) and `id3` chunks, before or
+  after the sound. The first text found for a field stays. The search ends after 32 chunks.
+- **WAV texts** in `INFO` have no declared character set and are read in the code page of the menu language, so UTF-8 accents there come out wrong.
+- **Unknown file types** are opened as well, and keep their file name.
+- **M4A:** `©gen` is read in the same way as `gnre`.
+- **Ogg and APE:** a field with a non-ASCII character is converted from UTF-8.
 
-All need a library rebuild to show in the lists. The artist must not become part of the album comparison, because that would divide compilations.
+**Not measured:** the time at the start of a big WAV file with its tags after the sound. The reader jumps there, and how fast the player does that is unknown.
+
+**Confirmed** (emulator): in `music.ap`, `playlist.ap` and `mainmenu.AP`, a FLAC, Ogg or APE title that fills the reader's 64-byte line gets one stray character at its end.
+The fix for it is in `mengine.ap` only.
+
+### Possible improvement
+
+**Confirmed** (prototype in the emulator, not in the patch): similar names can be kept apart, with no merged and no divided album in random libraries of up to
+2,060 songs. It needs about 700 bytes in `playlist.ap` and up to one more read per song in groups of similar names. Accented names in UTF-16 are still
+compared by 12 letters, and an album tagged `[Disc 1]` and `[Disc 2]` splits in two. The artist must not become part of the comparison, because
+that would divide compilations.
 
 ## Text limits
 

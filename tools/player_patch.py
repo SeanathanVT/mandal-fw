@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Patch the player's own apps: song titles from tags, albums in track order, and full song
-info for Bluetooth receivers.
+"""Patch the player's own apps: song titles from tags, tags of WAV files, albums in track order,
+and full song info for Bluetooth receivers.
 
 Design and evidence: docs/research/player-metadata.md. Talks to no device.
 Needs the arm-none-eabi binutils.
@@ -44,6 +44,15 @@ READERS = {
     "mainmenu.AP": (0x175D4, 0x2410C, 0x2152C),
 }
 TITLE_LEN = 14
+# {app: (file offset and address of the reader's bank, SHIFT in formats.s, the same two of the MP4 parser's bank, file offset of its size)}
+FORMATS = {
+    "mengine.ap": (0xBC00, 0x1D091E00, 0, 0x15000, 0x1DAF6500, 0x211C),
+    "music.ap": (0x2A400, 0x1C0E2000, 0, 0x37C00, 0x1CAD0E00, 0x2110),
+    "playlist.ap": (0x17C00, 0x1C022000, 0x4C, 0x1BC00, 0x1C910E00, 0x2068),
+    "mainmenu.AP": (0x16C00, 0x1C102000, 0, 0x23400, 0x1CC10E00, 0x2188),
+}
+PARSER_LEN = 0x4E0
+PARSER_MAX = 0x75C  # the largest stock bank in the same memory
 # config.bin starts with 16 bytes, then (offset, size) pairs; setting.ap shows entry 0x94 as the version
 CONFIG = "config.bin"
 VERSION_ENTRY = 0x94
@@ -57,7 +66,8 @@ CODE = {
                                  ".p1d091f26": (0xBD26, 18)}),
     "music.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "setting.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
-    "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE)}),
+    "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE), ".p18041694": (0x4694, 28)}),
+    "btengine.ap": ("btengine.s", {".p0010f314": (0x3314, 32)}),
 }
 # {app: {file offset: (stock bytes, new bytes)}}
 DATA = {
@@ -75,6 +85,11 @@ DATA = {
     "music.ap": {0x3D56: (bytes.fromhex("80f19dd2"), bytes.fromhex("00f0b7f8")), 0x814: (struct.pack("<I", 0x6C8), struct.pack("<I", 0x6F4))},
     "setting.ap": {0x395C: (bytes.fromhex("80f150d4"), bytes.fromhex("00f0b4fa")), 0x814: (struct.pack("<I", 0x61C), struct.pack("<I", 0x6F4))},
     "playlist.ap": {
+        # Call flush in playlist.s, and add it to the size of its bank.
+        0x4328: (bytes.fromhex("00f093f9"), bytes.fromhex("00f0b4f9")),
+        0x820: (struct.pack("<I", 0x694), struct.pack("<I", 0x6B0)),
+        # Read the tags of WAV and unknown files too: bge to nop.
+        0x41AA: (b"\x20\xda", b"\x00\xbf"),
         # The reader's spare field becomes the disc number.
         0x19D16: (b"TENC", b"TPOS"),
         0x19D2F: (b"TEN", b"TPA"),
@@ -96,7 +111,7 @@ def require(ok, message):
         raise SystemExit("error: " + message)
 
 
-def assemble(source):
+def assemble(source, **symbols):
     """{section: bytes}. The code has no absolute references, so it needs no linker."""
     with tempfile.TemporaryDirectory() as tmp:
         obj, binary = str(Path(tmp) / "p.o"), Path(tmp) / "p.bin"
@@ -104,13 +119,29 @@ def assemble(source):
         def run(tool, *args):
             return subprocess.run(["arm-none-eabi-" + tool, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
 
-        run("as", "--fatal-warnings", str(SOURCES / source), "-o", obj)
+        run("as", "--fatal-warnings", *("--defsym=%s=%#x" % s for s in symbols.items()), str(SOURCES / source), "-o", obj)
         require("RELOCATION RECORDS" not in run("objdump", "-r", obj), source + " needs a linker")
         out = {}
         for name in re.findall(r"\.p[0-9a-f]{8}\b", run("objdump", "-h", obj)) or [".text"]:
             run("objcopy", "-O", "binary", "-j", name, obj, str(binary))
             out[name] = binary.read_bytes()
         return out
+
+
+def format_edits(name):
+    """{file offset: (stock bytes, new bytes)} that add formats.s to one copy of the tag reader."""
+    reader, reader_address, shift, parser, parser_address, size = FORMATS[name]
+    code = assemble("formats.s", READER=reader_address, PARSER=parser_address, SHIFT=shift)[".text"]
+    require(PARSER_LEN + len(code) <= PARSER_MAX, "formats.s is too large")
+    entry = parser_address + PARSER_LEN + 0x18
+    return {
+        size: (struct.pack("<I", PARSER_LEN), struct.pack("<I", PARSER_LEN + len(code))),
+        parser + PARSER_LEN: (bytes(len(code)), code),
+        parser + 0xDA: (bytes.fromhex("fff7a0ff"), bytes.fromhex("00f001fa")),  # bl to genre
+        reader + shift + 0xA6: (b"\x1f\xda", b"\x00\xbf"),  # do not skip WAV and unknown files: bge to nop
+        reader + shift + 0xCC: (bytes.fromhex("52f821008047"), bytes.fromhex("904700bf00bf")),  # blx r2, to parse
+        reader + shift + 0x2A4: (struct.pack("<I", reader_address + 0x314), struct.pack("<I", entry | 1)),
+    }
 
 
 def patch(name, stock):
@@ -130,6 +161,8 @@ def patch(name, stock):
         put(title, assemble("title.s")[".text"], TITLE_LEN)
         replace(utf8, *UTF8_BRANCH)
         replace(genre, b"XXX", b"TCO")
+        for offset, (old, new) in format_edits(name).items():
+            replace(offset, old, new)
     if name in CODE:
         source, places = CODE[name]
         for section, code in assemble(source).items():

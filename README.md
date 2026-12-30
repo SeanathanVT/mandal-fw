@@ -18,6 +18,10 @@ Compared with stock firmware 20250704. "Works" means it works on the test unit. 
 | Album order | Often alphabetical by file name | By track number | Works |
 | Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Untested |
 | Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Untested |
+| Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Untested |
+| Genre in M4A files | Often missing | Read from the file | Untested |
+| Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Untested |
+| Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Untested |
 | Version in System Info | `AGP-M3-V1.0` | `MDL-` and the Mandal version, so you can tell it is installed | Works |
 
 Song lists change after the player rebuilds its music library.
@@ -40,7 +44,8 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Buttons the player does not have | Rewind, fast forward and mute are refused. Stock reports them as done | Untested |
 | Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Untested |
 | Progress display | Regular position updates for devices that ask for them | Untested |
-| Connecting while paused | Shown as paused, not as stopped | Works if the song has played over Bluetooth before. Otherwise its info appears when you press play |
+| Connecting while paused | Shown as paused, not as stopped | Works if the song has played over Bluetooth before. Otherwise untested |
+| Muting your device | It stays muted. The stock player may turn it back up, once per connection | Untested |
 | Position after a new connection | The first song starts at 0, and a song that was cut off keeps its place | Untested |
 | Shuffle and repeat | Can be shown and changed from the device, if it has buttons for them. The player's own screen follows. A change starts with the next song | Works |
 | Battery | Normal, low, almost empty, charging or full, for devices that show it. Not a percentage | Untested |
@@ -49,8 +54,7 @@ Stock sends no song info at all. What you see also depends on what your device c
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
-- WAV files show their file name, because the player does not read their tags. Many M4A files show no genre.
-- If you mute your device or turn it down to zero, the player may turn it back up once per connection, as in stock.
+- Albums with similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990", are listed as one album, as in stock.
 
 Details and limits: [player](docs/research/player-metadata.md) and [Bluetooth](docs/research/avrcp-module-patch.md).
 

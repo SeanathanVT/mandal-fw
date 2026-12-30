@@ -10,6 +10,8 @@
 	.equ TRACK_NUMBER, 0x9a		@ set when the tag holds a number (M4A, WMA, ID3v1), else 0 or 0xffff
 	.equ DISC_TEXT, 0xf4		@ 8 of the 12 spare bytes at the end of the record
 	.equ TRACKS_PER_DISC, 36
+	.equ KEY_FILE, 0x2000c4
+	.equ TRACK_KEYS, 0x133000	@ one byte for each song, 2,048 at a time
 
 @ The scan fetches the file name into the title a second time. Do that only for an empty title.
 	.section .p18041004, "ax"
@@ -118,4 +120,19 @@ number:
 	b	1b
 2:	mov	r0, r5
 	pop	{r4, r5, pc}
+	.pool
+
+@ The last block of artist keys is written here. Stock never writes the last block of track numbers of a library with
+@ over 2,048 songs, and sorts by what an earlier scan left there. r0 to r3: the arguments of the write, r4: the song count.
+	.section .p18041694, "ax"
+	.balign	4
+flush:
+	push	{r4, lr}
+	bl	flush + 0x18041652 - 0x18041694
+	lsrs	r2, r4, #3
+	ldr	r1, =TRACK_KEYS
+	ldr	r0, =KEY_FILE
+	ldr	r0, [r0]
+	bl	flush + 0x18041652 - 0x18041694
+	pop	{r4, pc}
 	.pool

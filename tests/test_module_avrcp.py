@@ -540,7 +540,7 @@ class TestUpdateFiles(unittest.TestCase):
         raw, matrix = stock_and_matrix()
         files = mp.parse_aota(raw)
         stock = mp.cipher_for(files, matrix).decrypt(files["zephyr.bin"][2])
-        for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.KEY_42_RECEIVER_MODE, *mp.OTHER_ROLE_RECORDS, *mp.WANT_HANDS_FREE, mp.VENDOR_PTR, mp.PLAY_STATE_CALL, mp.SETTING_CALL, mp.SDP_FEATURES,
+        for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.KEY_42_RECEIVER_MODE, *mp.OTHER_ROLE_RECORDS, *mp.WANT_HANDS_FREE, mp.VENDOR_PTR, mp.OTHER_OPCODES, mp.PLAY_STATE_CALL, mp.SETTING_CALL, mp.SDP_FEATURES,
                         mp.CONTROLLER_FEATURES, mp.DEVICE_CLASS, mp.PASS_THROUGH_PTR, mp.DISCONNECTED_PTR, mp.SDP_RECORD_PTR, mp.SDP_RECORD_COUNT,
                         mp.BSS_END_LITERAL, *mp.TRACE_CALLS):
             other = bytearray(stock)
@@ -571,7 +571,8 @@ class TestUpdateFiles(unittest.TestCase):
         meta = {0xBF0B00A4: ("0200", "1100"), 0xBF0B05A0: ("0100", "0200"), 0xBF059F98: ("2c042f00", "1c042800"),
                 0xBF045B2E: ("056a", "086a"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf"),
                 0xBF06F5DC: ("3e18a616", "00650065"), 0xBF06F5F4: ("3e18d116", "00650065"), 0xBF06F5FA: ("3e18db16", "00650065"),
-                0xBF0377D6: ("8a34", "006c"), 0xBF038AD0: ("ba35", "006d"), 0xBF09ACFC: ("00000004", "00000000")}
+                0xBF0377D6: ("8a34", "006c"), 0xBF038AD0: ("ba35", "006d"), 0xBF09ACFC: ("00000004", "00000000"),
+                0xBF04C15C: ("a961", "0065")}
         for image, sites in (("dump", app), ("meta", app | meta), ("trace", app | meta)):
             zephyr = mp.build(*stock_and_matrix(), image, 0x70701)[1]
             self.assertEqual(len(zephyr), len(stock))
@@ -697,6 +698,18 @@ class TestMetadata(unittest.TestCase):
         for avc in ("01487c4400", "00487c7e0500195800 00", "00487c44", "00487c"):
             avc = bytes.fromhex(avc)
             self.assertEqual(self.m.receive(avc), ([b"\x92\x11\x0e\x08" + avc[1:]], []), avc.hex())
+
+    def test_unknown_opcodes(self):
+        for opcode in set(range(0x100)) - {0, 0x30, 0x31, 0x7C}:
+            avc = bytes([1, 0x48, opcode, 0x44, 0])
+            self.assertEqual(self.m.receive(avc), ([b"\x92\x11\x0e\x08" + avc[1:]], []), hex(opcode))
+            self.assertEqual(self.m.receive(b"\x0a" + avc[1:], is_response=1), ([], []), hex(opcode))
+
+    def test_parameters_longer_than_the_frame(self):
+        for pdu, params in ((0x20, bytes(8) + b"\1\0\0\0\1"), (0x30, b""), (0x31, b"\2" + bytes(4)), (0x10, b"\3"), (0x99, b"")):
+            for extra in (1, 0xFF00):
+                frame = bytes([1, 0x48, 0, 0, 0x19, 0x58, pdu, 0]) + struct.pack(">H", len(params) + extra) + params
+                self.assertEqual([parse(r) for r in self.m.frame(frame, 5, SESSION)], [(5, 10, pdu, b"\1")], (hex(pdu), extra))
 
     def test_short_frames(self):
         for opcode, size in itertools.product((0x7C, 0), range(3)):

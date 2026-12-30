@@ -4,7 +4,7 @@
 	.cpu cortex-m3
 	.thumb
 
-	.equ STATE, 0x20090c		@ 0 and 1 stopped, 2 playing, 3 seeking, 4 paused
+	.equ STATE, 0x20090c		@ 0 stopped, 1 paused, 2 playing, 3 seeking, 4 fast in either direction
 	.equ ELAPSED, 0x04		@ milliseconds, from STATE
 	.equ TOTAL_TIME, 0x14
 	.equ SHUFFLE, 0x2f		@ 0 or 0x10
@@ -86,8 +86,8 @@ tail:
 	bmi	2f
 	strb	r1, [r3, #FIELDS + SENT - STATE]
 	b	end
-2:	cmp	r2, #1
-	bne	end
+2:	cmp	r0, #0
+	beq	end
 	bl	update_far
 	b	end
 
@@ -480,8 +480,9 @@ report:
 	ldrb	r1, [r6, #SHUFFLE]
 	orrs	r0, r1
 	ldrb	r1, [r6]
-	and	r1, #4			@ paused
-	orr	r0, r0, r1, lsl #3
+	cmp	r1, #1			@ paused
+	it	eq
+	orreq	r0, #0x20
 	ldr	r2, =LINK
 	ldrb	r1, [r2, #CHARGER]
 	cbz	r1, 3f
