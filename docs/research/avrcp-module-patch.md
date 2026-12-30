@@ -24,7 +24,7 @@ need the [player patch](player-metadata.md#bluetooth-messages).
 | Image | Contents | Purpose |
 |---|---|---|
 | `dump` | Stock plus a flash read-out over Bluetooth | Backup, read by [`tools/module_dump.py`](../../tools/module_dump.py) |
-| `avrcp` | Stock plus track metadata | The feature |
+| `avrcp` | Stock plus song info, player settings, battery status, pairing codes, and the right device type and roles | The feature |
 | `avrcp-debug` | `avrcp` plus a log of pairing, AVRCP and volume messages | [Diagnosis](#changes-in-avrcp-debug), read by [`tools/module_trace.py`](../../tools/module_trace.py) |
 | `stock` | Vendor code, version code raised | Removes the others again |
 
@@ -34,7 +34,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,908 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 5,020 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf09acf8` | The key map entry "key 42, short press: transmitter or receiver mode" is disabled |
@@ -100,7 +100,7 @@ receiver is connected (`0xbf04cf94`), so every connection starts as "stopped", a
 whenever a song is loaded and no sound is sent. The player also reports a pause ([avrcp-gaps.md](avrcp-gaps.md#paused-songs)), so that the position stops if the connection was lost
 during a song. **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
 "paused" in its first answer. In that capture the position was the song's full length (94 of 94 seconds), and stayed there
-when sound started again, until the next song. The likely cause is fixed since, in the emulator only: [avrcp-gaps.md](avrcp-gaps.md#wrong-position).
+when sound started again, until the next song. The likely cause is fixed ([avrcp-gaps.md](avrcp-gaps.md#wrong-position)). **Confirmed** (spare unit, 2026-12-30): a song keeps its place over a reconnect.
 
 **A receiver whose AVRCP channel opens after the sound has started** misses the change to "playing". **Confirmed** (spare unit, 2026-12-30, version code `0x70713`, log of
 [`receiver_check.py`](../../tools/receiver_check.py)): the laptop was told "stopped" when it registered and "paused" when it asked during a song, and got no notice of the play status in that
@@ -249,7 +249,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
-- **Memory use is one allocation of 828 bytes**, kept until a restart, from the module's heap of 7 pages of
+- **Memory use is one allocation of 844 bytes**, kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
   the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.

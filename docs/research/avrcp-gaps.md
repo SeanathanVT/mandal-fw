@@ -23,7 +23,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 1,524 of its 6,532 bytes free, `avrcp-debug` has 340.
+The module patch has 1,512 of its 6,532 bytes free, `avrcp-debug` has 344.
 
 ## Faults in what is served
 
@@ -106,8 +106,8 @@ With two receivers connected, the position of the other one stops too.
 ### Paused songs
 
 A fault of the player patch. **Confirmed** (code read and emulator): the engine's state byte (`0x20090c`) is 0 stopped, 1 paused, 2 playing, 3 seeking and
-4 fast forward or rewind. The build on the spare unit takes 4 for paused and does nothing in state 1. A receiver that connects during a pause gets nothing from the player,
-other changes wait, and fast forward is reported as a pause.
+4 fast forward or rewind. The first builds took 4 for paused and did nothing in state 1. A receiver that connected during a pause got nothing from the player,
+other changes waited, and fast forward was reported as a pause.
 
 The patch fixes this. The sender runs in every state but stopped, and only state 1 counts as paused. The pause handler is the only code that sets it (`0x1a0b1a10`), so a song
 has always been read by then.
@@ -151,8 +151,8 @@ longer than the frame. The patch answers "not implemented" and "invalid paramete
 
 The stock module announces services that a music player does not have, and connects to a receiver as a phone. The patch stops both.
 A "speaker" here is a Bluetooth speaker that plays another device's music, not the player's built-in one. The amplifier and headphone settings are in the main
-firmware's `config.txt` (`SETTING_AP_ID_PA_OUTPUT_MODE`, `MFP_EARPHONE_DETECT_PIN`), which this patch does not touch. **Hypothesis:** the built-in speaker works as before; playing a
-song through it after the flash would confirm it.
+firmware's `config.txt` (`SETTING_AP_ID_PA_OUTPUT_MODE`, `MFP_EARPHONE_DETECT_PIN`), which this patch does not touch. **Confirmed** (spare unit, 2026-12-30): the built-in
+speaker and the headphone jack work as before.
 
 **Confirmed** (service records of the spare unit; the emulator returns the first six):
 
@@ -182,7 +182,7 @@ the removed records that mode is useless. **Confirmed** (code read): the change 
 (`0xbf09acf8`, a reading of 44 to 85), the input that also has [key 7](avrcp-module-patch.md#changes-in-avrcp). The patch disables the press. `btengine.ap` has no
 builder for the commands that select an input or send a key (`0x2e`, `0x2f`), so the player cannot ask for the mode.
 
-**Hypothesis:** nothing on the player depends on the phone role. Pairing, reconnecting and playback with the changed image would confirm it. A receiver that was paired before may
+**Confirmed** (spare unit, 2026-12-30): pairing, reconnecting and playback work without the phone role. A receiver that was paired before may
 keep the old list of services until it is paired again. A car does not need the role to show metadata: a [Koensayr](../koensayr-notes.md) Y1 announces no
 hands-free service and works with cars.
 
@@ -290,8 +290,8 @@ The only mandatory feature still missing. It needs a second L2CAP channel in Enh
 - Timers and spare memory are already in use by the patch.
 
 Work: the feature reply, channel configuration, one frame in flight with checksum, acknowledgement and resend, then GetFolderItems for the
-player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. That is 320 bytes too many for
-`avrcp` and 1,264 for `avrcp-debug`. The draft has not run, and fixes usually add code, so the
+player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. That is 784 bytes too many for
+`avrcp` and 1,952 for `avrcp-debug`. The draft has not run, and fixes usually add code, so the
 finished code probably needs more room (**Hypothesis**). The draft carries its own copy of the service record, which the patch already has.
 
 Risk: once the module announces the mode, a receiver may ask for it on another channel, where the stock code would accept and then fail. The
@@ -330,7 +330,5 @@ It needs all of the following, and none exists:
 ## Order
 
 Next is the player list, alone, with the previous module image ready as the way back.
-
-First, the images with the [fixed faults](#faults-in-what-is-served) have to run on the spare unit.
 
 After the player list, every mandatory item for a category 1 Target is served. In the logs so far, a Sonos does not ask for it. A laptop with BlueZ can test it.

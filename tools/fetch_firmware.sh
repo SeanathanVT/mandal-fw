@@ -10,11 +10,14 @@ cd "$(dirname "$0")/.."
 VENDOR='https://www.hommiehk.com/mbt-image/Download'
 MATRIX='https://raw.githubusercontent.com/scottmconway/ats2833-and-family-firmware-tools/b070989c1fd19a30b5fff8456e7071b98d3e5add/atstool/data/actions-cipher-matrix.json'
 
+part=
+trap 'rm -rf "$part"' EXIT
+
 ok() { echo "$2  $1" | sha256sum --check --status 2>/dev/null; }
 
 # fetch NAME SHA256 URL [MEMBER]: MEMBER is a pattern for the one file to take from the archive at URL.
 fetch() {
-    local out="firmware/$1" part
+    local out="firmware/$1"
     if ok "$out" "$2"; then echo "have $out"; return; fi
     if [ -e "$out" ]; then echo "error: $out exists and is another file" >&2; return 1; fi
     part=$(mktemp -d firmware/.fetch.XXXXXX)
@@ -24,7 +27,7 @@ fetch() {
     else
         mv "$part/download" "$part/file"
     fi
-    if ! ok "$part/file" "$2"; then echo "error: the download for $out has the wrong SHA-256" >&2; rm -rf "$part"; return 1; fi
+    if ! ok "$part/file" "$2"; then echo "error: the download for $out has the wrong SHA-256" >&2; return 1; fi
     mv "$part/file" "$out"
     rm -rf "$part"
     echo "got  $out"

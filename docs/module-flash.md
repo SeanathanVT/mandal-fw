@@ -263,7 +263,7 @@ and flash it as in step 3:
 
 ```bash
 python3 tools/module_check.py work/module/original.bin --fits work/module/dump.hex \
-  --restore work/module/original-2.hex --version-code 0x70704
+  --restore work/module/original-2.hex --version-code 0x70708
 ```
 
 This works only while the module still starts and accepts upgrades. Without a backup, the `stock` image

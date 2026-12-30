@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run_tests.sh: run every test in parallel, one job per class. A skipped test is a failure, because it means a missing input.
 #
-# Requirements: the files from tools/fetch_firmware.sh, both cross toolchains and unicorn (docs/module-flash.md, step 2).
+# Requirements: the files from tools/fetch_firmware.sh, the packages of docs/module-flash.md, step 2, and arm-none-eabi-binutils-cs.
 # Usage: bash tools/run_tests.sh [JOBS]
 set -euo pipefail
 

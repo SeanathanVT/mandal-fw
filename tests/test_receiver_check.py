@@ -295,5 +295,14 @@ class TestSongs(unittest.TestCase):
                     rc.main()
 
 
+class TestLog(unittest.TestCase):
+    def test_the_log_goes_to_work(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rc, "ROOT", Path(tmp)), mock.patch.object(rc, "run") as run, \
+                mock.patch.object(sys, "argv", ["receiver_check.py", "00:00:00:00:00:01", "services"]):
+            rc.main()
+            (log,) = Path(tmp).glob("work/receiver-*.log")
+            self.assertEqual((Path(run.call_args[0][0].log.name), run.call_args[0][1]), (log, ["services"]))
+
+
 if __name__ == "__main__":
     unittest.main()

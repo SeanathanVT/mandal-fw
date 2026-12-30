@@ -3,7 +3,7 @@
 
 The laptop acts as the receiver. Needs a paired and connected player with the patched images, the test songs in its
 library, and a bluetoothd whose AVRCP plugin is off (docs/module-flash.md, step 5). Never writes to the player's firmware.
-The log of all messages goes to receiver-<time>.log. It holds song texts, but no addresses, keys or codes.
+The log of all messages goes to work/receiver-<time>.log. It holds song texts, but no addresses, keys or codes.
 
 Usage: receiver_check.py songs DIR                    write the test songs
        receiver_check.py AA:BB:CC:DD:EE:FF [step ...]  steps: services buttons songs volume mute battery reconnect paused
@@ -18,6 +18,7 @@ import sys
 import time
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
 SIG, PID = b"\x00\x19\x58", b"\x11\x0e"
 END, START, POSITION, BATTERY, TRACK, STATUS, NOW, VOLUME = 3, 4, 5, 6, 2, 1, 9, 13
 STATES = {0: "stopped", 1: "playing", 2: "paused"}
@@ -415,7 +416,7 @@ def run(check, steps):
         print("\n===== Results")
         for name, ok, detail in check.results:
             print("%s  %s%s" % ({True: "PASS", False: "FAIL", None: "SKIP"}[ok], name, "  (%s)" % detail if detail and not ok else ""))
-        print("The full log is in " + check.log.name)
+        print("The full log is in %s" % check.log.name)
 
 
 def main():
@@ -423,7 +424,8 @@ def main():
         return write_songs(Path(sys.argv[2]))
     if len(sys.argv) < 2 or not re.fullmatch("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", sys.argv[1]) or set(sys.argv[2:]) - set(STEPS):
         raise SystemExit(__doc__)
-    with open(time.strftime("receiver-%H%M%S.log"), "x") as log:
+    (ROOT / "work").mkdir(exist_ok=True)
+    with open(ROOT / "work" / time.strftime("receiver-%H%M%S.log"), "x") as log:
         run(Check(sys.argv[1], log), sys.argv[2:] or list(STEPS))
 
 

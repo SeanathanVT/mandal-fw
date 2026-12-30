@@ -35,9 +35,10 @@ These work on the test unit; pairing with a code has only been tried with a lapt
 
 There is no release yet. You build both parts yourself on Linux and write them to the player, at your own risk. Do not use a player you need. The guides cover the test unit's stock version, 20250704.
 
-1. **Download the stock files**, checked by hash:
+1. **Download the stock files**, checked by hash. On Fedora:
 
    ```bash
+   sudo dnf install curl bsdtar
    bash tools/fetch_firmware.sh
    ```
 
@@ -68,7 +69,7 @@ All tools: [tools/README.md](tools/README.md). How the firmware works: [docs/res
 
 Questions, bug reports and test results from other players or cars are welcome as [issues](https://github.com/SeanathanVT/mandal-fw/issues). Give the version from System Info and the device you connected.
 
-For code, run the tests before you open a pull request. They run the patched firmware in emulators, and need the cross compilers from [step 2 of the module guide](docs/module-flash.md#2-build-the-images):
+For code, run the tests before you open a pull request. They run the patched firmware in emulators, and need the packages from [step 2 of the module guide](docs/module-flash.md#2-build-the-images) and `arm-none-eabi-binutils-cs`:
 
 ```bash
 bash tools/run_tests.sh

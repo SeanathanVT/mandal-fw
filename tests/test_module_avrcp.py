@@ -1744,7 +1744,7 @@ class TestTrace(unittest.TestCase):
     def events(self):
         return [(module_trace.KINDS[kind], count, module_trace.describe(kind, data)) for _, kind, count, data in self.log()[1].values()]
 
-    def test_metadata_works_as_in_meta(self):
+    def test_metadata_works_as_in_avrcp(self):
         self.m.track(b"So What", b"Kind of Blue", b"Jazz", b"Miles Davis", 545)
         self.assertEqual(self.m.attributes(), {1: b"So What", 2: b"Miles Davis", 3: b"Kind of Blue", 6: b"Jazz", 7: b"545000"})
         self.m.seconds(30)
