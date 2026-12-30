@@ -31,7 +31,7 @@ Found by sending whole frames through the module's receive function (`0xbf04c098
 The thirteen in this table are fixed in the patches and pass the emulator tests. Both images with the fixes run on the spare unit (2026-12-30): pairing, reconnecting,
 playback, tags, the player's volume buttons and the Sonos controls work, and so do the built-in speaker and the headphone jack.
 The buttons and the slider continue from a volume set on the Sonos. The other fixes have not been checked one by one on a unit.
-Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-volume-presses), are built and have not been on a unit.
+Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-volume-presses), are on the spare unit too. The code works there, and the volume presses still need a test in a Kia.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
@@ -66,7 +66,7 @@ The sender of SetAbsoluteVolume is a category 2 Controller. Table 4.5 excludes t
 The specification (6.13.2) expects the device that plays the sound to receive the command. The player's own registration for the receiver's volume is unchanged:
 in the emulator, a new level from the receiver still reaches the player.
 
-**Hypothesis:** with `0x0002`, as in the patch, BlueZ accepts the volume. A capture of the changed image would confirm it, and must show that a Sonos still does.
+**Confirmed** (human test, 2026-12-30, spare unit): with `0x0002`, as in the patch, BlueZ accepts the volume. One press on the player moved the laptop's level from 61 to 66. A Sonos still accepts it.
 
 ### Buttons
 
@@ -206,11 +206,20 @@ work. A laptop then asks to compare a code too. Without a code comparison, the c
 - **At any other time the module pairs as in stock**, without a check. This covers a receiver that starts the pairing, and a player without the patch.
 
 **A longer wait.** **Confirmed** (code read): after its own yes, the stock module waits 5 seconds for the other side's (`0xbf079a1a`, 16,000 clock ticks of
-312.5 microseconds, for LMP opcode 65, `DHkey_Check`), then drops the connection with reason `0x22`. In a capture and a `trace` log, three connections without an answer on the laptop ended
-5.6 to 7.2 seconds after the code appeared. The patch waits 21 seconds.
+312.5 microseconds, for LMP opcode 65, `DHkey_Check`), then drops the connection with reason `0x22`. The patch waits 21 seconds.
 
-**Confirmed** (emulator): each step above, with the original code of both chips around it. **Hypothesis:** the box works in the connect loop on the player, and a late answer still completes
-the pairing. A test on the spare unit would confirm both. The module's connection code (L2CAP) also sets timers of 20 and 60 seconds, and which one runs during a pairing is not traced.
+**It does not help with a laptop.** **Confirmed** (`btmon` capture, 2026-12-30): with the patch, a yes on the player and no answer on the laptop still ends with reason `0x22`, 6.1 seconds after the code
+appeared. Three connections with older images ended after 5.6 to 7.2 seconds. **Hypothesis:** the laptop's own Bluetooth controller gives up. All four cases are from the same laptop. A slow yes there
+to a phone that has already said yes would confirm it.
+
+**Confirmed** (emulator): each step above, with the original code of both chips around it. **Confirmed** (spare unit, 2026-12-30, module version code `0x70713`):
+
+- The player shows the code of a laptop, and yes on both sides pairs them.
+- A late yes on the player still pairs: 9.6 seconds after the code appeared, and 8.1 after the laptop's yes (`btmon` capture).
+- A no on the player ends the attempt, and the player keeps working.
+- A Sonos pairs without a question.
+
+Not tested with this image: a car, no answer on the player, and a pairing that the other side starts.
 
 **Confirmed** (human test and `trace` log, 2026-12-30): a Sonos, which announces no display and no input, still pairs with version code `0x70712`.
 

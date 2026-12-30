@@ -37,12 +37,12 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Track number | Sent, with the album's number of tracks if the song's tag has it, such as `3/12` | Works |
 | Song length and position | Sent, and right after you skip within a song | Works |
 | Connecting during a song | The current song is shown, not the one before it | Works |
-| Pairing with a code | When you connect from the player, it shows the six-digit code and asks if it is the one on your device. Stock shows no code, and some cars, such as a Kia, then refuse to pair | Untested |
+| Pairing with a code | When you connect from the player, it shows the six-digit code and asks if it is the one on your device. Stock shows no code, and some cars, such as a Kia, then refuse to pair | Works with a laptop. Untested in a car |
 | Bluetooth name | `AGPTEK M3PL` instead of `ZS285AH_TARNS` | Works |
 | Genre | Sent | Works |
 | Device type | Announced as a portable audio player. Stock says it is a video recorder, so some devices show the wrong icon | Untested |
 | Phone features | Not announced. Stock connects as a phone as well, so a car could list the player as one | Untested |
-| Volume from the player | Accepted by more devices. Some refuse the stock player's volume | Untested |
+| Volume from the player | Accepted by more devices. Some refuse the stock player's volume | Works |
 | Volume changed on your device | The player's volume buttons continue from there. With stock, the next press jumps back to the old volume | Works |
 | Volume steps | Each press of a volume button counts. With stock, a press can do nothing if your device rounds the volume | Untested |
 | Buttons the player does not have | Rewind, fast forward and mute are refused. Stock reports them as done | Untested |

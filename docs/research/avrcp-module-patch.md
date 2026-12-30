@@ -51,7 +51,7 @@ The version code must be higher than the installed one, or the updater skips the
 | `0xbf0b2824` | The disconnect pointer goes to `disconnected`, which stops the [module's clock](avrcp-gaps.md#wrong-position) and clears that receiver's notice registrations first |
 | `0xbf059f98` | Class of Device `0x2f042c` (VCR) to `0x28041c` (portable audio player), [see below](#device-type) |
 | `0xbf045b2e`, `0xbf045b40` | The Target's service record has eight attributes instead of five, [see below](#service-record) |
-| `0xbf079a1a` | The module waits 21 seconds, not 5, for the receiver's yes to a [pairing code](avrcp-gaps.md#pairing-code) |
+| `0xbf079a1a` | The module waits 21 seconds, not 5, for the receiver's yes to a [pairing code](avrcp-gaps.md#pairing-code). No effect seen with a laptop |
 | `0xbf05a814` | A volume goes to the nearest step, so [no press is lost](avrcp-gaps.md#lost-volume-presses) |
 | `0xbf073e14` | The startup clear covers 4 more bytes, `0xbfc2b53c`, which hold the patch's pointer |
 
@@ -272,7 +272,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   gets the text. Cause, limits and a player patch: [player-metadata.md](player-metadata.md).
 - **The second version of `meta` runs** (version code `0x70704`). The Sonos app shows title, artist and
   album; its web app shows no album. A laptop reads the play status and position from version code `0x70707`.
-- **Absolute volume works with a Sonos.** A laptop (BlueZ) [refuses it](avrcp-gaps.md#volume-category) from images before the category fix. In `trace` logs, the Sonos accepts every level the module sends within about 50 ms, and its iOS app
+- **Absolute volume works with a Sonos.** A laptop (BlueZ) [refuses it](avrcp-gaps.md#volume-category) from images before the category fix, and accepts it from later ones. In `trace` logs, the Sonos accepts every level the module sends within about 50 ms, and its iOS app
   follows the player's volume buttons. Its web app does not.
 - **With the images of 2026-12-29, a Sonos showed the first song late, together with its sound.** With those of 2026-12-30 (module version code
   `0x70711`), the sound starts after about 2 to 3 seconds, also after Bluetooth was turned off and on and after a restart (human test). Which change
