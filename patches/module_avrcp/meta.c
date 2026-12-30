@@ -91,10 +91,11 @@ const struct { u16 id; struct element value; } target_record[] = {
 /* The value of an AVRCP setting: 1 is off, repeat has 2 for one song and 3 for all, shuffle has 2 for on. */
 static u8 setting(u8 mode, u32 id) { return 1 + (id == REPEAT_ATTRIBUTE ? mode & REPEAT : mode / SHUFFLE); }
 
-/* A connection starts as stopped. With a song loaded and no sound, it is paused. */
+/* A connection starts as stopped, also if it opens after the sound has started. With a song loaded and no sound, it is paused. */
 static u8 play_status(u8 *sess)
 {
 	struct meta *m = META;
+	if (m && m->known && m->playing) sess[148] = PLAYING;
 	return sess[148] == STOPPED && m && m->known ? PAUSED : sess[148];
 }
 

@@ -1125,6 +1125,21 @@ class TestMetadata(unittest.TestCase):
             self.assertEqual(self.m.play_state(state), [])
         self.assertEqual(self.m.play_state(7), [(5, 13, 0x31, b"\1\1")])
 
+    def test_a_receiver_that_connects_during_a_song_is_told_it_plays(self):
+        """Its AVRCP channel can open after the sound has started. The firmware tells only open channels about that."""
+        def register(label, session):
+            return [r[3] for r in self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3, label=label, session=session)]
+        self.volume_callbacks()
+        late = SESSION + 0x400
+        self.m.play_state(7)
+        self.assertEqual(register(4, late), [b"\1\0"], "sound without a song")
+        self.m.track(b"One", seconds=100)
+        self.m.settings()
+        self.m.work()
+        self.assertEqual((self.m.play_status()[2], register(4, late)), (1, [b"\1\1"]))
+        self.m.settings(paused=True)
+        self.assertEqual(self.m.work() + self.m.play_state(9, late), [(4, 13, 0x31, b"\1\2")], "one notice")
+
     def test_a_pause_reported_after_the_registration_is_announced(self):
         """The player sends a paused song only after the connection, so the first answer can be too early."""
         def register(label, session=SESSION):

@@ -23,15 +23,20 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 1,624 of its 6,532 bytes free, `trace` has 440.
+The module patch has 1,604 of its 6,532 bytes free, `trace` has 420.
 
 ## Faults in what is served
 
 Found by sending whole frames through the module's receive function (`0xbf04c098`) in the emulator, and by reading the `btmon` captures.
 The thirteen in this table are fixed in the patches and pass the emulator tests. Both images with the fixes run on the spare unit (2026-12-30): pairing, reconnecting,
 playback, tags, the player's volume buttons and the Sonos controls work, and so do the built-in speaker and the headphone jack.
-The buttons and the slider continue from a volume set on the Sonos. The other fixes have not been checked one by one on a unit.
-Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-volume-presses), are on the spare unit too. The code works there, and the volume presses still need a test in a Kia.
+The buttons and the slider continue from a volume set on the Sonos.
+
+**Confirmed** (spare unit, 2026-12-30, module version code `0x70713`, [`receiver_check.py`](../../tools/receiver_check.py) on a laptop): rewind, fast forward, mute and volume buttons are refused, a muted
+receiver stays muted, the first song after a connection starts at 0, a song keeps its place over a reconnect, and a song that was paused before the first connection
+after a restart is shown as paused. Still open: the phone role. That run cannot tell, because the check misread empty answers.
+
+Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-volume-presses), are on the spare unit too. Both work there with a laptop, and still need a test in a Kia.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
@@ -109,8 +114,7 @@ has always been read by then.
 A receiver can register for the play status before the player has sent the paused song. Its first answer is then "stopped", and the module sends the change to "paused"
 when the player reports the pause (**Confirmed**, emulator).
 
-On the spare unit, a connection during a pause looked right. **Hypothesis:** the module still had the song from an earlier
-connection. Pausing before the first connection after a restart would show it.
+**Confirmed** (spare unit, 2026-12-30): a song paused before the first connection after a restart is shown as paused, with its title and position.
 
 ### Volume turned to zero
 
@@ -232,7 +236,9 @@ same step as 73, since both chips round down. Two of six presses in the log were
 The patch rounds to the nearest step in the module (`0xbf05a814`) and in the player (`0x1e8afbe0`), so 73 is on the step of 74 again. Both must round in the same way,
 or a press in the other direction is lost. **Confirmed** (emulator): all 128 volumes give the same step on both sides, and each of the player's levels comes back unchanged.
 
-**Hypothesis:** the module's scale has 31 steps, like the player's. That explains every press in the log. A log with the patch, in which every press is sent, would confirm it.
+**Confirmed** (spare unit, 2026-12-30): with a laptop that reports each level one lower, as the Kia does, all 12 of 12 presses are sent.
+
+**Hypothesis:** the module's scale has 31 steps, like the player's. That explains every press in both tests.
 
 ## Found, not fixed
 

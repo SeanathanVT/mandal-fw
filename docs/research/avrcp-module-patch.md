@@ -102,6 +102,11 @@ during a song. **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `b
 "paused" in its first answer. In that capture the position was the song's full length (94 of 94 seconds), and stayed there
 when sound started again, until the next song. The likely cause is fixed since, in the emulator only: [avrcp-gaps.md](avrcp-gaps.md#wrong-position).
 
+**A receiver whose AVRCP channel opens after the sound has started** missed the change to "playing". **Confirmed** (emulator): the patch told it "paused" for the whole
+song, while the position went on. The patch now answers "playing" when a song is loaded and its clock runs. On the spare unit (version code `0x70713`, without this fix),
+[`receiver_check.py`](../../tools/receiver_check.py) asked for a song that was already playing, and in the emulator it does the same only without the fix. **Hypothesis:** this is the same fault. The log of
+that test, or a test with the fix, would confirm it.
+
 ### Shuffle and repeat
 
 1. The player reports its settings with the tags and after each change: a position message (`0x32`) from `0xff00` on, a time that no
@@ -136,9 +141,9 @@ A receiver that registers for `BatteryStatusChanged` gets the player's battery s
 
 - The status comes with the [settings report](#shuffle-and-repeat), in the free bits 2, 3 and 6 of its low byte.
 - Until the first report, and with an older player image, the module answers "normal".
-- The player reports only while a song plays. AVRCP has no percentage.
+- The player reports only while a song is loaded. AVRCP has no percentage.
 
-Emulator tests only.
+**Confirmed** (spare unit, 2026-12-30, with a laptop): "full" on USB power, and "normal" after unplugging. The other values pass their emulator tests only.
 
 ### Notices at a new song
 
@@ -158,7 +163,8 @@ A new song completes up to five registrations, in this order: `TrackReachedEnd`,
 completes `TrackChanged`, then `NowPlayingContentChanged`, and the Sonos registers for both again. It asks for the tags once, 16 ms after
 the notices. A laptop (BlueZ) registers for the position as well, and gets position 0, `TrackChanged` and `NowPlayingContentChanged` in this
 order within 9 ms, at all four new songs of a `btmon` capture. The first song of two captures
-also got a notice with 4 seconds 56 to 59 ms later, and was back at 0 within another 26 ms ([cause and fix](avrcp-gaps.md#wrong-position)). The start and end notices pass their emulator tests only.
+also got a notice with 4 seconds 56 to 59 ms later, and was back at 0 within another 26 ms ([cause and fix](avrcp-gaps.md#wrong-position)). **Confirmed** (spare unit, 2026-12-30): at the end of a song, a laptop
+gets `TrackReachedEnd`, `TrackChanged`, `TrackReachedStart` and `NowPlayingContentChanged` in this order.
 
 ### Service record
 
