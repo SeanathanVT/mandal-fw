@@ -34,7 +34,8 @@ The buttons and the slider continue from a volume set on the Sonos.
 
 **Confirmed** (spare unit, 2026-12-30, module version code `0x70713`, [`receiver_check.py`](../../tools/receiver_check.py) on a laptop): rewind, fast forward, mute and volume buttons are refused, a muted
 receiver stays muted, the first song after a connection starts at 0, a song keeps its place over a reconnect, and a song that was paused before the first connection
-after a restart is shown as paused. Still open: the phone role. That run cannot tell, because the check misread empty answers.
+after a restart is shown as paused. With version code `0x70715`, the player announces no phone, headset or
+Bluetooth speaker service.
 
 Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-volume-presses), are on the spare unit too. Both work there with a laptop, and still need a test in a Kia.
 

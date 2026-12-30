@@ -105,7 +105,8 @@ when sound started again, until the next song. The likely cause is fixed since, 
 **A receiver whose AVRCP channel opens after the sound has started** misses the change to "playing". **Confirmed** (spare unit, 2026-12-30, version code `0x70713`, log of
 [`receiver_check.py`](../../tools/receiver_check.py)): the laptop was told "stopped" when it registered and "paused" when it asked during a song, and got no notice of the play status in that
 connection. The position went on. The patch takes "playing" from the player's report and the running clock, and sends the notice when the song or the report
-arrives after the registration (**Confirmed**, emulator). A test on the spare unit would confirm the fix there.
+arrives after the registration. **Confirmed** (spare unit, 2026-12-30, version code `0x70715`): the same laptop is told "stopped" when it registers, and gets the notice
+"playing" 20 ms after the first song's.
 
 ### Shuffle and repeat
 
@@ -143,7 +144,7 @@ A receiver that registers for `BatteryStatusChanged` gets the player's battery s
 - Until the first report, and with an older player image, the module answers "normal".
 - The player reports only while a song is loaded. AVRCP has no percentage.
 
-**Confirmed** (spare unit, 2026-12-30, with a laptop): "full" on USB power, and "normal" after unplugging. The other values pass their emulator tests only.
+**Confirmed** (spare unit, 2026-12-30, with a laptop): "normal", "external power" and "full" follow the charger, each with a notice. "Warning" and "critical" pass their emulator tests only.
 
 ### Notices at a new song
 
