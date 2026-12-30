@@ -210,7 +210,7 @@ The route to metadata is therefore a module firmware patch, scoped in
 module image has no backup, so a failed flash cannot be undone.
 
 AVRCP **absolute volume** works with a Sonos. **Confirmed**
-([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-meta)).
+([avrcp-module-patch.md](avrcp-module-patch.md#changes-in-avrcp)).
 
 ---
 

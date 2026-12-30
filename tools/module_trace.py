@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Read the log of the `trace` module image over Bluetooth and save it as text.
+"""Read the log of the `avrcp-debug` module image over Bluetooth and save it as text.
 
-Needs the `trace` image from tools/module_patch.py running on the module, and the
+Needs the `avrcp-debug` image (tools/module_patch.py avrcp --debug) running on the module, and the
 same kind of link as tools/module_dump.py. Never writes to the module. The log is
 lost when the module restarts. It holds no song text, addresses, keys or codes.
 
@@ -56,7 +56,7 @@ def read_page(send, receive, label, first):
             raise SystemExit("error: link closed")
         except TimeoutError:
             continue
-    raise SystemExit("error: no reply, is the trace image running?")
+    raise SystemExit("error: no reply, is the avrcp-debug image running?")
 
 
 def read_log(send, receive):

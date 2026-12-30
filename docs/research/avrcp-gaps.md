@@ -23,7 +23,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 1,524 of its 6,532 bytes free, `trace` has 340.
+The module patch has 1,524 of its 6,532 bytes free, `avrcp-debug` has 340.
 
 ## Faults in what is served
 
@@ -127,7 +127,7 @@ The patch clears the flag at the first level, whatever it is. A receiver that st
 
 ### Volume changed on the receiver
 
-A fault of the stock player. **Confirmed** (human test with a Sonos, `trace` log, code read and emulator): after a change on the receiver, a press on the stock player sends
+A fault of the stock player. **Confirmed** (human test with a Sonos, `avrcp-debug` log, code read and emulator): after a change on the receiver, a press on the stock player sends
 the player's old level plus or minus one. In the log, the Sonos reports 53, and the next press sends 78.
 
 The player holds two levels. The live one (`0x202fc3`) is what the engine, the module and a receiver's report use. The stored one (offset `0x11` of the settings that
@@ -179,7 +179,7 @@ ends in the same finished state.
 
 **Receiver mode.** The module can also change from transmitter to receiver, where it plays a phone's music as a Bluetooth speaker, and it stores that choice (`TR_SYS_MODE`). Without
 the removed records that mode is useless. **Confirmed** (code read): the change comes from a short press of key 42 on the module's own key input
-(`0xbf09acf8`, a reading of 44 to 85), the input that also has [key 7](avrcp-module-patch.md#changes-in-meta). The patch disables the press. `btengine.ap` has no
+(`0xbf09acf8`, a reading of 44 to 85), the input that also has [key 7](avrcp-module-patch.md#changes-in-avrcp). The patch disables the press. `btengine.ap` has no
 builder for the commands that select an input or send a key (`0x2e`, `0x2f`), so the player cannot ask for the mode.
 
 **Hypothesis:** nothing on the player depends on the phone role. Pairing, reconnecting and playback with the changed image would confirm it. A receiver that was paired before may
@@ -195,10 +195,10 @@ in its pairing screen and shows nothing. When other devices pair with it, it sho
 against interception (requirement 4). Both follow from the missing callbacks for the code (`0xbf0667b4`, pointer at `0xbfc28f08`). The module can compare codes, but its command "pin code"
 to the player only prints a line, and `btengine.ap` has no known message for it.
 
-**Confirmed** (human test, 2026-12-30): with a `trace` image (version code `0x70712`) that announces a display and a yes/no input and accepts every code, the Kia pairs and its AVRCP functions
+**Confirmed** (human test, 2026-12-30): with an `avrcp-debug` image (version code `0x70712`) that announces a display and a yes/no input and accepts every code, the Kia pairs and its AVRCP functions
 work. A laptop then asks to compare a code too. Without a code comparison, the car refuses.
 
-**The patch** ([`bt.s`](../../patches/player_tags/bt.s), [`btengine.s`](../../patches/player_tags/btengine.s) and `meta`) needs both images. When the player starts a connection:
+**The patch** ([`bt.s`](../../patches/player_tags/bt.s), [`btengine.s`](../../patches/player_tags/btengine.s) and `avrcp`) needs both images. When the player starts a connection:
 
 1. `bt.ap` sends message `0x331a` with the value 2, and `btengine.ap` passes it on as UART command `0x31` with the sub-ID `0x10`.
 2. For 15 seconds, the module then has callbacks at `0xbfc28f08`. The original code sees them and announces a display and a yes/no input.
@@ -226,11 +226,11 @@ to a phone that has already said yes would confirm it.
 
 Not tested with this image: a car, no answer on the player, and a pairing that the other side starts.
 
-**Confirmed** (human test and `trace` log, 2026-12-30): a Sonos, which announces no display and no input, still pairs with version code `0x70712`.
+**Confirmed** (human test and `avrcp-debug` log, 2026-12-30): a Sonos, which announces no display and no input, still pairs with version code `0x70712`.
 
 ### Lost volume presses
 
-A fault of the stock module. **Confirmed** (`trace` log with a Kia and code read): the module converts a volume to a coarser scale (`0xbf05a80c`) and sends nothing if the new
+A fault of the stock module. **Confirmed** (`avrcp-debug` log with a Kia and code read): the module converts a volume to a coarser scale (`0xbf05a80c`) and sends nothing if the new
 level falls on the step of the old one (`0xbf0550f8`). A Kia rounds each level to its own scale and reports that: 74 becomes 73. The player's next press asks for 70, which is on the
 same step as 73, since both chips round down. Two of six presses in the log were lost this way.
 
@@ -245,7 +245,7 @@ or a press in the other direction is lost. **Confirmed** (emulator): all 128 vol
 
 ### Volume on connecting
 
-**Confirmed** (captures, `trace` logs and code read): the player sends its own volume with SetAbsoluteVolume as soon as AVRCP connects. The status bar code of each app
+**Confirmed** (captures, `avrcp-debug` logs and code read): the player sends its own volume with SetAbsoluteVolume as soon as AVRCP connects. The status bar code of each app
 does it when the connected flag changes (`0x18dc1d7c`). The player registers for the receiver's volume about a second later. A level other than 0 that the
 receiver then reports becomes the [live level](#volume-changed-on-the-receiver).
 
@@ -291,7 +291,7 @@ The only mandatory feature still missing. It needs a second L2CAP channel in Enh
 
 Work: the feature reply, channel configuration, one frame in flight with checksum, acknowledgement and resend, then GetFolderItems for the
 player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. That is 320 bytes too many for
-`meta` and 1,264 for `trace`. The draft has not run, and fixes usually add code, so the
+`avrcp` and 1,264 for `avrcp-debug`. The draft has not run, and fixes usually add code, so the
 finished code probably needs more room (**Hypothesis**). The draft carries its own copy of the service record, which the patch already has.
 
 Risk: once the module announces the mode, a receiver may ask for it on another channel, where the stock code would accept and then fail. The

@@ -3,13 +3,13 @@
 
 Format and cipher: docs/research/bt-upgrade-format.md. Patch design:
 docs/research/avrcp-module-patch.md. Talks to no device. Needs the
-mips64-linux-gnu toolchain for the dump, meta and trace images.
+mips64-linux-gnu toolchain for the dump and avrcp images.
 
-Usage: module_patch.py {stock,dump,meta,trace} OUT [--version-code 0x70701]
+Usage: module_patch.py {stock,dump,avrcp} OUT [--debug] [--version-code 0x70701]
   stock  the vendor image with only its version code raised
   dump   stock + flash read-out over Bluetooth, for a backup
-  meta   stock + song info, player settings and battery status over AVRCP, and the right device type and roles
-  trace  meta + a log of AVRCP and volume messages, for diagnosis
+  avrcp  stock + song info, player settings and battery status over AVRCP, and the right device type and roles
+--debug adds a log of pairing, AVRCP and volume messages to avrcp, read by module_trace.py. The docs call that image avrcp-debug.
 The module's updater refuses a version code that is not higher than the
 installed one. Every build is re-read, and its CRCs and changed byte
 ranges are checked before OUT is written.
@@ -48,7 +48,7 @@ ADD_UART_MASTER_APP = 0xBF0096E8
 KEY_7_NEXT_APP = 0xBF09AC6C
 KEY_42_RECEIVER_MODE = 0xBF09ACF8
 VENDOR_PTR, OLD_VENDOR = 0xBF0B2450, 0xBF04C2B5
-# {UART command case: its handler in meta.c}. Stock only prints a debug message there.
+# {UART command case: its handler in avrcp.c}. Stock only prints a debug message there.
 UART_CASES, UART_CASE_LEN = {0xBF012B34: "meta_rx", 0xBF012B58: "position_rx"}, 0x16
 PLAY_STATE_CALL, OLD_PLAY_STATE = 0xBF04CFA2, 0xBF04C7AC
 PASS_THROUGH_PTR, OLD_PASS_THROUGH = 0xBF0B2468, 0xBF04BF99
@@ -62,7 +62,7 @@ OTHER_ROLE_RECORDS = {0xBF06F5DC: 0xBF045A98, 0xBF06F5F4: 0xBF045B44, 0xBF06F5FA
 WANT_HANDS_FREE = {0xBF0377D6: ("8a34", "006c"), 0xBF038AD0: ("ba35", "006d")}
 SDP_RECORD_PTR, OLD_SDP_RECORD, SDP_RECORD_COUNT = 0xBF045B40, 0xBF0B0040, 0xBF045B2E
 SETTING_CALL, READ_SETTING = 0xBF055F7E, 0xBF056150
-# {call address: (original function, its wrapper in trace.c)}
+# {call address: (original function, its wrapper in avrcp-debug.c)}
 TRACE_CALLS = {
     0xBF04BF1C: (0xBF069250, "trace_send"),
     0xBF012408: (0xBF05D8D0, "trace_get_volume"),
@@ -242,7 +242,7 @@ def patch_zephyr(stock, image):
     # Key map entry {key 7, short press, ...}: with no press type it never matches.
     put(KEY_7_NEXT_APP, struct.pack("<II", 7, 0x04000000), struct.pack("<II", 7, 0))
     put(VENDOR_PTR, struct.pack("<I", OLD_VENDOR), struct.pack("<I", symbols["vendor"] | 1))
-    if image in ("meta", "trace"):
+    if image in ("avrcp", "avrcp-debug"):
         for address, handler in UART_CASES.items():
             hook = bytes.fromhex("8299") + jal(symbols[handler])  # lw a0,8(s1); jal; nop...
             put(address, None, hook + bytes.fromhex("0065") * ((UART_CASE_LEN - len(hook)) // 2))
@@ -265,7 +265,7 @@ def patch_zephyr(stock, image):
         put(CODE_WAIT, OLD_WAIT, LONG_WAIT)
         put(VOLUME_STEP, OLD_STEP, NEAREST_STEP)
         put(BSS_END_LITERAL, struct.pack("<I", BSS_END), struct.pack("<I", BSS_END + 4))
-    if image == "trace":
+    if image == "avrcp-debug":
         for address, (function, wrapper) in TRACE_CALLS.items():
             put(address, jal(function), jal(symbols[wrapper]))
     return bytes(out), sites, symbols
@@ -291,23 +291,27 @@ def build(raw, matrix, image, code):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("image", choices=("stock", "dump", "meta", "trace"))
+    ap.add_argument("image", choices=("stock", "dump", "avrcp"))
     ap.add_argument("out", type=Path)
+    ap.add_argument("--debug", action="store_true", help="add a log of pairing, AVRCP and volume messages to avrcp")
     ap.add_argument("--version-code", type=lambda s: int(s, 0), default=0x70701)
     ap.add_argument("--stock-file", type=Path, default=STOCK)
     ap.add_argument("--matrix", type=Path, default=MATRIX)
     args = ap.parse_args()
+    if args.debug and args.image != "avrcp":
+        ap.error("--debug works only with avrcp")
+    image = "avrcp-debug" if args.debug else args.image
     require(not args.out.exists(), "%s exists" % args.out)
     raw = args.stock_file.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     require(digest in KNOWN_IMAGES, "unknown module image, sha256 " + digest)
     stock_code = struct.unpack_from("<I", raw, 0x7C)[0]
     require(stock_code < args.version_code <= 0xFFFFF, "--version-code must be above the stock %#x, up to 0xfffff" % stock_code)
-    out, zephyr, _ = build(raw, json.loads(args.matrix.read_text())["columns"], args.image, args.version_code)
+    out, zephyr, _ = build(raw, json.loads(args.matrix.read_text())["columns"], image, args.version_code)
     args.out.write_bytes(out)
-    print("stock  %s  %s" % (digest, KNOWN_IMAGES[digest]))
-    print("%-6s %s  %d bytes, version %#x" % (args.image, hashlib.sha256(out).hexdigest(), len(out), args.version_code))
-    print("zephyr %s" % hashlib.sha256(zephyr).hexdigest())
+    print("stock       %s  %s" % (digest, KNOWN_IMAGES[digest]))
+    print("%-11s %s  %d bytes, version %#x" % (image, hashlib.sha256(out).hexdigest(), len(out), args.version_code))
+    print("zephyr      %s" % hashlib.sha256(zephyr).hexdigest())
 
 
 if __name__ == "__main__":

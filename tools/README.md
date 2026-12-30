@@ -15,7 +15,7 @@ Each script explains its use at the top of the file. The guides that use them: [
 - [`module_shell.py`](module_shell.py): read the module's flash or boot ROM through its debug shell, with the case open.
 - [`module_adfu.py`](module_adfu.py): read the module's flash over its own USB lines in recovery mode, with the case open.
 - [`module_dump.py`](module_dump.py): read the module's flash over Bluetooth once the `dump` image runs on it.
-- [`module_trace.py`](module_trace.py): read the AVRCP and volume log of the `trace` image over Bluetooth.
+- [`module_trace.py`](module_trace.py): read the AVRCP and volume log of the `avrcp-debug` image over Bluetooth.
 - [`receiver_check.py`](receiver_check.py): check with a Linux laptop what the player sends to a Bluetooth receiver, step by step.
 - [`fetch_firmware.sh`](fetch_firmware.sh): download the stock files that the patchers and tests need, checked by hash.
 - [`run_tests.sh`](run_tests.sh): run every test in parallel. Each pull request runs it on GitHub.

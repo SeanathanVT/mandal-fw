@@ -35,7 +35,7 @@ def setUpModule():
     global IMAGE, SYMBOLS, SONGS
     if READY:
         player.setUpModule()
-        _, IMAGE, SYMBOLS = mp.build(*module.stock_and_matrix(), "meta", 0x70701)
+        _, IMAGE, SYMBOLS = mp.build(*module.stock_and_matrix(), "avrcp", 0x70701)
         SONGS = [engine_texts(number) for number in range(len(rc.SONGS))]
 
 

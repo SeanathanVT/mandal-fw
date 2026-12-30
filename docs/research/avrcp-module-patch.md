@@ -24,13 +24,13 @@ need the [player patch](player-metadata.md#bluetooth-messages).
 | Image | Contents | Purpose |
 |---|---|---|
 | `dump` | Stock plus a flash read-out over Bluetooth | Backup, read by [`tools/module_dump.py`](../../tools/module_dump.py) |
-| `meta` | Stock plus track metadata | The feature |
-| `trace` | `meta` plus a log of pairing, AVRCP and volume messages | [Diagnosis](#changes-in-trace), read by [`tools/module_trace.py`](../../tools/module_trace.py) |
+| `avrcp` | Stock plus track metadata | The feature |
+| `avrcp-debug` | `avrcp` plus a log of pairing, AVRCP and volume messages | [Diagnosis](#changes-in-avrcp-debug), read by [`tools/module_trace.py`](../../tools/module_trace.py) |
 | `stock` | Vendor code, version code raised | Removes the others again |
 
 The version code must be higher than the installed one, or the updater skips the file (`0xbf0306ce`).
 
-## Changes in `meta`
+## Changes in `avrcp`
 
 | Where | Change |
 |---|---|
@@ -160,7 +160,7 @@ A new song completes up to five registrations, in this order: `TrackReachedEnd`,
   it changes with every song. For a fixed list of several songs, a new song alone should not complete this event (6.9.5). A Pixel 4
   sends it with every song as well (Koensayr, Trace 82).
 
-**Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `trace` log): a Sonos registers for `NowPlayingContentChanged`. A new song
+**Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `avrcp-debug` log): a Sonos registers for `NowPlayingContentChanged`. A new song
 completes `TrackChanged`, then `NowPlayingContentChanged`, and the Sonos registers for both again. It asks for the tags once, 16 ms after
 the notices. A laptop (BlueZ) registers for the position as well, and gets position 0, `TrackChanged` and `NowPlayingContentChanged` in this
 order within 9 ms, at all four new songs of a `btmon` capture. The first song of two captures
@@ -169,7 +169,7 @@ gets `TrackReachedEnd`, `TrackChanged`, `TrackReachedStart` and `NowPlayingConte
 
 ### Service record
 
-A receiver reads the AVRCP Target record before it uses the profile. The stock record has no names and no browse group. `meta` adds
+A receiver reads the AVRCP Target record before it uses the profile. The stock record has no names and no browse group. `avrcp` adds
 three attributes. AVRCP requires none of them:
 
 | Attribute | Value |
@@ -206,7 +206,7 @@ transmitter mode announces `0x2f042c` (`0xbf059f7c`), a VCR that also offers net
 
 Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AVRCP.ICS.p20` (Table 7), for a category 1 Target:
 
-| Requirement | Status | `meta` |
+| Requirement | Status | `avrcp` |
 |---|---|---|
 | GetCapabilities, GetElementAttributes, GetPlayStatus, RegisterNotification | Mandatory | Yes |
 | `PlaybackStatusChanged`, `TrackChanged` | Mandatory | Yes |
@@ -222,7 +222,7 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 | Declared categories | Mandatory | Yes: Target category 1, Controller category 2 |
 | Group navigation, browsing, cover art | Optional | No |
 
-So `meta` is not fully compliant: the player list is missing, and play is a toggle. The list needs a second L2CAP channel in Enhanced Retransmission Mode, which the
+So `avrcp` is not fully compliant: the player list is missing, and play is a toggle. The list needs a second L2CAP channel in Enhanced Retransmission Mode, which the
 module does not support without new code. What each missing item would take: [avrcp-gaps.md](avrcp-gaps.md).
 
 **The position is the module's own clock.** It starts at each track change, and stops on pause and when the receiver disconnects. The stock player never sends
@@ -255,7 +255,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.
   Reading that byte on a running module would confirm it.
 - **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes, and
-  the notices take up to 264 of the work queue's 1,280 (`0xbf076d20`), 280 in `trace`. Requests that
+  the notices take up to 264 of the work queue's 1,280 (`0xbf076d20`), 280 in `avrcp-debug`. Requests that
   the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack.
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 309 bytes.
@@ -277,9 +277,9 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   silence. The replies hold no attributes until a song starts.
 - **The title is always the file name, and the player cuts long text.** Both happen in the player, before the module
   gets the text. Cause, limits and a player patch: [player-metadata.md](player-metadata.md).
-- **The second version of `meta` runs** (version code `0x70704`). The Sonos app shows title, artist and
+- **The second version of `avrcp` runs** (version code `0x70704`). The Sonos app shows title, artist and
   album; its web app shows no album. A laptop reads the play status and position from version code `0x70707`.
-- **Absolute volume works with a Sonos.** A laptop (BlueZ) [refuses it](avrcp-gaps.md#volume-category) from images before the category fix, and accepts it from later ones. In `trace` logs, the Sonos accepts every level the module sends within about 50 ms, and its iOS app
+- **Absolute volume works with a Sonos.** A laptop (BlueZ) [refuses it](avrcp-gaps.md#volume-category) from images before the category fix, and accepts it from later ones. In `avrcp-debug` logs, the Sonos accepts every level the module sends within about 50 ms, and its iOS app
   follows the player's volume buttons. Its web app does not.
 - **With the images of 2026-12-29, a Sonos showed the first song late, together with its sound.** With those of 2026-12-30 (module version code
   `0x70711`), the sound starts after about 2 to 3 seconds, also after Bluetooth was turned off and on and after a restart (human test). Which change
@@ -294,13 +294,13 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   starts while Bluetooth audio is connected, and the module keeps the last tags it got across a reconnect. The
   [player patch](player-metadata.md#bluetooth-messages) sends them on connecting, and the Sonos then shows the right song (human test, 2026-12-29).
 
-The two captures are from the first version of `meta`. It answered GetPlayStatus and unknown requests like the stock image.
+The two captures are from the first version of `avrcp`. It answered GetPlayStatus and unknown requests like the stock image.
 
 Cover art is not possible with this patch: the player's commands carry only text, numbers and times ([details](avrcp-gaps.md#cover-art)).
 
-## Changes in `trace`
+## Changes in `avrcp-debug`
 
-Everything in `meta`, and calls at five more places go through a logger: every outgoing AVRCP message (`0xbf04bf1c`),
+Everything in `avrcp`, and calls at five more places go through a logger: every outgoing AVRCP message (`0xbf04bf1c`),
 the player reading and setting the volume (`0xbf012408`, `0xbf0124c0`), volume events to the player (`0xbf010572`), and
 events of the Bluetooth controller (`0xbf062812`), of which it keeps connections, pairing steps and their error codes. The user's answer to a pairing code is logged too.
 Incoming AVRCP messages, new tags and play states are logged in the patch's own handlers. Buttons and commands of other companies are not logged.
@@ -442,10 +442,10 @@ Each step needs the human's approval and stops the sequence if it fails. Each ne
 `--version-code` than the one before.
 
 1. `dump`: check that audio, volume and pairing still work, read the flash, and check with
-   [`tools/module_check.py`](../../tools/module_check.py) that `meta` fits. **Done** on the spare unit.
+   [`tools/module_check.py`](../../tools/module_check.py) that `avrcp` fits. **Done** on the spare unit.
 2. The original, rebuilt by `module_check.py --restore`: Bluetooth works as it did before `dump`. This proves the
    way back, for as long as the module starts and accepts upgrades. It needs a backup through the board, so the
    spare unit cannot do it.
-3. `meta`: a receiver shows title, artist and album, and follows track changes. **Installed** on the spare unit, second
+3. `avrcp`: a receiver shows title, artist and album, and follows track changes. **Installed** on the spare unit, second
    version; all three appear in the Sonos app.
-4. `trace`: logs what a receiver and the module exchange. **Installed** on the spare unit.
+4. `avrcp-debug`: logs what a receiver and the module exchange. **Installed** on the spare unit.

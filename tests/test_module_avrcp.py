@@ -536,8 +536,22 @@ class TestUpdateFiles(unittest.TestCase):
             self.assertIn("unknown module image", self.run_tool(out, "0x70702", "--stock-file", other).stderr)
             self.assertFalse(out.exists())
 
+    def test_only_debug_has_the_log(self):
+        def built(*args):
+            with mock.patch.object(sys, "argv", ["module_patch.py", *args, "/nonexistent/out.hex"]), \
+                    mock.patch.object(mp, "build", side_effect=InterruptedError) as build, contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    mp.main()
+                except InterruptedError:
+                    return build.call_args[0][2]
+                except SystemExit:
+                    return None
+
+        self.assertEqual([built("avrcp"), built("avrcp", "--debug")], ["avrcp", "avrcp-debug"])
+        self.assertEqual([built("stock", "--debug"), built("dump", "--debug"), built("avrcp-debug")], [None] * 3)
+
     def test_ota_xml_describes_every_partition(self):
-        for image in ("stock", "dump", "meta", "trace"):
+        for image in ("stock", "dump", "avrcp", "avrcp-debug"):
             files = mp.parse_aota(mp.build(*stock_and_matrix(), image, 0x70701)[0])
             entries = re.findall(rb"<file_name>(.+?)</file_name>\s*<file_size>(.+?)</file_size>\s*<checksum>(.+?)</checksum>", files["ota.xml"][2])
             self.assertEqual({n.decode(): (int(size, 16), int(crc, 16)) for n, size, crc in entries},
@@ -584,12 +598,12 @@ class TestUpdateFiles(unittest.TestCase):
             other = bytearray(stock)
             other[address - mp.BASE] ^= 1
             with self.assertRaisesRegex(SystemExit, "unexpected bytes at %#x" % address):
-                mp.patch_zephyr(bytes(other), "trace")
-        size = len(mp.compile_patch("meta.c")[0])
+                mp.patch_zephyr(bytes(other), "avrcp-debug")
+        size = len(mp.compile_patch("avrcp.c")[0])
         with mock.patch.object(mp, "CODE_END", mp.CODE + size):
-            mp.patch_zephyr(stock, "meta")
+            mp.patch_zephyr(stock, "avrcp")
         with mock.patch.object(mp, "CODE_END", mp.CODE + size - 1), self.assertRaisesRegex(SystemExit, "too large"):
-            mp.patch_zephyr(stock, "meta")
+            mp.patch_zephyr(stock, "avrcp")
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "static.c"
             source.write_text("static int calls; int vendor(void) { return ++calls; }\n")
@@ -598,7 +612,7 @@ class TestUpdateFiles(unittest.TestCase):
         changed = stock[:-1] + bytes([stock[-1] ^ 1])
         with mock.patch.object(mp, "patch_zephyr", return_value=(changed, [(0, len(stock) - 1)], {})), \
                 self.assertRaisesRegex(SystemExit, "outside the patch sites"):
-            mp.build(raw, matrix, "meta", 0x70701)
+            mp.build(raw, matrix, "avrcp", 0x70701)
         with mock.patch.object(mp, "build_aota", return_value=raw), self.assertRaisesRegex(SystemExit, "re-read image differs"):
             mp.build(raw, matrix, "stock", 0x70701)
 
@@ -606,13 +620,13 @@ class TestUpdateFiles(unittest.TestCase):
         """Every site outside the new code, with its bytes before and after."""
         stock = mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
         app = {0xBF0096E8: ("3e18cb5c", "00650065"), 0xBF09AC70: ("00000004", "00000000")}
-        meta = {0xBF0B00A4: ("0200", "1100"), 0xBF0B05A0: ("0100", "0200"), 0xBF059F98: ("2c042f00", "1c042800"),
+        avrcp = {0xBF0B00A4: ("0200", "1100"), 0xBF0B05A0: ("0100", "0200"), 0xBF059F98: ("2c042f00", "1c042800"),
                 0xBF045B2E: ("056a", "086a"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf"),
                 0xBF06F5DC: ("3e18a616", "00650065"), 0xBF06F5F4: ("3e18d116", "00650065"), 0xBF06F5FA: ("3e18db16", "00650065"),
                 0xBF0377D6: ("8a34", "006c"), 0xBF038AD0: ("ba35", "006d"), 0xBF09ACFC: ("00000004", "00000000"),
                 0xBF04C15C: ("a961", "0065"), 0xBF079A1A: ("87f6004b0210", "ff6c80348de3"),
                 0xBF05A814: ("6267006a09207f5843670660014878e812ea5e32012a016a", "7f5809600720014858e812ea404a5e32022a016850670065")}
-        for image, sites in (("dump", app), ("meta", app | meta), ("trace", app | meta)):
+        for image, sites in (("dump", app), ("avrcp", app | avrcp), ("avrcp-debug", app | avrcp)):
             zephyr = mp.build(*stock_and_matrix(), image, 0x70701)[1]
             self.assertEqual(len(zephyr), len(stock))
             self.assertEqual(zephyr[0xDFE4:0xDFE8].hex(), "20e80065")
@@ -621,7 +635,7 @@ class TestUpdateFiles(unittest.TestCase):
                     self.assertEqual(zephyr[case + 6:case + 0x16], b"\0\x65" * 8)
             rest = bytearray(zephyr)
             code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x12B58, 0x12B6E), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82), (0x45B40, 0x45B44), (0xB2468, 0xB246C), (0xB2824, 0xB2828)] * (image != "dump")
-            code += [(0x4BF1C, 0x4BF20), (0x12408, 0x1240C), (0x124C0, 0x124C4), (0x10572, 0x10576), (0x62812, 0x62816)] * (image == "trace")
+            code += [(0x4BF1C, 0x4BF20), (0x12408, 0x1240C), (0x124C0, 0x124C4), (0x10572, 0x10576), (0x62812, 0x62816)] * (image == "avrcp-debug")
             for start, end in code:
                 rest[start:end] = stock[start:end]
             for address, (before, after) in sites.items():
@@ -641,7 +655,7 @@ class TestAppSwitch(unittest.TestCase):
         self.assertIn("tr_uartm", self.cycle("stock"))
 
     def test_patched_images_do_not(self):
-        for image in ("dump", "meta", "trace"):
+        for image in ("dump", "avrcp", "avrcp-debug"):
             with self.subTest(image):
                 apps = self.cycle(image)
                 self.assertGreater(len(set(apps)), 1)
@@ -651,7 +665,7 @@ class TestAppSwitch(unittest.TestCase):
         """Key 7 changes the app, key 42 changes between transmitter and receiver."""
         events = 0x04000007, 0x0400002A, 0x10000007, 0x10000001, 0x04000009
         stock = [[(6, 2)], [(6, 0x64)], [(6, 0x71)], [(6, 0xCF)], [(6, 0xC8)]]
-        for image, want in (("stock", stock), ("dump", [[]] + stock[1:]), ("meta", [[], []] + stock[2:]), ("trace", [[], []] + stock[2:])):
+        for image, want in (("stock", stock), ("dump", [[]] + stock[1:]), ("avrcp", [[], []] + stock[2:]), ("avrcp-debug", [[], []] + stock[2:])):
             with self.subTest(image):
                 m = Module(mp.build(*stock_and_matrix(), image, 0x70701)[1])
                 self.assertEqual([m.key(e) for e in events], want)
@@ -661,7 +675,7 @@ class TestAppSwitch(unittest.TestCase):
 class TestMetadata(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        _, cls.zephyr, cls.symbols = mp.build(*stock_and_matrix(), "meta", 0x70701)
+        _, cls.zephyr, cls.symbols = mp.build(*stock_and_matrix(), "avrcp", 0x70701)
 
     def setUp(self):
         self.m = Module(self.zephyr)
@@ -1604,7 +1618,7 @@ class TestPairing(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        _, cls.zephyr, _ = mp.build(*stock_and_matrix(), "meta", 0x70701)
+        _, cls.zephyr, _ = mp.build(*stock_and_matrix(), "avrcp", 0x70701)
 
     def setUp(self):
         self.m = Module(self.zephyr)
@@ -1692,23 +1706,23 @@ class TestVolumeSteps(unittest.TestCase):
 
     def test_the_nearest_step(self):
         """The player rounds in the same way, see TestVolumeSteps in test_player_tags.py."""
-        m = Module(mp.build(*stock_and_matrix(), "meta", 0x70701)[1])
+        m = Module(mp.build(*stock_and_matrix(), "avrcp", 0x70701)[1])
         for steps in (16, 31):
             want = [0] + [max(1, ((v + 1) * steps + 64) >> 7) for v in range(1, 127)] + [steps] * 2
             self.assertEqual([self.level(m, v, steps) for v in range(129)], want)
 
     def test_no_press_is_lost_when_a_receiver_rounds(self):
         """Values from a Kia: it answers 74 with 73. The player's steps below and above are 70 and 78."""
-        stock, meta = Module(stock_and_matrix_image()), Module(mp.build(*stock_and_matrix(), "meta", 0x70701)[1])
+        stock, avrcp = Module(stock_and_matrix_image()), Module(mp.build(*stock_and_matrix(), "avrcp", 0x70701)[1])
         self.assertEqual([self.level(stock, v) for v in (73, 70)], [17, 17])
-        self.assertEqual([self.level(meta, v) for v in (70, 73, 74, 78)], [17, 18, 18, 19])
+        self.assertEqual([self.level(avrcp, v) for v in (70, 73, 74, 78)], [17, 18, 18, 19])
 
 
 @unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")
 class TestTrace(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        _, cls.zephyr, cls.symbols = mp.build(*stock_and_matrix(), "trace", 0x70701)
+        _, cls.zephyr, cls.symbols = mp.build(*stock_and_matrix(), "avrcp-debug", 0x70701)
 
     def setUp(self):
         self.m = Module(self.zephyr, send=0xBF069250)

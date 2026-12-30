@@ -302,15 +302,15 @@ class TestUpdate(unittest.TestCase):
                 self.assertEqual(self.boot(flash), slot)
 
     def test_planned_flashes(self):
-        """docs/module-flash.md from either starting slot: dump, original, meta, trace, original."""
+        """docs/module-flash.md from either starting slot: dump, original, avrcp, avrcp-debug, original."""
         for start in (0, 1):
             m = self.module(self.flash(*(None,) * start, self.stock))
             self.assertEqual((m.slot, m.update(self.dump)), (start, 0))
             original = module_check.check(m.flash, self.dump, self.matrix)[1][1]
             m.start()
             self.assertTrue(self.holds(m.flash, m.slot, self.dump))
-            for image in (module_check.restore(self.dump, original, 0x70702), self.build("meta", 0x70703),
-                          self.build("trace", 0x70704), module_check.restore(self.dump, original, 0x70705)):
+            for image in (module_check.restore(self.dump, original, 0x70702), self.build("avrcp", 0x70703),
+                          self.build("avrcp-debug", 0x70704), module_check.restore(self.dump, original, 0x70705)):
                 before = m.slot
                 self.assertEqual(m.update(image), 0)
                 m.start()

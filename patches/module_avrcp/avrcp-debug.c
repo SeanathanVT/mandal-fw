@@ -1,4 +1,4 @@
-/* Diagnostic image: meta plus a log in RAM of pairing steps, AVRCP messages, volume commands and play states.
+/* Diagnostic image: avrcp plus a log in RAM of pairing steps, AVRCP messages, volume commands and play states.
  * Request: GetElementAttributes with identifier "MNDT" + big-endian entry number.
  * Reply: that number, the clock and the entry count, big-endian, then up to PAGE entries.
  * The log holds no song text, addresses, keys or codes. Read by tools/module_trace.py. */
@@ -6,7 +6,7 @@
 #define vendor meta_vendor
 #define meta_rx meta_store
 #define play_state meta_play_state
-#include "meta.c"
+#include "avrcp.c"
 #undef vendor
 #undef meta_rx
 #undef play_state

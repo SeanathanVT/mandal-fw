@@ -299,7 +299,7 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
 - **Where AVRCP runs:** in the ATS2851 module. The host has no AVRCP code. **Confirmed**
   (vocabulary sweep, engine command surface).
 - **Roles:** as an A2DP source, the M3PL is the AVRCP **Target** (TG) and the headphone or
-  speaker is the **Controller** (CT). **Confirmed** (captures and the `trace` log, 2026-12-29): a Sonos sends the player its requests.
+  speaker is the **Controller** (CT). **Confirmed** (captures and the `avrcp-debug` log, 2026-12-29): a Sonos sends the player its requests.
 - **Host side:** track info and elapsed time are sent to the module, and absolute volume is
   synchronised (`BTSTACK_AVRCP_VOLUME_SYNC = 1`; 0-31 mapped to 0-127). **Confirmed.**
 - **Module side, A09/A16 image (7.7.0_2211110908):** **Confirmed** by disassembly of the
