@@ -310,7 +310,8 @@ The image also tests the [pairing code](avrcp-gaps.md#pairing-code):
 | `0xbf0631f8` | A code to type on the receiver is ignored, so a receiver with only a keyboard does not pair. The original code would use a missing callback |
 
 **The comparison protects only if the player shows the code**, so this is a test and not for normal use. A receiver takes the pairing for a checked one. The stock
-player accepts pairings without a check too. **Confirmed** (emulator): the module's own handlers give these answers, and receivers without a display still pair.
+player accepts pairings without a check too. **Confirmed** (emulator): the module's own handlers give these answers, also for receivers without a display.
+**Confirmed** (spare unit, 2026-12-30, version code `0x70712`): a [Kia pairs](avrcp-gaps.md#pairing-code) with it, and not with the images before it.
 
 **Confirmed** (spare unit, 2026-12-29): it installs with version code `0x70705`, logs a Sonos session, and reports the name
 `AGPTEK M3PL`. The log is read back from a laptop.
