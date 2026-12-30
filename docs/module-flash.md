@@ -216,7 +216,23 @@ Repeat step 3 with `original.hex`, then step 4. Bluetooth should behave exactly 
 Repeat step 3 with `meta.hex`, then step 4. Connect a receiver that shows metadata, then choose a tagged track
 from the file list. The title, artist and album should appear and follow track changes. There is no cover art.
 
-A Linux laptop is a poor receiver for this test: BlueZ closed the control channel after about 3.5 seconds.
+A Linux laptop works as a receiver too, with one part of BlueZ off. With it on, BlueZ closed the control channel after about 3.5 seconds.
+This lasts until the next reboot:
+
+```bash
+sudo rm -f /run/systemd/system/bluetooth.service.d/no-avrcp.conf
+sudo mkdir -p /run/systemd/system/bluetooth.service.d
+printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=policy\n' |
+  sudo tee /run/systemd/system/bluetooth.service.d/no-policy.conf
+sudo systemctl daemon-reload
+sudo systemctl restart bluetooth
+bluetoothctl power on
+sudo btmgmt class 4 20
+```
+
+The last command makes the laptop look like a speaker, so that the player lists it. In `bluetoothctl`, enter `agent on`, `default-agent`, `discoverable-timeout 0`,
+`discoverable on` and `pairable on`, and connect from the player. While a song plays, `menu player` and then `show` print its tags, position and settings.
+Remove `no-policy.conf` before step 9.
 
 ## 9. Log what a receiver asks
 

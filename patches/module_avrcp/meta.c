@@ -470,8 +470,7 @@ void vendor(void *sess, u8 *in, int is_rsp)
 			if (p[10] == POSITION_CHANGED) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
 			if (p[10] == SYSTEM_STATUS || p[10] == PLAYERS_CHANGED || p[10] == ADDRESSED_PLAYER) { register_fixed(sess, p[10]); return; }
 			if (p[10] >= TRACK_CHANGED && p[10] <= LIST_CHANGED) { register_event(sess, p[10]); return; }
-			break;
-		case 0x50: break;
+			answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; /* also the volume, which is the receiver's */
 		case 0x11: case 0x12: case 0x13: case 0x14: serve_settings(sess, p, inlen); return;
 		case 0x20: send_attributes(sess, p, inlen); return;
 		case 0x30: send_play_status(sess); return;

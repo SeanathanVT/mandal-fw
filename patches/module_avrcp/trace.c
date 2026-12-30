@@ -57,7 +57,7 @@ static NOINLINE struct trace *get_trace(void)
 static NOINLINE void add_frame(int kind, const u8 *p, u32 n)
 {
 	struct trace *t; u8 data[10]; u32 i;
-	if (n < 10 || p[2] || !(t = get_trace()) || t->reading) return;
+	if (n < 10 || p[2] || (p[3] << 16 | p[4] << 8 | p[5]) != 0x1958 || !(t = get_trace()) || t->reading) return;
 	for (i = 0; i < 8; i++) data[2 + i] = 10 + i < n ? p[10 + i] : 0;
 	data[0] = p[0] & 15; data[1] = p[6];
 	if (p[6] == 0x20 && data[0] < 8) { /* count and requested IDs */

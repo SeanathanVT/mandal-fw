@@ -323,8 +323,8 @@ class Module:
         self.call(self.vendor, session, 0xBFC41000, is_response)
         return self.sent
 
-    def receive(self, avc, session=SESSION):
-        """Deliver one AV/C command as it comes from L2CAP; returns (raw replies, calls to the Bluetooth manager)."""
+    def receive(self, avc, session=SESSION, is_response=0):
+        """Deliver one AV/C frame as it comes from L2CAP; returns (raw replies, calls to the Bluetooth manager)."""
         table, functions, calls = 0xBFC7D800, 0xBFC7DC00, []
         self.write(0xBFC27624, p32(table))
         self.write(table, b"".join(p32(functions + 16 * i | 1) for i in range(12)))
@@ -336,7 +336,7 @@ class Module:
                 self._return()
 
         hook = self.uc.hook_add(UC_HOOK_CODE, record)
-        packet = b"\x90\x11\x0e" + avc
+        packet = bytes([0x90 | is_response << 1, 0x11, 0x0E]) + avc
         self.write(session, bytes(256))
         self.write(session, p32(session + 0x2000))
         self.write(0xBFC41100, packet)
@@ -958,10 +958,10 @@ class TestMetadata(unittest.TestCase):
         self.m.write(0xBFC27624, p32(0xBFC7E700))
 
     def test_play_state_changes_keep_their_own_label(self):
-        """The firmware's own sender would use the label of the volume registration."""
+        """The firmware's own sender would use the label of the latest registration."""
         self.volume_callbacks()
         self.assertEqual(self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3, label=4), [(4, 15, 0x31, b"\1\0")])
-        self.assertEqual([r[:3] for r in self.m.avrcp(0x31, b"\x0d" + bytes(4), ctype=3, label=6)], [(6, 15, 0x31)])
+        self.assertEqual([r[:3] for r in self.m.avrcp(0x31, b"\2" + bytes(4), ctype=3, label=6)], [(6, 15, 0x31)])
         self.assertEqual(self.m.play_state(7), [(4, 13, 0x31, b"\1\1")])
         self.assertEqual(self.m.play_state(9), [])  # one notice per registration
         self.assertEqual([r[3] for r in self.m.avrcp(0x31, b"\1" + bytes(4), ctype=3)], [b"\1\0"])
@@ -1163,8 +1163,16 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.avrcp(0x31, b"\5" + bytes(3), ctype=3), [(5, 10, 0x31, b"\1")])
         for size in range(2):
             self.assertEqual(self.m.avrcp(0x60, bytes(size), ctype=0), [(5, 10, 0x60, b"\1")])
-        for event in (0, 12, 14):
+        for event in (0, 12, 13, 14):
             self.assertEqual(self.m.avrcp(0x31, bytes([event]) + bytes(4), ctype=3), [(5, 10, 0x31, b"\1")], event)
+
+    def test_volume_belongs_to_the_receiver(self):
+        """The player asks for the receiver's volume and follows it, but has none that a receiver could set."""
+        sig = bytes.fromhex("48 00 00 19 58")
+        self.assertEqual(self.m.receive(b"\0" + sig + bytes.fromhex("50 00 00 01 40")),
+                         ([b"\x92\x11\x0e\x0a" + sig + bytes.fromhex("50 00 00 01 00")], []))
+        for ctype, calls in ((15, []), (13, [(3, 13, 0x40)])):
+            self.assertEqual(self.m.receive(bytes([ctype]) + sig + bytes.fromhex("31 00 00 02 0d 40"), is_response=1), ([], calls))
 
     def test_title_is_always_sent(self):
         self.assertEqual(self.m.attributes(), {1: b""})
@@ -1181,10 +1189,11 @@ class TestMetadata(unittest.TestCase):
 
         self.m.uc.hook_add(UC_HOOK_CODE, original)
         attributes = bytes([1, 0x48, 0, 0, 0x19, 0x58, 0x20, 0, 0, 9]) + bytes(9)
-        track, volume = (bytes([3, 0x48, 0, 0, 0x19, 0x58, 0x31, 0, 0, 5, event]) + bytes(4) for event in (2, 13))
+        track = bytes([3, 0x48, 0, 0, 0x19, 0x58, 0x31, 0, 0, 5, 2]) + bytes(4)
+        capabilities = bytes([1, 0x48, 0, 0, 0x19, 0x58, 0x10, 0, 0, 1, 3])
         for name, frame, is_response, count in (
-            ("volume notification", volume, 0, 1), ("attributes response", attributes, 1, 1), ("track response", track, 1, 1),
-            ("long unknown PDU", attributes.replace(b"\x20", b"\x50"), 0, 1), ("attributes request", attributes, 0, 0), ("track request", track, 0, 0),
+            ("capabilities", capabilities, 0, 1), ("attributes response", attributes, 1, 1), ("track response", track, 1, 1),
+            ("attributes request", attributes, 0, 0), ("track request", track, 0, 0),
         ):
             with self.subTest(name):
                 handed_over.clear()
@@ -1431,6 +1440,12 @@ class TestTrace(unittest.TestCase):
         for size in range(24):
             self.m.frame(bytes.fromhex("0148000019582000000d")[:size] + b"\xff" * max(0, size - 10))
         self.log()
+
+    def test_commands_of_other_companies_are_not_logged(self):
+        self.m.avrcp(0x10, b"\x03")
+        count = len(self.events())
+        self.m.frame(b"\1\x48\0" + bytes.fromhex("0017f2") + b"\x20" + bytes(12))
+        self.assertEqual(len(self.events()), count)
 
     def test_other_replies_are_ignored(self):
         self.m.avrcp(0x10, b"\x03")

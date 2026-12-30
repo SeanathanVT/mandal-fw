@@ -39,13 +39,15 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Buttons the player does not have | Rewind, fast forward and mute are refused. Stock reports them as done | Untested |
 | Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Untested |
 | Progress display | Regular position updates for devices that ask for them | Untested |
-| Connecting while paused | Shown as paused, not as stopped. The position can be wrong until the next song | Works |
+| Connecting while paused | Shown as paused, not as stopped | Works |
+| Position after a new connection | The first song starts at 0, and a song that was cut off keeps its place | Untested |
 | Shuffle and repeat | Can be shown and changed from the device, if it has buttons for them. The player's own screen follows. A change starts with the next song | Works |
 | Battery | Normal, low, almost empty, charging or full, for devices that show it. Not a percentage | Untested |
 
 ### Not possible yet
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
+- Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
 - WAV and Opus files show their file name, because the player does not read their tags. M4A files show no genre.
 
 Details and limits: [player](docs/research/player-metadata.md) and [Bluetooth](docs/research/avrcp-module-patch.md).

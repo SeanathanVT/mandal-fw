@@ -22,7 +22,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 2,104 of its 6,532 bytes free, `trace` has 1,176.
+The module patch has 2,104 of its 6,532 bytes free, `trace` has 1,160.
 
 ## Faults in what is served
 
@@ -33,7 +33,7 @@ All are fixed in the patches and pass the emulator tests. No fix has run on a pl
 |---|---|---|---|
 | The module announces itself as a VCR | Stock | A wrong icon, for example | [Portable audio player](avrcp-module-patch.md#device-type) |
 | The Controller record declares category 1, not 2 | Stock | BlueZ refuses the player's volume | `0xbf0b05a0`: `0x0001` to `0x0002` |
-| The Target record declares category 2 as well | Stock | Volume buttons are mandatory for it, and the player has none | `0xbf0b00a4`: `0x0013` to `0x0011`; event `0x0d` leaves GetCapabilities |
+| The Target record declares category 2 | Stock | Volume buttons are mandatory for it, and the player has none | `0xbf0b00a4`: `0x0002` to `0x0011` (category 1 and player settings); requests for the player's own volume are rejected |
 | Every button is accepted | Stock | A receiver is told that rewind or mute worked | Not implemented, for all but the five that work |
 | Commands of other companies are answered as AVRCP | Stock and patch | Wrong answer to a vendor's own command | Not implemented |
 | The position is wrong at two moments | Patch | See [below](#wrong-position) | One line in each patch |
@@ -48,13 +48,20 @@ The sender of SetAbsoluteVolume is a category 2 Controller. Table 4.5 excludes t
 - BlueZ 5.86 and 5.88 answer SetAbsoluteVolume with "invalid parameter" unless that record has category 2 (`avrcp_volume_supported` in
   `profiles/audio/avrcp.c`). The laptop refused all 22 volume commands in seven captures that way.
 - A Sonos accepts the volume without it.
+- Android's current source has the same roles: a category 1 Target and a category 2 Controller. It does not list `VolumeChanged`, and rejects a registration for it
+  and SetAbsoluteVolume, with the same errors as the patch (`system/profile/avrcp/device.cc`, `system/btif/avrcp/avrcp_service.cc`).
+- No receiver sent SetAbsoluteVolume to the player in nine captures. The laptop registered for the player's `VolumeChanged` 15 times.
 
-**Hypothesis:** with `0x0002`, BlueZ accepts the volume. A capture of the changed image would confirm it, and must show that a Sonos still does.
+The specification (6.13.2) expects the device that plays the sound to receive the command. The player's own registration for the receiver's volume is unchanged:
+in the emulator, a new level from the receiver still reaches the player.
+
+**Hypothesis:** with `0x0002`, as in the patch, BlueZ accepts the volume. A capture of the changed image would confirm it, and must show that a Sonos still does.
 
 ### Buttons
 
 The stock handler (`0xbf04bf98`) accepts every operation, also as a status request and for the vendor-unique group commands, whose reply it
 cuts short. The player acts on play, stop, pause, next and previous only. Rewind, fast forward, volume and mute are dropped.
+The patch refuses them. Android accepts every button in the same place, so a receiver that reacts badly to a refusal is possible. **Hypothesis:** none does. A test in a car would show it.
 
 **Confirmed** (code read): play and pause act as one toggle. `btengine.ap` turns play into pause while music plays (`0x1e8afa9e`), and pause into
 play while it does not (`0x1e8afaaa`). A receiver that sends pause to a paused player starts it. Stop is always sent as pause. This stays as in the stock
@@ -64,10 +71,11 @@ player until a test in a car. **Open:** what the player does with a second pause
 
 **At the first song after connecting**, both captures show 0, then 4 seconds, then 0 again within 85 ms. **Confirmed** (code read and emulator): a song that
 starts from its beginning does not clear the engine's stored time (`0x200910`), and the patched player sends that time with the tags. The next check,
-up to 250 ms later, corrects it. With 4.3 seconds stored, the emulator sends the same 4, then 0. Where the 4 seconds come from is unknown. Fix: clear the time at such a start.
+up to 250 ms later, corrects it. With 4.3 seconds stored, the emulator sends the same 4, then 0. Where the 4 seconds come from is unknown. The patch clears the time at such a start.
 
 **After a reconnect**, one capture shows a paused song at 94 of 94 seconds. **Confirmed** (emulator): the module's clock runs on when the connection
-ends during a song. A 94-second song at 8 seconds reads 94 of 94 ten minutes later, and paused. Fix: stop the clock in the disconnect handler (`0xbf04bca0`).
+ends during a song. A 94-second song at 8 seconds reads 94 of 94 ten minutes later, and paused. The patch stops the clock in the disconnect handler (`0xbf04bca0`).
+With two receivers connected, the position of the other one stops too.
 **Hypothesis:** this is what happened in the capture. A song that had played to its end would look the same. The capture described in
 [STATUS.md](STATUS.md) would tell them apart.
 
@@ -96,7 +104,7 @@ The only mandatory feature still missing. It needs a second L2CAP channel in Enh
 
 Work: the feature reply, channel configuration, one frame in flight with checksum, acknowledgement and resend, then GetFolderItems for the
 player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. That is 192 bytes too many for
-`meta` and 1,120 for `trace`. The draft has not run, and fixes usually add code, so the
+`meta` and 1,136 for `trace`. The draft has not run, and fixes usually add code, so the
 finished code probably needs more room (**Hypothesis**). The draft carries its own copy of the service record, which the patch already has.
 
 Risk: once the module announces the mode, a receiver may ask for it on another channel, where the stock code would accept and then fail. The

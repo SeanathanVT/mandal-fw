@@ -101,7 +101,7 @@ The stock sender (`0x1a171600`) runs only when a song starts from its beginning 
 - sends them when a song starts, and within a quarter of a second after a receiver connects. It does not open the file for that:
   the tag reader and the decoder share one file handle (`0x1d011e30` returns the value it stores at `0x2008c8`, and
   `0x1a031950` stores it at `0x200808` for the decoder).
-- sends the elapsed time after the tags, and when it differs by more than 2 seconds from the last check, as after a seek.
+- sends the elapsed time after the tags (0 for a song that starts from its beginning), and when it differs by more than 2 seconds from the last check, as after a seek.
 - sends up to 40 bytes of genre, then the numbers ([format](avrcp-module-patch.md#compared-with-the-specification)).
   Each number has one byte; above 255 none is sent. The stock sender cuts the genre at 8 to 10 characters.
 - sends shuffle, repeat, pause and the battery status with the tags and after each change ([format](avrcp-module-patch.md#shuffle-and-repeat)).

@@ -56,18 +56,20 @@ Every request gets an answer:
 |---|---|
 | GetElementAttributes (`0x20`) | Title, artist, album, track number, number of tracks, genre and total time. The title is always present, empty if unknown |
 | GetPlayStatus (`0x30`) | Length, position and play state. Length and position are `0xffffffff` while the length is unknown |
-| GetCapabilities (`0x10`) | The original handler, with the events `0x01` to `0x0b` below. `VolumeChanged` is not listed: it belongs to a device whose volume is controlled |
-| RegisterNotification (`0x31`) | `PlaybackStatusChanged` and `VolumeChanged`, plus `TrackChanged` (`0x02`), `TrackReachedEnd` (`0x03`), `TrackReachedStart` (`0x04`), `PlaybackPositionChanged` (`0x05`), `BatteryStatusChanged` (`0x06`), `SystemStatusChanged` (`0x07`), `PlayerApplicationSettingChanged` (`0x08`), `NowPlayingContentChanged` (`0x09`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected |
+| GetCapabilities (`0x10`) | The original handler, with the events `0x01` to `0x0b` below. `VolumeChanged` is [not listed](avrcp-gaps.md#volume-category) |
+| RegisterNotification (`0x31`) | `PlaybackStatusChanged` (`0x01`), `TrackChanged` (`0x02`), `TrackReachedEnd` (`0x03`), `TrackReachedStart` (`0x04`), `PlaybackPositionChanged` (`0x05`), `BatteryStatusChanged` (`0x06`), `SystemStatusChanged` (`0x07`), `PlayerApplicationSettingChanged` (`0x08`), `NowPlayingContentChanged` (`0x09`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected, invalid parameter |
 | Player settings (`0x11` to `0x14`) | Repeat (off, one song, all) and shuffle (off, on), [see below](#shuffle-and-repeat). Other settings and values are rejected, invalid parameter |
 | SetAddressedPlayer (`0x60`) | Accepted for player 1, the only one. Other IDs are rejected, invalid player ID |
 | The receiver's battery (`0x18`) | Accepted, no effect |
 | Continue and abort (`0x40`, `0x41`) | Rejected, invalid parameter: no reply is ever split |
+| SetAbsoluteVolume (`0x50`) | Rejected, invalid command: the [volume is the receiver's](avrcp-gaps.md#volume-category) |
 | Buttons | Play, stop, pause, next and previous are accepted. Others are not implemented |
 | Commands with another company's ID | Not implemented |
 | Character sets (`0x17`) | Rejected, invalid command, as on a Pixel 4 (Koensayr, Trace 33). Support is optional, and text is always UTF-8 |
 | Anything else | Rejected, invalid command |
 
-Three faults of the stock image are fixed (**Confirmed** in its code):
+Three faults of the stock image in these answers are fixed (**Confirmed** in its code). The faults in its records, buttons and position are in
+[avrcp-gaps.md](avrcp-gaps.md#faults-in-what-is-served).
 
 - It sends nothing for a request it does not know (`0xbf04c2ce`), so the receiver has to wait for a timeout.
 - It keeps one transaction label for all events (`session + 147`). In a `btmon` capture of the spare unit
@@ -91,8 +93,8 @@ player (human test).
 receiver is connected (`0xbf04cf94`), so every connection starts as "stopped", also with a paused song. The patch reports "paused"
 whenever a song is loaded and no sound is sent. The player also reports a pause, so the position stops if the connection was lost
 during a song. **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
-"paused" in its first answer. **Open fault:** in that capture the position was the song's full length (94 of 94 seconds), and stayed there
-when sound started again, until the next song. The likely cause and a fix: [avrcp-gaps.md](avrcp-gaps.md#wrong-position).
+"paused" in its first answer. In that capture the position was the song's full length (94 of 94 seconds), and stayed there
+when sound started again, until the next song. The likely cause is fixed since, in the emulator only: [avrcp-gaps.md](avrcp-gaps.md#wrong-position).
 
 ### Shuffle and repeat
 
@@ -150,7 +152,7 @@ A new song completes up to five registrations, in this order: `TrackReachedEnd`,
 completes `TrackChanged`, then `NowPlayingContentChanged`, and the Sonos registers for both again. It asks for the tags once, 16 ms after
 the notices. A laptop (BlueZ) registers for the position as well, and gets position 0, `TrackChanged` and `NowPlayingContentChanged` in this
 order within 9 ms, at all four new songs of a `btmon` capture. The first song of two captures
-also got a notice with 4 seconds 56 to 59 ms later, and was back at 0 within another 26 ms. The cause is not known. The start and end notices pass their emulator tests only.
+also got a notice with 4 seconds 56 to 59 ms later, and was back at 0 within another 26 ms ([cause and fix](avrcp-gaps.md#wrong-position)). The start and end notices pass their emulator tests only.
 
 ### Service record
 
@@ -210,7 +212,7 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 So `meta` is not fully compliant: the player list is missing, and play is a toggle. The list needs a second L2CAP channel in Enhanced Retransmission Mode, which the
 module does not support without new code. What each missing item would take: [avrcp-gaps.md](avrcp-gaps.md).
 
-**The position is the module's own clock.** It starts at each track change and stops on pause. The stock player never sends
+**The position is the module's own clock.** It starts at each track change, and stops on pause and when the receiver disconnects. The stock player never sends
 the elapsed time (`0x32`), so with it the position is wrong after a seek. The patched player sends it after a seek and when a
 receiver connects, in whole seconds.
 
@@ -264,7 +266,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   gets the text. Cause, limits and a player patch: [player-metadata.md](player-metadata.md).
 - **The second version of `meta` runs** (version code `0x70704`). The Sonos app shows title, artist and
   album; its web app shows no album. A laptop reads the play status and position from version code `0x70707`.
-- **Absolute volume works.** In `trace` logs, a Sonos accepts every level the module sends within about 50 ms, and its iOS app
+- **Absolute volume works with a Sonos.** A laptop (BlueZ) [refuses it](avrcp-gaps.md#volume-category) from images before the category fix. In `trace` logs, the Sonos accepts every level the module sends within about 50 ms, and its iOS app
   follows the player's volume buttons. Its web app does not.
 - **A Sonos shows the first song late, together with its sound.** After connecting, both start about 14 to 18 seconds into the
   first song (human timing), also when the player was connected for 88 seconds before it. The log shows the Sonos asking for the
@@ -286,7 +288,7 @@ Cover art is not possible with this patch: the player's commands carry only text
 
 Everything in `meta`, and calls at four more places go through a logger: every outgoing AVRCP message (`0xbf04bf1c`),
 the player reading and setting the volume (`0xbf012408`, `0xbf0124c0`), and volume events to the player (`0xbf010572`).
-Incoming AVRCP messages, new tags and play states are logged in the patch's own handlers.
+Incoming AVRCP messages, new tags and play states are logged in the patch's own handlers. Buttons and commands of other companies are not logged.
 
 The log keeps the last 96 entries in RAM, 1,544 bytes, allocated at the first AVRCP message. Volume and tag events before
 that message are not logged. A restart clears it. An entry holds a time, the message type and its first 8 parameter

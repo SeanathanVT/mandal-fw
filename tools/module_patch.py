@@ -8,7 +8,7 @@ mips64-linux-gnu toolchain for the dump, meta and trace images.
 Usage: module_patch.py {stock,dump,meta,trace} OUT [--version-code 0x70701]
   stock  the vendor image with only its version code raised
   dump   stock + flash read-out over Bluetooth, for a backup
-  meta   stock + song info (title, artist, album, genre, track, duration, position) over AVRCP
+  meta   stock + song info, player settings and battery status over AVRCP, and the right device type and roles
   trace  meta + a log of AVRCP and volume messages, for diagnosis
 The module's updater refuses a version code that is not higher than the
 installed one. Every build is re-read, and its CRCs and changed byte
