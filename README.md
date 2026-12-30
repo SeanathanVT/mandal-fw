@@ -6,63 +6,30 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 
 **Status: experimental.** The patches run on one test unit, and there is no installer or release yet. The Bluetooth part replaces the firmware of a separate chip. That firmware cannot be backed up without opening the case, and a failed update can leave Bluetooth dead for good. Progress: [docs/research/STATUS.md](docs/research/STATUS.md).
 
-## What gets better
+## Features
 
-Compared with stock firmware 20250704. "Works" means it works on the test unit. "Untested" means it is built and passes simulated tests, but has not been checked on a player yet.
+**On the player**
 
-### On the player
+- Song titles from the tags instead of the file names
+- Albums in track order, including albums with several discs and large libraries
+- Tags from WAV files, and genres from M4A and older MP3 files
+- Accents in Ogg and APE files are shown correctly
+- Damaged or half-downloaded songs no longer freeze the player
 
-| | Stock | With Mandal | Status |
-|---|---|---|---|
-| Song titles | Always the file name | The title from the song's tags. The file name is used only if there is none | Works |
-| Album order | Often alphabetical by file name | By track number | Works |
-| Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Works |
-| Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Works |
-| Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Works |
-| Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Works |
-| Genre in M4A files | Often missing | Read from the file | Works |
-| Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Works with Western accents. Other alphabets are untested |
-| Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Works |
-| Version in System Info | `AGP-M3-V1.0` | `MDL-` and the Mandal version, so you can tell it is installed | Works |
+**On your Bluetooth speaker, headphones or car**
 
-Song lists change after the player rebuilds its music library.
+- Title, artist, album, genre, track number and position. Stock sends no song info at all
+- Shuffle and repeat can be changed from the connected device
+- The player's volume buttons continue from a volume set on the connected device
+- Pairing with a code, which some cars require
 
-Your music stays on the player when you install Mandal. The player part resets the settings, and both the player and the Bluetooth part remove the paired devices, so you need to pair them again.
-
-### On your Bluetooth speaker, headphones or car
-
-Stock sends no song info at all. What you see also depends on what your device can show.
-
-| | With Mandal | Status |
-|---|---|---|
-| Title, artist and album | Shown, and updated with each song | Works |
-| Track number | Sent, with the album's number of tracks if the song's tag has it, such as `3/12` | Works |
-| Song length and position | Sent, and right after you skip within a song | Works |
-| Connecting during a song | The current song is shown, not the one before it | Works |
-| Pairing with a code | When you connect from the player, it shows the six-digit code and asks if it is the one on your device. Stock shows no code, and some cars, such as a Kia, then refuse to pair | Works with a laptop. Untested in a car |
-| Bluetooth name | `AGPTEK M3PL` instead of `ZS285AH_TARNS` | Works |
-| Genre | Sent | Works |
-| Device type | Announced as a portable audio player. Stock says it is a video recorder, so some devices show the wrong icon | Works with a laptop |
-| Phone features | Not announced. Stock connects as a phone as well, so a car could list the player as one | Untested |
-| Volume from the player | Accepted by more devices. Some refuse the stock player's volume | Works |
-| Volume changed on your device | The player's volume buttons continue from there. With stock, the next press jumps back to the old volume | Works |
-| Volume steps | Each press of a volume button counts. With stock, a press can do nothing if your device rounds the volume | Untested |
-| Buttons the player does not have | Rewind, fast forward and mute are refused. Stock reports them as done | Untested |
-| Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Untested |
-| Progress display | Regular position updates for devices that ask for them | Untested |
-| Connecting while paused | Shown as paused, not as stopped | Works if the song has played over Bluetooth before. Otherwise untested |
-| Muting your device | It stays muted. The stock player may turn it back up, once per connection | Untested |
-| Position after a new connection | The first song starts at 0, and a song that was cut off keeps its place | Untested |
-| Shuffle and repeat | Can be shown and changed from the device, if it has buttons for them. The player's own screen follows. A change starts with the next song | Works |
-| Battery | Normal, low, almost empty, charging or full, for devices that show it. Not a percentage | Untested |
+These work on the test unit; pairing with a code has only been tried with a laptop so far. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
 ### Not possible yet
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
 - Albums with similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990", are listed as one album, as in stock.
-
-Details and limits: [player](docs/research/player-metadata.md) and [Bluetooth](docs/research/avrcp-module-patch.md).
 
 ## Quick start: the read-only ADFU dry-run
 

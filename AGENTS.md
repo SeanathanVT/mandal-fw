@@ -100,6 +100,7 @@ mandal/
 ├── tools/                    # unpack/repack helpers, fingerprinting scripts
 ├── tests/
 ├── docs/
+│   ├── features.md           # what the patches change + how far each is tested
 │   ├── koensayr-notes.md
 │   ├── firmware-manifest.md  # stock versions + hashes + sources
 │   ├── recovery.md
