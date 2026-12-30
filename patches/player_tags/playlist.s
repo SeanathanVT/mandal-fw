@@ -1,4 +1,4 @@
-@ Library scan in playlist.ap: song titles, long names, disc numbers and track numbers.
+@ Library scan in playlist.ap: song titles, long names, similar names, disc numbers and track numbers.
 @ Each section is named after the address it replaces.
 	.syntax unified
 	.cpu cortex-m3
@@ -207,4 +207,211 @@ copy:
 	cmp	r3, #NAME_LEN
 	blo	1b
 	bx	lr
+	.pool
+
+@ Stock sorts and groups albums, artists and genres by the first 8 letters. After each of these sorts, sort the songs with the
+@ same 8 letters by the whole name, and give them new keys. The code after the call only checks whether two keys are equal.
+@ r4: address of the keys, 8 bytes for each song
+	.equ STATE, 0x200090		@ and the offsets of the scan's variables
+	.equ CODE_PAGE, 0x01
+	.equ NEXT_SECTOR, 0x02		@ of the library file
+	.equ LIBRARY, 0x04
+	.equ FILE_SYSTEM_OFFSET, FILE_SYSTEM - STATE
+	.equ FIRST_SECTOR, 0x10		@ of the records in the library file
+	.equ SONGS, 0x18
+	.equ ORDER, 0x5c		@ points to the sorted song numbers
+	.equ SECTOR, 0x126000		@ 8 KB for the result of the next step, unused until then
+	.equ NAMES, 512			@ from SECTOR
+	@ shortcut: 250 names with the same 8 letters, and the others share one entry. More needs other memory
+	.equ MAX_NAMES, 250
+	.section .p180815e0, "ax"
+	.balign	4
+similar:
+	movs	r2, #0x54		@ album
+	b	1f
+	movs	r2, #ARTIST
+	b	1f
+	movs	r2, #0x70		@ genre
+1:	push	{r4, r5, r6, r7, r8, r9, r10, r11, lr}
+	sub	sp, #12
+	mov	r5, r4
+	mov	r10, r2
+	ldr	r0, =STATE
+	ldr	r4, [r0, #ORDER]
+	mov	r11, #SECTOR
+	bl	similar + 0x1808157c - 0x180815e0	@ the call that this one replaces
+	movs	r7, #0
+
+@ r4: song order, r5: keys, r6 and r7: first and end of the songs with one key, r9: number of names, r10: field in the record
+group:
+	mov	r6, r7
+	ldr	r0, =STATE
+	ldrh	r8, [r0, #SONGS]
+	cmp	r6, r8
+	bhs	done
+1:	adds	r7, #1
+	cmp	r7, r8
+	bhs	2f
+	add	r0, r4, r6, lsl #1
+	add	r1, r4, r7, lsl #1
+	movs	r2, #8
+	ldr	r3, =0x1cc10e81		@ compare the keys of two songs
+	blx	r3
+	cmp	r0, #0
+	beq	1b
+2:	subs	r0, r7, r6
+	cmp	r0, #2
+	blo	group
+	ldrh	r0, [r4, r6, lsl #1]
+	add	r0, r5, r0, lsl #3
+	ldrb	r0, [r0, #7]
+	cmp	r0, #0			@ the key holds the whole name
+	beq	group
+
+	mov	r9, #0
+	mov	r8, r6
+read:
+	bl	similar + 0x1808157c - 0x180815e0
+	ldr	r0, =STATE
+	ldrh	r1, [r0, #FIRST_SECTOR]
+	ldrh	r3, [r4, r8, lsl #1]
+	add	r1, r1, r3, lsr #1
+	bl	seek
+	movs	r0, #0xd
+	mov	r1, r11
+	mov	r2, #512
+	bl	file
+	@ Read the name as one-byte text, in capitals and with zeros after its end
+	ldrh	r3, [r4, r8, lsl #1]
+	and	r1, r3, #1
+	add	r1, r10, r1, lsl #8
+	add	r1, r11
+	movs	r3, #NAME_LEN
+	mla	r0, r9, r3, r11
+	add	r0, r0, #NAMES
+	str	r0, [sp, #8]
+	subs	r3, #1
+	ldr	r2, =STATE
+	ldrb	r2, [r2, #CODE_PAGE]
+	ldr	r12, =0x1880190d
+	blx	r12
+	ldr	r1, [sp, #8]
+	movs	r2, #NAME_LEN - 1
+	movs	r3, #0xff
+1:	ldrb	r0, [r1]
+	ands	r0, r3
+	it	eq
+	moveq	r3, #0
+	sub	r12, r0, #'a'
+	cmp	r12, #26
+	it	lo
+	sublo	r0, #'a' - 'A'
+	strb	r0, [r1], #1
+	subs	r2, #1
+	bne	1b
+	strb	r2, [r1]
+	@ Look it up
+	mov	r12, #0
+1:	cmp	r12, r9
+	beq	2f
+	mov	r0, r12
+	mov	r1, r9
+	bl	compare
+	beq	3f
+	add	r12, #1
+	b	1b
+2:	cmp	r9, #MAX_NAMES
+	it	lo
+	addlo	r9, #1
+3:	@ The new key: 1, the group in three digits, the number of the name. No letter, which the sort would turn into a capital
+	lsrs	r0, r6, #8
+	ubfx	r1, r6, #4, #4
+	orr	r0, r0, r1, lsl #8
+	and	r1, r6, #15
+	orr	r0, r0, r1, lsl #16
+	lsls	r0, r0, #8
+	add	r0, r0, #0x01010101
+	ldrh	r3, [r4, r8, lsl #1]
+	add	r3, r5, r3, lsl #3
+	str	r0, [r3]
+	str	r12, [r3, #4]
+	add	r8, #1
+	cmp	r8, r7
+	blo	read
+	cmp	r9, #2
+	blo	group
+
+	@ Replace the number of the name by its place in the alphabet, in two digits
+	movs	r0, #0xff
+	movw	r1, #NAMES + NAME_LEN * MAX_NAMES
+	strb	r0, [r11, r1]		@ the names without a number come last
+	mov	r8, r6
+place:
+	bl	similar + 0x1808157c - 0x180815e0
+	ldrh	r3, [r4, r8, lsl #1]
+	add	r3, r5, r3, lsl #3
+	str	r3, [sp, #8]
+	mov	r12, #0			@ number of a name, and from bit 16 how many come before this one
+1:	uxth	r0, r12
+	ldr	r1, [sp, #8]
+	ldrb	r1, [r1, #4]
+	bl	compare
+	it	lo
+	addlo	r12, #0x10000
+	add	r12, #1
+	uxth	r0, r12
+	cmp	r0, r9
+	blo	1b
+	lsr	r0, r12, #20
+	ubfx	r1, r12, #16, #4
+	orr	r0, r0, r1, lsl #8
+	addw	r0, r0, #0x101
+	ldr	r3, [sp, #8]
+	str	r0, [r3, #4]
+	add	r8, #1
+	cmp	r8, r7
+	blo	place
+	movs	r2, #2
+	movs	r3, #8
+	strd	r2, r3, [sp]
+	mov	r3, r5
+	subs	r1, r7, r6
+	add	r0, r4, r6, lsl #1
+	bl	similar + 0x18081572 - 0x180815e0	@ sort
+	b	group
+done:
+	ldr	r0, =STATE
+	ldrh	r1, [r0, #NEXT_SECTOR]
+	bl	seek
+	add	sp, #12
+	pop	{r4, r5, r6, r7, r8, r9, r10, r11, pc}
+
+@ r1: sector
+seek:
+	lsls	r1, r1, #9
+	movs	r2, #0
+	movs	r0, #0xb
+@ r0: function, r1 and r2: its arguments. Uses the caller's [sp]
+file:
+	str	r0, [sp]
+	ldr	r0, =STATE
+	ldr	r3, [r0, #LIBRARY]
+	ldr	r0, [r0, #FILE_SYSTEM_OFFSET]
+	ldr	r12, =0x11043f		@ the file system call
+	bx	r12
+
+@ Compare names number r0 and r1. Keeps r4 to r12
+compare:
+	movs	r2, #NAME_LEN
+	mla	r0, r0, r2, r11
+	mla	r1, r1, r2, r11
+	add	r0, r0, #NAMES
+	add	r1, r1, #NAMES
+1:	ldrb	r2, [r0], #1
+	ldrb	r3, [r1], #1
+	cmp	r2, r3
+	bne	2f
+	cmp	r2, #0
+	bne	1b
+2:	bx	lr
 	.pool

@@ -82,7 +82,7 @@ CODE = {
     "music.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "setting.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE), ".p18041694": (0x4694, 28),
-                                  ".p180416b0": (0x46B0, 0xA0)}),
+                                  ".p180416b0": (0x46B0, 0xA0), ".p180815e0": (0x55E0, 0x218)}),
     "btengine.ap": ("btengine.s", {".p0010f314": (0x3314, 32), ".p1e88fa00": (0x5800, 84), ".p1e8efb96": (0x6996, 22)}),
     "bt.ap": ("bt.s", {".p180a15ec": (0x59EC, 0x118)}),
 }
@@ -121,6 +121,9 @@ DATA = {
         # Call flush in playlist.s, and add it and names to the size of its bank.
         0x4328: (bytes.fromhex("00f093f9"), bytes.fromhex("00f0b4f9")),
         0x820: (struct.pack("<I", 0x694), struct.pack("<I", 0x750)),
+        # Call similar in playlist.s after the sorts by album, artist and genre, and add it to the size of its bank.
+        0x5020: (bytes.fromhex("00f0acfa"), branch(0x5020, 0x55E0, link=True)), 0x5128: (bytes.fromhex("00f028fa"), branch(0x5128, 0x55E4, link=True)),
+        0x526C: (bytes.fromhex("00f086f9"), branch(0x526C, 0x55E8, link=True)), 0x838: (struct.pack("<I", 0x5E0), struct.pack("<I", 0x7C8)),
         # Read the tags of WAV and unknown files too: bge to nop.
         0x41AA: (b"\x20\xda", b"\x00\xbf"),
         # The reader's spare field becomes the disc number.
