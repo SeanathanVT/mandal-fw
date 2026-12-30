@@ -5,7 +5,7 @@ This is a code reading. Four gaps found are built since: the play status after c
 [shuffle and repeat](avrcp-module-patch.md#shuffle-and-repeat), the [battery status](avrcp-module-patch.md#battery-status),
 and the [notices for the start and end of a song, the system status and the song list](avrcp-module-patch.md#notices-at-a-new-song).
 
-Thirteen [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The module's fixes run on the spare unit (2026-12-30). The player's have not run on a unit yet.
+Thirteen [faults in what is served](#faults-in-what-is-served) are fixed in the patches. Both images with the fixes run on the spare unit (2026-12-30).
 More findings are [not fixed](#found-not-fixed), each with a reason to leave it.
 
 Date: 2026-12-30. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
@@ -28,8 +28,9 @@ The module patch has 1,976 of its 6,532 bytes free, `trace` has 1,032.
 ## Faults in what is served
 
 Found by sending whole frames through the module's receive function (`0xbf04c098`) in the emulator, and by reading the `btmon` captures.
-The thirteen in this table are fixed in the patches and pass the emulator tests. The module image with its fixes runs on the spare unit (2026-12-30): pairing, reconnecting,
-playback, tags, the player's volume buttons and the Sonos controls work, and so do the built-in speaker and the headphone jack. The player's fixes have not run on a unit yet.
+The thirteen in this table are fixed in the patches and pass the emulator tests. Both images with the fixes run on the spare unit (2026-12-30): pairing, reconnecting,
+playback, tags, the player's volume buttons and the Sonos controls work, and so do the built-in speaker and the headphone jack.
+The buttons and the slider continue from a volume set on the Sonos. The other fixes have not been checked one by one on a unit.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
@@ -120,7 +121,7 @@ The patch clears the flag at the first level, whatever it is. A receiver that st
 
 ### Volume changed on the receiver
 
-A fault of the stock player. **Confirmed** (human test with a Sonos, `trace` log, code read and emulator): after a change on the receiver, a press on the player sends
+A fault of the stock player. **Confirmed** (human test with a Sonos, `trace` log, code read and emulator): after a change on the receiver, a press on the stock player sends
 the player's old level plus or minus one. In the log, the Sonos reports 53, and the next press sends 78.
 
 The player holds two levels. The live one (`0x202fc3`) is what the engine, the module and a receiver's report use. The stored one (offset `0x11` of the settings that
@@ -128,6 +129,8 @@ The player holds two levels. The live one (`0x202fc3`) is what the engine, the m
 
 The patch ([`volume.s`](../../patches/player_tags/volume.s)) starts the buttons and the slider from the live level, up to the user's volume limit, and stores it.
 It is in `music.ap`, `mainmenu.AP`, `playlist.ap` and `setting.ap`. The other apps, such as the radio and the file browser, keep the stock code.
+
+**Confirmed** (human test with a Sonos, 2026-12-30): one press moves the Sonos by one step from its own level, and the slider opens at that level.
 
 - The player has one level for all outputs, and sends the stored one when a receiver connects or disconnects. A press or an opened slider stores the receiver's level,
   so the headphones and the built-in speaker then start there too. A change on the receiver alone is not stored.

@@ -272,8 +272,9 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   album; its web app shows no album. A laptop reads the play status and position from version code `0x70707`.
 - **Absolute volume works with a Sonos.** A laptop (BlueZ) [refuses it](avrcp-gaps.md#volume-category) from images before the category fix. In `trace` logs, the Sonos accepts every level the module sends within about 50 ms, and its iOS app
   follows the player's volume buttons. Its web app does not.
-- **A Sonos shows the first song late, together with its sound.** After connecting, both start about 14 to 18 seconds into the
-  first song (human timing), also when the player was connected for 88 seconds before it. The log shows the Sonos asking for the
+- **With the images of 2026-12-29, a Sonos showed the first song late, together with its sound.** With those of 2026-12-30 (module version code
+  `0x70711`), the sound starts after about 2 to 3 seconds, also after Bluetooth was turned off and on and after a restart (human test). Which change
+  did that is unknown. Before, both started about 14 to 18 seconds into the first song (human timing), also when the player was connected for 88 seconds before it. The log shows the Sonos asking for the
   tags and getting them within 30 ms of the song's notice. In the second `btmon` capture, the first song's audio leaves the
   player within 0.5 seconds of its notice. A phone plays its first song on the same Sonos almost at once.
   **Confirmed** (static analysis): the module opens the audio stream 2 seconds after any receiver connects, whether or not
