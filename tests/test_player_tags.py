@@ -456,10 +456,10 @@ class Engine(Player):
         self.uc.mem_write(self.TASKS + 0x24, b"\1")
         self.uc.mem_write(self.LINK + 0x12, bytes([2 * on]))
 
-    def start(self, data, extension="MP3", mode=0, seconds=200):
+    def start(self, data, extension="MP3", mode=0, seconds=200, stored=0):
         self.data, self.pos, self.elapsed, self.log = data, 0, 0, []
         self.uc.mem_write(self.STATE, b"\0")
-        self.uc.mem_write(self.STATE + 4, bytes(4))
+        self.uc.mem_write(self.STATE + 4, struct.pack("<I", stored))
         self.uc.mem_write(self.STATE + 0x14, struct.pack("<I", seconds * 1000 + 999))
         self.uc.mem_write(self.SONG + 0x3C, extension.encode().ljust(4, b"\0"))
         self.uc.reg_write(UC_ARM_REG_R4, mode)
@@ -499,6 +499,12 @@ class TestBluetooth(unittest.TestCase):
         self.engine.connect()
         self.assertEqual(self.engine.start(id3(3, 1, TAGS)), [(0x332B, 200, (*self.INFO, 3, 12)), (0x332C, 0xFF82), (0x332C, 0)])
         self.assertEqual([self.engine.poll(ms) for ms in range(250, 9000, 250)], [[]] * 35)
+
+    def test_a_new_song_does_not_start_at_the_stored_time(self):
+        self.engine.connect()
+        for mode, want in ((0, 0), (1, 4)):  # from its beginning, at a position
+            self.assertIn((0x332C, want), self.engine.start(id3(3, 1, TAGS), mode=mode, stored=4300))
+            self.assertEqual([e for e in self.engine.log if e[0] == 0x332C], [(0x332C, 0xFF82), (0x332C, want)])
 
     def test_receiver_connects_during_a_song(self):
         self.assertEqual(self.engine.start(id3(3, 1, TAGS)), [])

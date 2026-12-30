@@ -50,7 +50,10 @@ VENDOR_PTR, OLD_VENDOR = 0xBF0B2450, 0xBF04C2B5
 # {UART command case: its handler in meta.c}. Stock only prints a debug message there.
 UART_CASES, UART_CASE_LEN = {0xBF012B34: "meta_rx", 0xBF012B58: "position_rx"}, 0x16
 PLAY_STATE_CALL, OLD_PLAY_STATE = 0xBF04CFA2, 0xBF04C7AC
-SDP_FEATURES = 0xBF0B00A4
+PASS_THROUGH_PTR, OLD_PASS_THROUGH = 0xBF0B2468, 0xBF04BF99
+DISCONNECTED_PTR, OLD_DISCONNECTED = 0xBF0B2824, 0xBF04BCA1
+SDP_FEATURES, CONTROLLER_FEATURES = 0xBF0B00A4, 0xBF0B05A0
+DEVICE_CLASS = 0xBF059F98
 SDP_RECORD_PTR, OLD_SDP_RECORD, SDP_RECORD_COUNT = 0xBF045B40, 0xBF0B0040, 0xBF045B2E
 SETTING_CALL, READ_SETTING = 0xBF055F7E, 0xBF056150
 # {call address: (original function, its wrapper in trace.c)}
@@ -234,7 +237,11 @@ def patch_zephyr(stock, image):
             put(address, None, hook + bytes.fromhex("0065") * ((UART_CASE_LEN - len(hook)) // 2))
         put(PLAY_STATE_CALL, jal(OLD_PLAY_STATE), jal(symbols["play_state"]))
         put(SETTING_CALL, jal(READ_SETTING), jal(symbols["get_setting"]))
-        put(SDP_FEATURES, b"\x02\x00", b"\x13\x00")  # AVRCP Target category 1 (player) with player settings
+        put(PASS_THROUGH_PTR, struct.pack("<I", OLD_PASS_THROUGH), struct.pack("<I", symbols["pass_through"] | 1))
+        put(DISCONNECTED_PTR, struct.pack("<I", OLD_DISCONNECTED), struct.pack("<I", symbols["disconnected"] | 1))
+        put(SDP_FEATURES, b"\x02\x00", b"\x11\x00")  # AVRCP Target category 1 (player) with player settings
+        put(CONTROLLER_FEATURES, b"\x01\x00", b"\x02\x00")  # category 2, which sends the volume
+        put(DEVICE_CLASS, struct.pack("<I", 0x2F042C), struct.pack("<I", 0x28041C))  # VCR to portable audio player
         put(SDP_RECORD_PTR, struct.pack("<I", OLD_SDP_RECORD), struct.pack("<I", symbols["target_record"]))
         put(SDP_RECORD_COUNT, bytes.fromhex("056a"), bytes.fromhex("086a"))  # li v0, number of attributes
         put(BSS_END_LITERAL, struct.pack("<I", BSS_END), struct.pack("<I", BSS_END + 4))

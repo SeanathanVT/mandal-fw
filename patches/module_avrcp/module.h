@@ -14,6 +14,9 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;
 #define room     FN(u32,0xbf070204,void*)
 #define old_vendor FN(void,0xbf04c2b4,void*,void*,int)
 #define old_play_state FN(int,0xbf04c7ac,void*,int)
+#define avctp_new FN(u8*,0xbf04bcd4,void*,int)
+#define old_pass_through FN(void,0xbf04bf98,void*,void*,int)
+#define old_disconnected FN(void,0xbf04bca0,void*)
 #define uptime   FN(u32,0xbf076a8c,void) /* milliseconds */
 #define z_free   FN(void,0xbf015394,void*)
 #define get_device FN(u32*,0xbf073cdc,const char*)

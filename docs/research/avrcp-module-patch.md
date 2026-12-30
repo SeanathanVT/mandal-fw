@@ -34,7 +34,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,188 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 4,428 bytes, over the thread of the `tr_uartm` app |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf012b34` | The log-only `0x31` handler calls `meta_rx`, which stores title, album, genre, artist, track number, number of tracks and total time |
@@ -42,7 +42,11 @@ The version code must be higher than the installed one, or the updater skips the
 | `0xbf0b2450` | The AVRCP vendor-command pointer goes to the new handler, which passes on anything it does not serve |
 | `0xbf04cfa2` | The call that reports play, pause and stop goes to `play_state` |
 | `0xbf055f7e` | The settings lookup goes to `get_setting`, which returns `AGPTEK M3PL` for the device name (`BT_NAME`). The name stored in flash does not change |
-| `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0013` (category 1, player, with application settings). **Hypothesis:** some Controllers need it before they ask for metadata |
+| `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0011` (category 1, player, with application settings). **Hypothesis:** some Controllers need it before they ask for metadata |
+| `0xbf0b05a0` | Controller SDP SupportedFeatures `0x0001` to `0x0002`: category 2, the role that [sends the volume](avrcp-gaps.md#volume-category) |
+| `0xbf0b2468` | The button pointer goes to `pass_through`, which refuses [buttons that do nothing](avrcp-gaps.md#buttons) |
+| `0xbf0b2824` | The disconnect pointer goes to `disconnected`, which stops the [module's clock](avrcp-gaps.md#wrong-position) first |
+| `0xbf059f98` | Class of Device `0x2f042c` (VCR) to `0x28041c` (portable audio player), [see below](#device-type) |
 | `0xbf045b2e`, `0xbf045b40` | The Target's service record has eight attributes instead of five, [see below](#service-record) |
 | `0xbf073e14` | The startup clear covers 4 more bytes, `0xbfc2b53c`, which hold the patch's pointer |
 
@@ -52,12 +56,14 @@ Every request gets an answer:
 |---|---|
 | GetElementAttributes (`0x20`) | Title, artist, album, track number, number of tracks, genre and total time. The title is always present, empty if unknown |
 | GetPlayStatus (`0x30`) | Length, position and play state. Length and position are `0xffffffff` while the length is unknown |
-| GetCapabilities (`0x10`) | The original handler, with the ten events below that it does not know added |
+| GetCapabilities (`0x10`) | The original handler, with the events `0x01` to `0x0b` below. `VolumeChanged` is not listed: it belongs to a device whose volume is controlled |
 | RegisterNotification (`0x31`) | `PlaybackStatusChanged` and `VolumeChanged`, plus `TrackChanged` (`0x02`), `TrackReachedEnd` (`0x03`), `TrackReachedStart` (`0x04`), `PlaybackPositionChanged` (`0x05`), `BatteryStatusChanged` (`0x06`), `SystemStatusChanged` (`0x07`), `PlayerApplicationSettingChanged` (`0x08`), `NowPlayingContentChanged` (`0x09`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected |
 | Player settings (`0x11` to `0x14`) | Repeat (off, one song, all) and shuffle (off, on), [see below](#shuffle-and-repeat). Other settings and values are rejected, invalid parameter |
 | SetAddressedPlayer (`0x60`) | Accepted for player 1, the only one. Other IDs are rejected, invalid player ID |
 | The receiver's battery (`0x18`) | Accepted, no effect |
 | Continue and abort (`0x40`, `0x41`) | Rejected, invalid parameter: no reply is ever split |
+| Buttons | Play, stop, pause, next and previous are accepted. Others are not implemented |
+| Commands with another company's ID | Not implemented |
 | Character sets (`0x17`) | Rejected, invalid command, as on a Pixel 4 (Koensayr, Trace 33). Support is optional, and text is always UTF-8 |
 | Anything else | Rejected, invalid command |
 
@@ -170,6 +176,17 @@ The new table is in the patch (`target_record`). The stock code that registers t
 **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`): a `btmon` capture of a new pairing shows both names. In the emulator, the module's own
 SDP server returns all eight attributes, also in several parts to a receiver with a small limit.
 
+### Device type
+
+A device announces its type as a Class of Device when it connects. **Confirmed** (code read, and connection requests in nine `btmon` captures): the stock
+transmitter mode announces `0x2f042c` (`0xbf059f7c`), a VCR that also offers networking, positioning and rendering. The patch announces `0x28041c`:
+
+- Major class Audio/Video, minor class Portable Audio.
+- Services Audio and Capturing. BlueZ gives an audio source Capturing as well (`get_uuid_mask` in `src/adapter.c`).
+
+**Confirmed** (emulator): the module's function returns the new value in transmitter mode, and the stock headset value in receiver mode.
+**Hypothesis:** a receiver shows a fitting icon and connects as before. A connection to each receiver would confirm it.
+
 ### Compared with the specification
 
 Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AVRCP.ICS.p20` (Table 7), for a category 1 Target:
@@ -186,11 +203,11 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 | Player settings: repeat and shuffle, `PlayerApplicationSettingChanged` | Optional | Yes |
 | `BatteryStatusChanged` | Optional | Yes |
 | `TrackReachedEnd`, `TrackReachedStart`, `SystemStatusChanged`, `NowPlayingContentChanged` | Optional | Yes |
-| Buttons: play, stop | Mandatory | Yes, but play is a [toggle](avrcp-gaps.md#buttons), and every other button is accepted too |
-| Declared categories | Mandatory | [Wrong for volume](avrcp-gaps.md#volume-category) |
+| Buttons: play, stop | Mandatory | Yes, but play is a [toggle](avrcp-gaps.md#buttons) |
+| Declared categories | Mandatory | Yes: Target category 1, Controller category 2 |
 | Group navigation, browsing, cover art | Optional | No |
 
-So `meta` is not fully compliant: the player list is missing, and some answers are [wrong](avrcp-gaps.md#faults-in-what-is-served). The list needs a second L2CAP channel in Enhanced Retransmission Mode, which the
+So `meta` is not fully compliant: the player list is missing, and play is a toggle. The list needs a second L2CAP channel in Enhanced Retransmission Mode, which the
 module does not support without new code. What each missing item would take: [avrcp-gaps.md](avrcp-gaps.md).
 
 **The position is the module's own clock.** It starts at each track change and stops on pause. The stock player never sends
@@ -224,7 +241,7 @@ the position to a laptop. The Sonos asks for the numbers, and never asked for th
   Reading that byte on a running module would confirm it.
 - **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes, and
   the notices at a new song take 228 of the work queue's 1,280 (`0xbf076d20`). Requests that
-  the patch passes on take up to 56 bytes more than in the stock image, on a 1,536-byte stack.
+  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack.
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 309 bytes.
 - **The host sends UTF-8.** `mengine.ap` (`0x1a1718a0`) converts UTF-16 tags to UTF-8, passes

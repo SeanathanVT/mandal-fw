@@ -34,6 +34,9 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Connecting during a song | The current song is shown, not the one before it | Works |
 | Bluetooth name | `AGPTEK M3PL` instead of `ZS285AH_TARNS` | Works |
 | Genre | Sent | Works |
+| Device type | Announced as a portable audio player. Stock says it is a video recorder, so some devices show the wrong icon | Untested |
+| Volume from the player | Accepted by more devices. Some refuse the stock player's volume | Untested |
+| Buttons the player does not have | Rewind, fast forward and mute are refused. Stock reports them as done | Untested |
 | Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Untested |
 | Progress display | Regular position updates for devices that ask for them | Untested |
 | Connecting while paused | Shown as paused, not as stopped. The position can be wrong until the next song | Works |

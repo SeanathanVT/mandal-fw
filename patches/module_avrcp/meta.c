@@ -19,7 +19,7 @@ struct meta {
 enum { PLAYBACK_STATUS = 1, TRACK_CHANGED, TRACK_END, TRACK_START, POSITION_CHANGED, BATTERY_CHANGED, SYSTEM_STATUS, SETTINGS_CHANGED, LIST_CHANGED, PLAYERS_CHANGED, ADDRESSED_PLAYER };
 /* For the end of a song: not reached, to be announced with the next song, or announced. */
 enum { NOT_ENDED, END_DUE, END_SENT };
-enum { ACCEPTED = 9, REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15 };
+enum { NOT_IMPLEMENTED = 8, ACCEPTED = 9, REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15 };
 enum { NO_PARAMETER = -1, INVALID_COMMAND = 0, INVALID_PARAMETER = 1, SUCCESS = 4, INVALID_PLAYER = 17 };
 enum { STOPPED, PLAYING, PAUSED };
 #define PLAYER_ID 1 /* the only player */
@@ -427,13 +427,42 @@ static NOINLINE void set_player(void *sess, const u8 *p, u32 inlen)
 	else answer(sess, 0x60, ACCEPTED, SUCCESS);
 }
 
+/* Returns a command as not implemented, with its operands unchanged. */
+static NOINLINE void not_implemented(void *sess, const u8 *p, u32 inlen)
+{
+	u8 *b = avctp_new(sess, 1);
+	if (!b) return;
+	if (inlen > room(b + 8)) inlen = room(b + 8);
+	add_u8(b + 8, NOT_IMPLEMENTED);
+	if (inlen > 1) add_mem(b + 8, p + 1, inlen - 1);
+	pdu_send(sess, b);
+}
+
+/* The stock handler accepts every button. The player has play, stop, pause, next and previous (0x44-0x46, 0x4b, 0x4c). */
+void pass_through(void *sess, u8 *in, int is_rsp)
+{
+	u8 *p = *(u8 **)(in + 8); u32 inlen = *(u16 *)(in + 12), key = inlen < 5 ? 9 : (p[3] & 0x7f) - 0x44;
+	if (!is_rsp && (p[0] || key > 8 || !(1 << key & 0x187))) not_implemented(sess, p, inlen);
+	else old_pass_through(sess, in, is_rsp);
+}
+
+/* Without a receiver nothing reports a pause, so the clock would run on.
+ * shortcut: with two receivers the other one's position stops too, count the sessions if the player ever plays to two. */
+void disconnected(void *sess)
+{
+	if (META) run_clock(META, 0);
+	old_disconnected(sess);
+}
+
 /* Replaces the AVRCP vendor-command handler; anything it does not serve goes to the original. */
 void vendor(void *sess, u8 *in, int is_rsp)
 {
 	u8 *p = *(u8 **)(in + 8); u32 inlen = *(u16 *)(in + 12);
+	/* Another company's command, not the Bluetooth SIG's */
+	if (!is_rsp && inlen >= 6 && (p[3] << 16 | p[4] << 8 | p[5]) != 0x1958) { not_implemented(sess, p, inlen); return; }
 	if (!is_rsp && inlen >= 10) {
 		switch (p[6]) {
-		case 0x10: *(u16 *)((u8 *)sess + 128) |= (2 << ADDRESSED_PLAYER) - (1 << TRACK_CHANGED); break; /* all from 2 to 11 */
+		case 0x10: *(u16 *)((u8 *)sess + 128) = (2 << ADDRESSED_PLAYER) - (1 << PLAYBACK_STATUS); break; /* 1 to 11 */
 		case 0x31:
 			if (inlen < 11) { answer(sess, 0x31, REJECTED, INVALID_PARAMETER); return; }
 			if (p[10] == PLAYBACK_STATUS) { register_play_status(sess, in); return; }

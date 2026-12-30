@@ -5,7 +5,7 @@ This is a code reading. Four gaps found are built since: the play status after c
 [shuffle and repeat](avrcp-module-patch.md#shuffle-and-repeat), the [battery status](avrcp-module-patch.md#battery-status),
 and the [notices for the start and end of a song, the system status and the song list](avrcp-module-patch.md#notices-at-a-new-song).
 
-Five [faults in what is served](#faults-in-what-is-served) are listed too, each with a tried fix.
+Six [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The fixes have not run on a player yet.
 
 Date: 2026-12-29. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
 Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
@@ -22,15 +22,16 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 2,344 of its 6,532 bytes free, `trace` has 1,400.
+The module patch has 2,104 of its 6,532 bytes free, `trace` has 1,176.
 
 ## Faults in what is served
 
 Found by sending whole frames through the module's receive function (`0xbf04c098`) in the emulator, and by reading the `btmon` captures.
-None is fixed yet.
+All are fixed in the patches and pass the emulator tests. No fix has run on a player yet.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
+| The module announces itself as a VCR | Stock | A wrong icon, for example | [Portable audio player](avrcp-module-patch.md#device-type) |
 | The Controller record declares category 1, not 2 | Stock | BlueZ refuses the player's volume | `0xbf0b05a0`: `0x0001` to `0x0002` |
 | The Target record declares category 2 as well | Stock | Volume buttons are mandatory for it, and the player has none | `0xbf0b00a4`: `0x0013` to `0x0011`; event `0x0d` leaves GetCapabilities |
 | Every button is accepted | Stock | A receiver is told that rewind or mute worked | Not implemented, for all but the five that work |
@@ -43,7 +44,7 @@ The sender of SetAbsoluteVolume is a category 2 Controller. Table 4.5 excludes t
 
 **Confirmed:**
 
-- The module's Controller record (`0x110e`, `0x110f`, table `0xbf0b053c`) has the features `0x0001`, in the emulator and in a capture.
+- The stock Controller record (`0x110e`, `0x110f`, table `0xbf0b053c`) has the features `0x0001`, in the emulator and in a capture.
 - BlueZ 5.86 and 5.88 answer SetAbsoluteVolume with "invalid parameter" unless that record has category 2 (`avrcp_volume_supported` in
   `profiles/audio/avrcp.c`). The laptop refused all 22 volume commands in seven captures that way.
 - A Sonos accepts the volume without it.
@@ -75,11 +76,6 @@ ends during a song. A 94-second song at 8 seconds reads 94 of 94 ten minutes lat
 **Confirmed** (emulator): an unknown AV/C opcode gets no answer. A frame for another profile gets the right error with the label of an earlier
 frame. The fragment bits of AVCTP are ignored, which matters only for commands over 672 bytes.
 
-### The fixes together
-
-A draft of all fixes passes the player tests, and the module tests except the four that hold the old values (feature bits and event list). It adds
-up to 240 bytes: `meta` keeps 2,104 free, `trace` 1,176. With them, the browsing draft no longer fits `meta`.
-
 ## Player list on a browsing channel
 
 The only mandatory feature still missing. It needs a second L2CAP channel in Enhanced Retransmission Mode (9.3.4).
@@ -99,8 +95,8 @@ The only mandatory feature still missing. It needs a second L2CAP channel in Enh
 - Timers and spare memory are already in use by the patch.
 
 Work: the feature reply, channel configuration, one frame in flight with checksum, acknowledgement and resend, then GetFolderItems for the
-player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. It fits `meta`, with 48 bytes to spare, but not
-`trace`, which is 896 bytes short. The draft has not run, and fixes usually add code, so the
+player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. That is 192 bytes too many for
+`meta` and 1,120 for `trace`. The draft has not run, and fixes usually add code, so the
 finished code probably needs more room (**Hypothesis**). The draft carries its own copy of the service record, which the patch already has.
 
 Risk: once the module announces the mode, a receiver may ask for it on another channel, where the stock code would accept and then fail. The
@@ -140,6 +136,6 @@ It needs all of the following, and none exists:
 
 Next is the player list, alone, with the previous module image ready as the way back.
 
-First come the [faults in what is served](#faults-in-what-is-served): they are small, and one affects volume.
+First, the images with the [fixed faults](#faults-in-what-is-served) have to run on the spare unit.
 
 After the player list, every mandatory item for a category 1 Target is served. In the logs so far, a Sonos does not ask for it. A laptop with BlueZ can test it.

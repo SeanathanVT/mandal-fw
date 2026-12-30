@@ -272,11 +272,11 @@ class Module:
         self.call(0xBF0096A4)
         return self.app_name()
 
-    def service_record(self, uuid, mtu):
+    def service_record(self, uuid, mtu, register=0xBF045B1C):
         """Register the AVRCP Target record, then read it as a receiver does: a search by UUID, for all attributes."""
         self.call(0xBF073DFC)  # clear .bss
         self.call(0xBF073E18)  # copy .data
-        self.call(0xBF045B1C)
+        self.call(register)
         channel, request, reply, out, state = 0xBFC7E700, 0xBFC41000, 0xBFC70000, b"", b"\0"
         self.stubs[0xBF06E0E0] = 0  # send the reply
         self.write(channel, bytes(256))
@@ -322,6 +322,29 @@ class Module:
         self.sent = []
         self.call(self.vendor, session, 0xBFC41000, is_response)
         return self.sent
+
+    def receive(self, avc, session=SESSION):
+        """Deliver one AV/C command as it comes from L2CAP; returns (raw replies, calls to the Bluetooth manager)."""
+        table, functions, calls = 0xBFC7D800, 0xBFC7DC00, []
+        self.write(0xBFC27624, p32(table))
+        self.write(table, b"".join(p32(functions + 16 * i | 1) for i in range(12)))
+
+        def record(uc, address, size, _):
+            offset = ((address | 0xA0000000) & 0xFFFFFFFF) - functions
+            if 0 <= offset < 16 * 12:
+                calls.append((offset // 16, *self._args()[1:3]))
+                self._return()
+
+        hook = self.uc.hook_add(UC_HOOK_CODE, record)
+        packet = b"\x90\x11\x0e" + avc
+        self.write(session, bytes(256))
+        self.write(session, p32(session + 0x2000))
+        self.write(0xBFC41100, packet)
+        self.write(0xBFC41000, bytes(8) + p32(0xBFC41100) + struct.pack("<HH", len(packet), 1024))
+        self.sent = []
+        self.call(0xBF04C098, session, 0xBFC41000)
+        self.uc.hook_del(hook)
+        return self.sent, calls
 
     def avrcp(self, pdu, params, ctype=1, label=5, session=SESSION):
         head = bytes([ctype, 0x48, 0, 0, 0x19, 0x58, pdu, 0]) + struct.pack(">H", len(params))
@@ -467,7 +490,7 @@ class TestUpdateFiles(unittest.TestCase):
         files = mp.parse_aota(raw)
         stock = mp.cipher_for(files, matrix).decrypt(files["zephyr.bin"][2])
         for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.VENDOR_PTR, mp.PLAY_STATE_CALL, mp.SETTING_CALL, mp.SDP_FEATURES,
-                        mp.SDP_RECORD_PTR, mp.SDP_RECORD_COUNT,
+                        mp.CONTROLLER_FEATURES, mp.DEVICE_CLASS, mp.PASS_THROUGH_PTR, mp.DISCONNECTED_PTR, mp.SDP_RECORD_PTR, mp.SDP_RECORD_COUNT,
                         mp.BSS_END_LITERAL, *mp.TRACE_CALLS):
             other = bytearray(stock)
             other[address - mp.BASE] ^= 1
@@ -494,7 +517,8 @@ class TestUpdateFiles(unittest.TestCase):
         """Every site outside the new code, with its bytes before and after."""
         stock = mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
         app = {0xBF0096E8: ("3e18cb5c", "00650065"), 0xBF09AC70: ("00000004", "00000000")}
-        meta = {0xBF0B00A4: ("0200", "1300"), 0xBF045B2E: ("056a", "086a"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf")}
+        meta = {0xBF0B00A4: ("0200", "1100"), 0xBF0B05A0: ("0100", "0200"), 0xBF059F98: ("2c042f00", "1c042800"),
+                0xBF045B2E: ("056a", "086a"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf")}
         for image, sites in (("dump", app), ("meta", app | meta), ("trace", app | meta)):
             zephyr = mp.build(*stock_and_matrix(), image, 0x70701)[1]
             self.assertEqual(len(zephyr), len(stock))
@@ -503,7 +527,7 @@ class TestUpdateFiles(unittest.TestCase):
                 for case in (0x12B34, 0x12B58):
                     self.assertEqual(zephyr[case + 6:case + 0x16], b"\0\x65" * 8)
             rest = bytearray(zephyr)
-            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x12B58, 0x12B6E), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82), (0x45B40, 0x45B44)] * (image != "dump")
+            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x12B58, 0x12B6E), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82), (0x45B40, 0x45B44), (0xB2468, 0xB246C), (0xB2824, 0xB2828)] * (image != "dump")
             code += [(0x4BF1C, 0x4BF20), (0x12408, 0x1240C), (0x124C0, 0x124C4), (0x10572, 0x10576)] * (image == "trace")
             for start, end in code:
                 rest[start:end] = stock[start:end]
@@ -573,12 +597,47 @@ class TestMetadata(unittest.TestCase):
 
     def test_service_record(self):
         want = {0: 0x10000, 1: [0x110C], 4: [[0x100, 0x17], [0x17, 0x104]], 5: [0x1002], 9: [[0x110E, 0x106]],
-                0x100: b"AV Remote Control Target", 0x102: b"AGPTEK", 0x311: 0x13}
+                0x100: b"AV Remote Control Target", 0x102: b"AGPTEK", 0x311: 0x11}
         for uuid, mtu in itertools.product((0x110C, 0x1002, 0x0100), (48, 100, 672)):
             with self.subTest(uuid=hex(uuid), mtu=mtu):
                 (record,), rest = element(self.m.service_record(uuid, mtu))
                 self.assertEqual((rest, record[::2]), (b"", sorted(want)))
                 self.assertEqual(dict(zip(record[::2], record[1::2])), want)
+
+    def test_controller_record_declares_volume_control(self):
+        (record,), _ = element(self.m.service_record(0x110E, 672, register=0xBF045AF4))
+        attributes = dict(zip(record[::2], record[1::2]))
+        self.assertEqual((attributes[1], attributes[0x311]), ([0x110E, 0x110F], 2))
+
+    def test_device_class(self):
+        """Portable audio player with the audio and capturing services; a receiver's class is unchanged."""
+        for role, want in ((1, 0x28041C), (0, 0x240404)):
+            self.m.stubs[0xBF056EA0] = role
+            self.m.call(0xBF059F7C)
+            self.assertEqual(self.m.uc.reg_read(UC_MIPS_REG_V0), want)
+
+    def test_only_working_buttons_are_accepted(self):
+        for released, key in itertools.product((0, 0x80), range(0x80)):
+            button = bytes([0x48, 0x7C, key | released, 0])
+            (reply,), calls = self.m.receive(b"\0" + button)
+            works = key in (0x44, 0x45, 0x46, 0x4B, 0x4C)
+            self.assertEqual(reply, b"\x92\x11\x0e" + bytes([9 if works else 8]) + button, hex(key))
+            self.assertEqual(bool(calls), works, hex(key))
+
+    def test_malformed_buttons_are_not_passed_on(self):
+        for avc in ("01487c4400", "00487c7e0500195800 00", "00487c44", "00487c"):
+            avc = bytes.fromhex(avc)
+            self.assertEqual(self.m.receive(avc), ([b"\x92\x11\x0e\x08" + avc[1:]], []), avc.hex())
+
+    def test_short_frames(self):
+        for opcode, size in itertools.product((0x7C, 0), range(3)):
+            self.m.receive(bytes([0, 0x48, opcode])[:size])
+
+    def test_commands_of_other_companies(self):
+        for company, pdu in itertools.product(("0017f2", "ffffff", "001959", "011958"), (0x10, 0x20, 0x31, 0x50)):
+            avc = b"\1\x48\0" + bytes.fromhex(company) + bytes([pdu, 0, 0, 5, 1]) + bytes(4)
+            self.assertEqual(self.m.receive(avc), ([b"\x92\x11\x0e\x08" + avc[1:]], []), avc.hex())
+        self.m.receive(b"\1\x48\0" + bytes.fromhex("0017f2") + b"\x20" + bytes(700))
 
     def test_query_before_any_track(self):
         self.assertEqual(self.m.attributes(1, 2), {1: b"", 2: b""})
@@ -737,7 +796,7 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.run_work(), [])
 
     def test_capabilities_list_every_event(self):
-        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 12, *range(1, 12), 13]))])
+        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 11, *range(1, 12)]))])
 
     def test_the_only_player(self):
         """Formats: AVRCP 1.6.3, sections 24.11 to 24.13."""
@@ -1081,6 +1140,19 @@ class TestMetadata(unittest.TestCase):
         self.m.track(b"Two", seconds=100)
         self.assertEqual(self.m.play_status()[1], 0)
 
+    def test_a_lost_connection_stops_the_clock(self):
+        self.volume_callbacks()
+        self.m.stubs.update({0xBFC7E300: 0, 0xBF077870: 0})
+        self.m.call(self.m.word(mp.DISCONNECTED_PTR) & ~1, SESSION)  # before any song
+        self.m.track(b"One", seconds=94)
+        self.m.settings()
+        self.m.seconds(5)
+        self.m.play_state(7)
+        self.m.clock(3000)
+        self.m.call(self.m.word(mp.DISCONNECTED_PTR) & ~1, SESSION)
+        self.m.clock(600000)
+        self.assertEqual(self.m.play_status()[1], 8000)
+
     def test_every_request_is_answered(self):
         self.m.track(b"One")
         for pdu, want in ((0x17, (10, b"\0")), (0x18, (9, b"")), (0x40, (10, b"\1")), (0x41, (10, b"\1")),
@@ -1352,7 +1424,7 @@ class TestTrace(unittest.TestCase):
 
     def test_low_memory(self):
         self.m.free_pages(1)
-        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 12, *range(1, 12), 13]))])
+        self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 11, *range(1, 12)]))])
         self.assertEqual((self.exchange(module_dump.request(1, 0, module_trace.MAGIC)), self.m.live), ([], 0))
 
     def test_malformed_requests(self):

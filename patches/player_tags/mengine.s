@@ -102,6 +102,8 @@ start:
 	it	hi
 	movhi	r0, #4
 	strb	r0, [r5]
+	it	lo
+	strlo	r4, [r5, #ELAPSED]	@ 0, not the last song's
 	bl	start + 0x1a171600 - 0x1a0b1890
 	adds	r5, #START_ARGS
 	cbz	r4, 3f
