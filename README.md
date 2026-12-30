@@ -27,6 +27,8 @@ Compared with stock firmware 20250704. "Works" means it works on the test unit. 
 
 Song lists change after the player rebuilds its music library.
 
+Installing the player part resets the player's settings and removes its Bluetooth pairings, so you need to pair your devices again.
+
 ### On your Bluetooth speaker, headphones or car
 
 Stock sends no song info at all. What you see also depends on what your device can show.
@@ -40,7 +42,7 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Pairing with a code | When you connect from the player, it shows the six-digit code and asks if it is the one on your device. Stock shows no code, and some cars, such as a Kia, then refuse to pair | Works with a laptop. Untested in a car |
 | Bluetooth name | `AGPTEK M3PL` instead of `ZS285AH_TARNS` | Works |
 | Genre | Sent | Works |
-| Device type | Announced as a portable audio player. Stock says it is a video recorder, so some devices show the wrong icon | Untested |
+| Device type | Announced as a portable audio player. Stock says it is a video recorder, so some devices show the wrong icon | Works with a laptop |
 | Phone features | Not announced. Stock connects as a phone as well, so a car could list the player as one | Untested |
 | Volume from the player | Accepted by more devices. Some refuse the stock player's volume | Works |
 | Volume changed on your device | The player's volume buttons continue from there. With stock, the next press jumps back to the old volume | Works |
