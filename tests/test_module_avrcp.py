@@ -594,7 +594,7 @@ class TestUpdateFiles(unittest.TestCase):
         stock = mp.cipher_for(files, matrix).decrypt(files["zephyr.bin"][2])
         for address in (mp.ADD_UART_MASTER_APP, mp.KEY_7_NEXT_APP, mp.KEY_42_RECEIVER_MODE, *mp.OTHER_ROLE_RECORDS, *mp.WANT_HANDS_FREE, mp.VENDOR_PTR, mp.OTHER_OPCODES, mp.PLAY_STATE_CALL, mp.SETTING_CALL, mp.SDP_FEATURES,
                         mp.CONTROLLER_FEATURES, mp.DEVICE_CLASS, mp.PASS_THROUGH_PTR, mp.DISCONNECTED_PTR, mp.SDP_RECORD_PTR, mp.SDP_RECORD_COUNT,
-                        mp.BSS_END_LITERAL, *mp.TRACE_CALLS, mp.CODE_WAIT, mp.VOLUME_STEP):
+                        mp.BSS_END_LITERAL, *mp.TRACE_CALLS, mp.ADD_SELF_TEST_APP, mp.START_SELF_TEST, *mp.BROWSING_CALLS, mp.L2CAP_FEATURES, mp.CONFIGURATION_REQUEST, mp.CODE_WAIT, mp.VOLUME_STEP):
             other = bytearray(stock)
             other[address - mp.BASE] ^= 1
             with self.assertRaisesRegex(SystemExit, "unexpected bytes at %#x" % address):
@@ -603,6 +603,8 @@ class TestUpdateFiles(unittest.TestCase):
         with mock.patch.object(mp, "CODE_END", mp.CODE + size):
             mp.patch_zephyr(stock, "avrcp")
         with mock.patch.object(mp, "CODE_END", mp.CODE + size - 1), self.assertRaisesRegex(SystemExit, "too large"):
+            mp.patch_zephyr(stock, "avrcp")
+        with mock.patch.object(mp, "SELF_TEST_END", mp.SELF_TEST + 1000), self.assertRaisesRegex(SystemExit, "player list is too large"):
             mp.patch_zephyr(stock, "avrcp")
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "static.c"
@@ -620,8 +622,8 @@ class TestUpdateFiles(unittest.TestCase):
         """Every site outside the new code, with its bytes before and after."""
         stock = mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
         app = {0xBF0096E8: ("3e18cb5c", "00650065"), 0xBF09AC70: ("00000004", "00000000")}
-        avrcp = {0xBF0B00A4: ("0200", "1100"), 0xBF0B05A0: ("0100", "0200"), 0xBF059F98: ("2c042f00", "1c042800"),
-                0xBF045B2E: ("056a", "086a"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf"),
+        avrcp = {0xBF0B00A4: ("0200", "5100"), 0xBF0B05A0: ("0100", "0200"), 0xBF059F98: ("2c042f00", "1c042800"),
+                0xBF045B2E: ("056a", "096a"), 0xBF0096F8: ("3e18cb5c", "00650065"), 0xBF00B6B4: ("f464", "20e8"), 0xBF044EE4: ("006d", "086d"), 0xBF073E14: ("3cb5c2bf", "40b5c2bf"),
                 0xBF06F5DC: ("3e18a616", "00650065"), 0xBF06F5F4: ("3e18d116", "00650065"), 0xBF06F5FA: ("3e18db16", "00650065"),
                 0xBF0377D6: ("8a34", "006c"), 0xBF038AD0: ("ba35", "006d"), 0xBF09ACFC: ("00000004", "00000000"),
                 0xBF04C15C: ("a961", "0065"), 0xBF079A1A: ("87f6004b0210", "ff6c80348de3"),
@@ -634,7 +636,8 @@ class TestUpdateFiles(unittest.TestCase):
                 for case in (0x12B34, 0x12B58):
                     self.assertEqual(zephyr[case + 6:case + 0x16], b"\0\x65" * 8)
             rest = bytearray(zephyr)
-            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x12B58, 0x12B6E), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82), (0x45B40, 0x45B44), (0xB2468, 0xB246C), (0xB2824, 0xB2828)] * (image != "dump")
+            code = [(0xDFE4, 0xF96C), (0xB2450, 0xB2454)] + [(0x12B34, 0x12B4A), (0x12B58, 0x12B6E), (0x4CFA2, 0x4CFA6), (0x55F7E, 0x55F82), (0x45B40, 0x45B44), (0xB2468, 0xB246C), (0xB2824, 0xB2828), (0xB6B6, 0xB6B8), (0xB794, 0xC188), (0x451B4, 0x451C6),
+                                                   (0x4C864, 0x4C868), (0x44B9A, 0x44B9E)] * (image != "dump")
             code += [(0x4BF1C, 0x4BF20), (0x12408, 0x1240C), (0x124C0, 0x124C4), (0x10572, 0x10576), (0x62812, 0x62816)] * (image == "avrcp-debug")
             for start, end in code:
                 rest[start:end] = stock[start:end]
@@ -660,6 +663,7 @@ class TestAppSwitch(unittest.TestCase):
                 apps = self.cycle(image)
                 self.assertGreater(len(set(apps)), 1)
                 self.assertNotIn("tr_uartm", apps)
+                self.assertEqual("att" in apps, image == "dump")
 
     def test_disabled_key_presses(self):
         """Key 7 changes the app, key 42 changes between transmitter and receiver."""
@@ -705,7 +709,8 @@ class TestMetadata(unittest.TestCase):
 
     def test_service_record(self):
         want = {0: 0x10000, 1: [0x110C], 4: [[0x100, 0x17], [0x17, 0x104]], 5: [0x1002], 9: [[0x110E, 0x106]],
-                0x100: b"AV Remote Control Target", 0x102: b"AGPTEK", 0x311: 0x11}
+                13: [[[0x100, 0x1B], [0x17, 0x104]]],
+                0x100: b"AV Remote Control Target", 0x102: b"AGPTEK", 0x311: 0x51}
         for uuid, mtu in itertools.product((0x110C, 0x1002, 0x0100), (48, 100, 672)):
             with self.subTest(uuid=hex(uuid), mtu=mtu):
                 (record,), rest = element(self.m.service_record(uuid, mtu))
@@ -1606,6 +1611,422 @@ class TestDump(unittest.TestCase):
 
     def test_other_requests_reach_the_original_handler(self):
         self.assertEqual(self.m.avrcp(0x10, b"\x03"), [(5, 12, 0x10, bytes([3, 2, 1, 13]))])
+
+
+BROWSER, BROWSER_CONN = 0xBFC25570, 152  # browse.c: the pointer to its state, and the link in it
+
+
+def frame_check(data):
+    """The checksum of an Enhanced Retransmission Mode frame, header included."""
+    crc = 0
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = crc >> 1 ^ 0xA001 if crc & 1 else crc >> 1
+    return struct.pack("<H", crc)
+
+
+def avctp(pdu, params, label=3):
+    return bytes([label << 4, 0x11, 0x0E, pdu]) + struct.pack(">H", len(params)) + params
+
+
+def mode(kind, window=8, transmit=3, retransmit=0, monitor=0, size=300):
+    """The channel mode option of a configuration request or response."""
+    return bytes([4, 9, kind, window, transmit]) + struct.pack("<HHH", retransmit, monitor, size)
+
+
+class Link(Module):
+    """One Bluetooth link to a receiver, at the level of whole L2CAP packets."""
+
+    SDP, BROWSING = 1, 0x1B
+    CONN, SIGNALS, THEIRS = 0xBFC7A000, 0xBFC7A200, 0x50
+    lost_while_waiting = False
+
+    def __init__(self, zephyr, encrypted=True, authenticated=True):
+        super().__init__(zephyr, send=0xBF066CDC)
+        self.call(0xBF073DFC)  # clear .bss
+        self.call(0xBF073E18)  # copy .data
+        self.free_pages(7)
+        self.write(TIMEOUTS, p32(TIMEOUTS) * 2)
+        self.stubs[0xBF06FFDC] = 0  # buffer release
+        for start in (0xBF04C85C, 0xBF04CD3C, 0xBF06F590):  # AVRCP, its sessions, the SDP server
+            self.call(start)
+        self.write(self.CONN, bytes(256))
+        self.write(self.CONN + 2, [1])  # not Low Energy
+        self.write(self.CONN + 12, [3])  # connected
+        self.write(self.CONN + 8, [1 + authenticated])
+        self.write(self.CONN + 10, [encrypted])
+        self.write(self.CONN + 97, [1])  # the receiver supports Secure Simple Pairing
+        self.write(self.SIGNALS, p32(self.CONN) + p32(self.SIGNALS + 0x80) + bytes(56) + struct.pack("<4H", 1, 672, 1, 672) + bytes(88))
+        self.write(self.SIGNALS + 0x90, p32(0xBF044CB1))
+        self.write(self.CONN + 68, p32(self.SIGNALS + 8) * 2)
+        self.sent, self.ours, self.asked, self.answered = [], 0, 0, 0
+
+    def _code(self, uc, address, size, user):
+        if self.lost_while_waiting and address | 0xA0000000 == 0xBF068394:  # waiting for a buffer lets other threads run
+            self.write(self.word(BROWSER) + BROWSER_CONN, p32(0))
+        super()._code(uc, address, size, user)
+
+    def take(self):
+        """Every packet sent since the last call, as (channel, data)."""
+        packets, self.sent = [(struct.unpack_from("<HH", s), s[4:]) for s in self.sent], []
+        assert all(size == len(data) for (size, _), data in packets)
+        return [(channel, data) for (_, channel), data in packets]
+
+    def packet(self, channel, data):
+        data = struct.pack("<HH", len(data), channel) + data
+        self.write(0xBFC41100, data)
+        self.write(0xBFC41000, bytes(8) + p32(0xBFC41100) + struct.pack("<HH", len(data), 1024) + p32(0xBFC41100))
+        self.call(0xBF045984, self.CONN, 0xBFC41000)
+        return self.take()
+
+    def signal(self, code, ident, data):
+        """One signalling command; returns the module's as (code, identifier, data)."""
+        return self.signals(self.packet(1, struct.pack("<BBH", code, ident, len(data)) + data))
+
+    def signals(self, packets):
+        assert all(channel == 1 and struct.unpack_from("<H", d, 2)[0] == len(d) - 4 for channel, d in packets), packets
+        return [(d[0], d[1], d[4:]) for _, d in packets]
+
+    def connect_to(self, psm):
+        """Returns (result, what the module sends next)."""
+        (code, ident, data), *more = self.signal(2, 9, struct.pack("<HH", psm, self.THEIRS))
+        assert (code, ident) == (3, 9)
+        self.ours, _, result, _ = struct.unpack("<4H", data)
+        return result, more
+
+    def ask_mode(self, option, ident=20):
+        return self.signal(4, ident, struct.pack("<HH", self.ours, 0) + option)
+
+    def agree(self, request):
+        code, ident, data = request
+        assert code == 4
+        return self.signal(5, ident, struct.pack("<3H", self.ours, 0, 0) + data[4:])
+
+    def open(self, **limits):
+        result, (request,) = self.connect_to(self.BROWSING)
+        assert result == 0
+        (reply,), nothing = self.ask_mode(mode(3, **limits)), self.agree(request)
+        assert reply[0] == 5 and nothing == []
+        self.asked = self.answered = 0
+        return self
+
+    def state(self):
+        """3 is connected."""
+        node = self.word(self.CONN + 68)
+        while node:
+            if struct.unpack("<H", self.read(node + 56, 2))[0] == self.ours:
+                return self.read(node + 48, 1)[0]
+            node = self.word(node)
+        return None
+
+    def frame_in(self, control, body=b""):
+        data = struct.pack("<H", control) + body
+        return self.frames(self.packet(self.ours, data + frame_check(struct.pack("<HH", len(data) + 2, self.ours) + data)))
+
+    def frames(self, packets):
+        """("data", number, acknowledged, body), ("ready", poll, final, acknowledged), ("reject", ...) or ("signal", code)."""
+        out = []
+        for channel, data in packets:
+            if channel == 1:
+                out.append(("signal", data[0]))
+                continue
+            assert channel == self.THEIRS and frame_check(struct.pack("<HH", len(data), channel) + data[:-2]) == data[-2:]
+            control = struct.unpack_from("<H", data)[0]
+            if control & 1:
+                out.append((("ready", "reject")[control >> 2 & 3], control >> 4 & 1, control >> 7 & 1, control >> 8 & 63))
+            else:
+                out.append(("data", control >> 1 & 63, control >> 8 & 63, data[2:-2]))
+        return out
+
+    def ask(self, body):
+        """The next command, which also acknowledges every answer so far."""
+        control = self.asked << 1 | self.answered << 8
+        self.asked = self.asked + 1 & 63
+        return self.frame_in(control, body)
+
+    def answer(self, pdu, params, label=3):
+        """The parameters of the answer to a command."""
+        ((kind, number, acknowledged, body),) = self.ask(avctp(pdu, params, label))
+        assert (kind, number, acknowledged) == ("data", self.answered, self.asked)
+        assert body[:3] == bytes([label << 4 | 2, 0x11, 0x0E]) and struct.unpack_from(">H", body, 4)[0] == len(body) - 6
+        self.answered = self.answered + 1 & 63
+        return body[3], body[6:]
+
+    def acknowledge(self, flags=0):
+        return self.frame_in(1 | flags | self.answered << 8)
+
+    def later(self, milliseconds):
+        """Let time pass, with several timers running."""
+        ticks, packets = milliseconds // 2, []
+        while (node := self.word(TIMEOUTS)) != TIMEOUTS:
+            left = self.word(node + 16)
+            if left > ticks:
+                self.write(node + 16, p32(left - ticks))
+                break
+            ticks -= left
+            following = self.word(node)
+            self.write(TIMEOUTS, p32(following))
+            self.write(following + 4, p32(TIMEOUTS))
+            self.write(node + 16, p32(0xFFFFFFFF))
+            self.call(self.word(node + 20), node)
+            while work := self.word(WORK_QUEUE):
+                self.write(WORK_QUEUE, p32(self.word(work)) + (b"" if self.word(work) else p32(0)))
+                self.write(work + 8, p32(self.word(work + 8) & ~1))
+                self.call(self.word(work + 4), work)
+        packets += self.take()
+        return self.frames(packets)
+
+    def drop(self):
+        """The radio link is lost: the module's own clean-up of every channel."""
+        self.call(0xBF068360, self.CONN)
+        self.take()
+
+    def stack(self):
+        """Bytes of stack that the last call used."""
+        used = self.read(0xBFC7C000, 0x1000)
+        return len(used) - next(i for i, byte in enumerate(used) if byte != 0xEE)
+
+
+@unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")
+class TestPlayerList(unittest.TestCase):
+    LIST = b"\0" + struct.pack(">II", 0, 9) + b"\0"  # the scope, first and last item, no attributes
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stock = mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
+        cls.images = {image: mp.build(*stock_and_matrix(), image, 0x70701)[1:] for image in ("avrcp", "avrcp-debug")}
+
+    def link(self, image="avrcp", **args):
+        zephyr, symbols = self.images[image]
+        link = Link(zephyr, **args)
+        link.symbols = symbols
+        self.addCleanup(lambda: [self.assertEqual(link.read(g, 16), b"\xee" * 16, "wrote past an allocation") for g in link.guards])
+        return link
+
+    def test_the_mode_is_announced(self):
+        self.assertEqual(Link(self.stock).signal(10, 5, b"\2\0"), [(11, 5, b"\2\0\0\0" + p32(0))])
+        self.assertEqual(self.link().signal(10, 5, b"\2\0"), [(11, 5, b"\2\0\0\0" + p32(8))])
+
+    def test_open_in_either_order(self):
+        for ours_first in (True, False):
+            with self.subTest(ours_first=ours_first):
+                link = self.link()
+                result, (request,) = link.connect_to(link.BROWSING)
+                self.assertEqual((result, request[2]), (0, struct.pack("<HH", link.THEIRS, 0) + b"\1\2\x4f\1" + mode(3, 1, 5, size=335)))
+                steps = [lambda: link.agree(request), lambda: link.ask_mode(b"\1\2\x90\1" + mode(3))]
+                first, second = steps if ours_first else reversed(steps)
+                replies = first()
+                self.assertEqual(link.state(), 2)
+                replies += second()
+                self.assertEqual(link.state(), 3)
+                self.assertEqual(replies, [(5, 20, struct.pack("<3H", link.THEIRS, 0, 0) + mode(3, retransmit=2000, monitor=12000))])
+                self.assertEqual(link.later(60000), [])
+
+    def test_a_link_without_encryption_is_refused(self):
+        self.assertEqual(self.link(encrypted=False).connect_to(Link.BROWSING), (3, []))
+
+    def test_open_waits_for_a_stronger_key(self):
+        link = self.link(authenticated=False)
+        link.stubs[0xBF066A7C] = 0  # the request for it is under way
+        self.assertEqual(link.connect_to(link.BROWSING), (1, []))
+        link.write(link.CONN + 8, [2])
+        link.call(0xBF06845C, link.CONN, 0)
+        accepted, request = link.signals(link.take())
+        self.assertEqual((accepted[0], accepted[2][4:6], request[0]), (3, b"\0\0", 4))
+        link.ask_mode(mode(3))
+        link.agree(request)
+        self.assertEqual(link.state(), 3)
+        link.call(0xBF06845C, link.CONN, 0)  # a new key later on
+        self.assertEqual((link.take(), link.answer(0x75, b"\0")[0]), ([], 0x75))
+
+    def test_other_modes_are_refused(self):
+        for option in (b"", b"\1\2\xf0\3", mode(0), mode(4), mode(3, size=63), mode(3)[:-1], b"\4", b"\4\xff\3"):
+            with self.subTest(option.hex()):
+                link = self.link()
+                link.connect_to(link.BROWSING)
+                self.assertEqual(link.ask_mode(option), [(5, 20, struct.pack("<3H", link.THEIRS, 0, 1) + mode(3, 1, 5, size=335))])
+                self.assertEqual(link.state(), 2)
+                self.assertEqual(link.ask_mode(mode(3), 21)[0][2][4:6], b"\0\0")  # the receiver may try again
+
+    def test_other_channels_stay_as_in_stock(self):
+        for option in (b"", b"\1\2\0\4", b"\1\2\0\4" + mode(0), mode(0), b"\1\2\x10\0", b"\1", b"\2\2\xff\xff", b"\1\1\0", b"\x85\1\0"):
+            with self.subTest(option.hex()):
+                results = []
+                for link in (Link(self.stock), self.link()):
+                    result, more = link.connect_to(link.SDP)
+                    self.assertEqual(result, 0)
+                    results.append((more, link.ask_mode(option), link.agree(more[0]), link.state()))
+                self.assertEqual(*results)
+
+    def test_other_channels_refuse_the_mode(self):
+        """Stock would say yes and then read the frames as plain data."""
+        for kind in (1, 2, 3, 4):
+            link = self.link()
+            link.connect_to(link.SDP)
+            self.assertEqual(link.ask_mode(mode(kind)), [(5, 20, struct.pack("<3H", link.THEIRS, 0, 1) + mode(0, 0, 0, size=0))])
+            self.assertEqual(link.ask_mode(b"", 21), [(5, 21, struct.pack("<3H", link.THEIRS, 0, 0))])
+
+    def test_malformed_configuration(self):
+        for data in (b"", b"\1", b"\1\2\3", struct.pack("<HH", 0x77, 0), struct.pack("<HH", 0x77, 0) + mode(3)):
+            link, stock = self.link(), Link(self.stock)
+            self.assertEqual(link.signal(4, 20, data), stock.signal(4, 20, data), data.hex())
+
+    def test_the_player(self):
+        link = self.link().open()
+        pdu, params = link.answer(0x71, self.LIST)
+        status, _, items, kind, size, player, major, sub, play, features, charset, length = struct.unpack_from(">BHHBHHBIB16sHH", params)
+        self.assertEqual((pdu, status, items, kind, size, player, major, sub, play), (0x71, 4, 1, 1, len(params) - 8, 1, 1, 0, 0))
+        self.assertEqual([bit for bit in range(128) if features[bit // 8] >> bit % 8 & 1], [40, 41, 42, 47, 48, 58])  # play, stop, pause, next, previous, more than buttons
+        self.assertEqual((charset, length, params[36:]), (0x6A, 11, b"AGPTEK M3PL"))
+        self.assertEqual(link.answer(0x75, b"\0"), (0x75, b"\4\0\0\0\0\0\1"))
+
+    def test_the_play_state(self):
+        link = self.link()
+        link.write(0xBFC2A06C, p32(link.CONN))  # the receiver's AVRCP session
+        link.open()
+        states = []
+        for state in (None, 7, 9, 7):
+            if state:
+                link.play_state(state, 0xBFC2A06C) if state != 7 else (link.track(b"One"), link.play_state(state, 0xBFC2A06C))
+                link.take()
+            states.append(link.answer(0x71, self.LIST)[1][15])
+        self.assertEqual(states, [0, 1, 2, 1])
+
+    def test_refused_commands(self):
+        cases = [(0x71, b"\1" + self.LIST[1:], 22), (0x71, b"\3" + self.LIST[1:], 22), (0x71, b"\4" + self.LIST[1:], 10),
+                 (0x71, b"\0" + struct.pack(">II", 1, 9) + b"\0", 11), (0x71, b"\0" + struct.pack(">II", 5, 2) + b"\0", 11),
+                 (0x71, b"\0" + struct.pack(">II", 0x80000000, 0) + b"\0", 11), (0x71, b"\0" * 9, 1), (0x71, b"", 1), (0x75, b"", 1),
+                 (0x75, b"\1", 22), (0x75, b"\xff", 10), (0x70, b"\0\1", 22), (0x72, bytes(11), 22), (0x73, bytes(12), 22), (0x80, bytes(5), 22)]
+        for pdu, params, status in cases:
+            with self.subTest(pdu=hex(pdu), params=params.hex()):
+                self.assertEqual(self.link().open().answer(pdu, params), (pdu, bytes([status])))
+        for pdu in (0, 0x20, 0x6F, 0x81, 0xA0, 0xFF):
+            self.assertEqual(self.link().open().answer(pdu, b"\0"), (0xA0, b"\0"), hex(pdu))
+
+    def test_malformed_commands(self):
+        for body, answer in ((avctp(0x71, self.LIST)[:-1], b"\x32\x11\x0e\x71\0\1\1"), (b"\x30\x11\x0e\x71", b"\x32\x11\x0e\x71\0\1\1"),
+                             (b"\x30\x11\x0e", b"\x32\x11\x0e\xa0\0\1\0"), (b"\x30\x12\x34\x71", b"\x33\x12\x34")):
+            self.assertEqual(self.link().open().ask(body), [("data", 0, 1, answer)], body.hex())
+        for body in (b"", b"\x30", b"\x30\x11", b"\x32" + avctp(0x71, self.LIST)[1:]):
+            self.assertEqual(self.link().open().ask(body), [("ready", 0, 0, 1)], body.hex())
+
+    def test_numbers_wrap(self):
+        link = self.link().open()
+        for i in range(140):
+            self.assertEqual(link.answer(0x75, b"\0", i % 16)[0], 0x75)
+        self.assertEqual((link.acknowledge(), link.later(60000), link.state()), ([], [], 3))
+
+    def test_a_lost_answer_is_sent_again(self):
+        link = self.link().open()
+        answer = link.ask(avctp(0x75, b"\0"))
+        self.assertEqual(link.acknowledge(0x80), [])  # nobody asked yet
+        self.assertEqual((link.later(1990), link.later(20)), ([], [("ready", 1, 0, 1)]))
+        self.assertEqual(link.acknowledge(0x80), answer)
+        self.assertEqual((link.acknowledge(4), link.acknowledge(12)), (answer, answer))  # rejected, selectively rejected
+        link.answered = 1
+        self.assertEqual((link.acknowledge(), link.later(60000), link.state()), ([], [], 3))
+
+    def test_a_silent_receiver_is_disconnected(self):
+        for transmit, polls in ((1, 0), (3, 2)):
+            link = self.link().open(transmit=transmit)
+            link.ask(avctp(0x75, b"\0"))
+            self.assertEqual(link.later(60000), [("ready", 1, 0, 1)] * polls + [("signal", 6)])
+
+    def test_repeated_and_missing_commands(self):
+        link = self.link().open()
+        link.answer(0x75, b"\0")
+        link.acknowledge()
+        body = avctp(0x75, b"\0")
+        self.assertEqual(link.frame_in(0 | 1 << 8, body), [("ready", 0, 0, 1)])
+        self.assertEqual(link.frame_in(5 << 1 | 1 << 8, body), [("reject", 0, 0, 1)])
+        self.assertEqual(link.acknowledge(0x10), [("ready", 0, 1, 1)])
+
+    def test_a_second_command_waits_for_the_first_answer(self):
+        link = self.link().open()
+        first = link.ask(avctp(0x75, b"\0", 1))
+        self.assertEqual(link.ask(avctp(0x75, b"\0", 2)), [("ready", 0, 0, 2)])
+        self.assertEqual(link.ask(avctp(0x75, b"\0", 4)), [("ready", 0, 0, 3)])  # one can wait, not two
+        link.answered = 1
+        ((_, number, _, body),) = link.acknowledge()
+        self.assertEqual((number, body[0], first[0][3][0]), (1, 0x22, 0x12))
+
+    def test_protocol_errors_disconnect(self):
+        for control, body in ((7 << 8 | 1, b""), (7 << 8, avctp(0x75, b"\0")), (1 << 14, avctp(0x75, b"\0"))):
+            link = self.link().open()
+            self.assertEqual(link.frame_in(control, body), [("signal", 6)])
+            link.ask_mode(mode(3))  # too late
+            self.assertEqual(link.state(), 4)
+
+    def test_damaged_frames_are_ignored(self):
+        link = self.link().open()
+        data = struct.pack("<H", 0) + avctp(0x75, b"\0")
+        for packet in (*(bytes(n) for n in range(5)), data + b"\0\0"):
+            self.assertEqual(link.packet(link.ours, packet), [], packet.hex())
+        self.assertEqual(link.answer(0x75, b"\0")[0], 0x75)
+
+    def test_open_again(self):
+        link = self.link()
+        for lost in (False, True, False):
+            link.open().answer(0x75, b"\0")  # the answer is never acknowledged
+            if lost:
+                link.drop()
+                link.write(link.CONN + 68, p32(link.SIGNALS + 8) * 2)
+                link.write(link.SIGNALS, p32(link.CONN))
+                link.write(link.SIGNALS + 8, p32(0))
+                link.write(link.SIGNALS + 64, struct.pack("<4H", 1, 672, 1, 672))
+            else:
+                ids = struct.pack("<HH", link.ours, link.THEIRS)
+                self.assertEqual(link.signal(6, 30, ids), [(7, 30, ids)])
+            self.assertEqual((link.state(), link.later(60000)), (None, []))
+        self.assertEqual(link.live, 1)
+
+    def test_a_second_receiver_is_refused(self):
+        link = self.link().open()
+        link.THEIRS = 0x60
+        self.assertNotEqual(link.connect_to(link.BROWSING)[0], 0)
+
+    def test_memory(self):
+        link = self.link()
+        self.assertEqual(link.live, 0)  # nothing until a receiver opens the channel, which leaves room for an upgrade
+        link.free_pages(1)
+        self.assertEqual((link.connect_to(link.BROWSING)[0], link.live), (4, 0))
+        link.free_pages(7)
+        self.assertEqual(link.open().answer(0x75, b"\0")[0], 0x75)
+
+    def test_link_lost_while_waiting_for_a_buffer(self):
+        link = self.link().open()
+        link.lost_while_waiting = True
+        self.assertEqual(link.ask(avctp(0x75, b"\0")), [])
+        self.assertEqual(link.stub_calls[-1][0], 0xBF06FFDC)
+
+    def test_stack(self):
+        """The receive thread has 1,536 bytes."""
+        link = self.link()
+        used = [(link.connect_to(link.BROWSING), link.stack())[1], (link.ask_mode(mode(3)), link.stack())[1]]
+        link = self.link().open()
+        used += [(link.answer(0x71, self.LIST), link.stack())[1]]
+        stock = Link(self.stock)
+        self.assertLess(max(used), 330)
+        self.assertLess(used[0] - (stock.connect_to(stock.SDP), stock.stack())[1], 64)
+
+    def test_the_log(self):
+        def entries(link):
+            link.send, replies = 0xBF069250, []
+            _, log = module_trace.read_log(lambda p: replies.extend(link.frame(p[3:], label=p[0] >> 4)), lambda: replies.pop(0))
+            return [(module_trace.KINDS[kind], module_trace.describe(kind, data)) for _, kind, _, data in log.values()]
+
+        refused = self.link("avrcp-debug")
+        refused.connect_to(refused.BROWSING)
+        refused.ask_mode(mode(4))
+        self.assertEqual(entries(refused), [("browsing", "receiver wants the channel"), ("browsing", "channel mode 3 refused")])
+        link = self.link("avrcp-debug").open()
+        link.answer(0x71, self.LIST)
+        link.answer(0x20, b"\0")
+        link.signal(6, 30, struct.pack("<HH", link.ours, link.THEIRS))
+        self.assertEqual(entries(link), [("browsing", text) for text in (
+            "receiver wants the channel", "channel mode 3 agreed", "opened", "receiver asks GetFolderItems", "module sends GetFolderItems, status 4",
+            "receiver asks PDU 0x20", "module sends GeneralReject, status 0", "closed")])
 
 
 @unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")

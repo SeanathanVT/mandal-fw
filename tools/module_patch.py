@@ -44,6 +44,9 @@ DATA_START, ALIGN, XML_LIMIT = 0x400, 0x200, 1536
 BASE = 0xBF000000
 # The UART-master app's thread, unused when the player drives the module. Its body holds the new code.
 CODE_STUB, CODE, CODE_END = 0xBF00DFE4, 0xBF00DFE8, 0xBF00F96C
+# The factory self-test app, from its first function to its last. The images with the player list have browse.c here.
+SELF_TEST, SELF_TEST_END = 0xBF00B794, 0xBF00C188
+ADD_SELF_TEST_APP, START_SELF_TEST = 0xBF0096F8, 0xBF00B6B4
 ADD_UART_MASTER_APP = 0xBF0096E8
 KEY_7_NEXT_APP = 0xBF09AC6C
 KEY_42_RECEIVER_MODE = 0xBF09ACF8
@@ -74,6 +77,11 @@ TRACE_CALLS = {
 CODE_WAIT, OLD_WAIT, LONG_WAIT = 0xBF079A1A, bytes.fromhex("87f6004b0210"), bytes.fromhex("ff6c80348de3")
 # Volume to volume step: (v + 1) * steps / 128, rounded down in stock and to the nearest step here, so v = 0 is tested first.
 VOLUME_STEP, OLD_STEP, NEAREST_STEP = 0xBF05A814, bytes.fromhex("6267006a09207f5843670660014878e812ea5e32012a016a"), bytes.fromhex("7f5809600720014858e812ea404a5e32022a016850670065")
+# The browsing channel: {call address: (original function, its replacement in browse.c)}, the feature mask, and the
+# length check of a configuration request with its debug message, which makes room for the call to check_mode.
+BROWSING_CALLS = {0xBF04C864: (0xBF0455D8, "register_channels"), 0xBF044B9A: (0xBF0702BC, "request_mode")}
+L2CAP_FEATURES, CONFIGURATION_REQUEST = 0xBF044EE4, 0xBF0451B4
+OLD_LENGTH_CHECK = bytes.fromhex("045a0760b2b240a2bff50922c7b5c8b48115")
 BSS_END_LITERAL, BSS_END = 0xBF073E14, 0xBFC2B53C
 GCC = ("-std=gnu17 -mabi=32 -EL -march=mips32r2 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
        "-fno-jump-tables -fno-builtin -fno-tree-loop-distribute-patterns -Os -Wall -Werror").split()
@@ -250,7 +258,7 @@ def patch_zephyr(stock, image):
         put(SETTING_CALL, jal(READ_SETTING), jal(symbols["get_setting"]))
         put(PASS_THROUGH_PTR, struct.pack("<I", OLD_PASS_THROUGH), struct.pack("<I", symbols["pass_through"] | 1))
         put(DISCONNECTED_PTR, struct.pack("<I", OLD_DISCONNECTED), struct.pack("<I", symbols["disconnected"] | 1))
-        put(SDP_FEATURES, b"\x02\x00", b"\x11\x00")  # AVRCP Target category 1 (player) with player settings
+        put(SDP_FEATURES, b"\x02\x00", b"\x51\x00")  # AVRCP Target category 1 (player) with player settings and browsing
         put(CONTROLLER_FEATURES, b"\x01\x00", b"\x02\x00")  # category 2, which sends the volume
         put(DEVICE_CLASS, struct.pack("<I", 0x2F042C), struct.pack("<I", 0x28041C))  # VCR to portable audio player
         # A music player is no speaker, headset or phone, and must not become a receiver without those records.
@@ -260,11 +268,23 @@ def patch_zephyr(stock, image):
             put(address, bytes.fromhex(old), bytes.fromhex(new))
         put(KEY_42_RECEIVER_MODE, struct.pack("<II", 42, 0x04000000), struct.pack("<II", 42, 0))
         put(SDP_RECORD_PTR, struct.pack("<I", OLD_SDP_RECORD), struct.pack("<I", symbols["target_record"]))
-        put(SDP_RECORD_COUNT, bytes.fromhex("056a"), bytes.fromhex("086a"))  # li v0, number of attributes
+        put(SDP_RECORD_COUNT, bytes.fromhex("056a"), bytes.fromhex("096a"))  # li v0, number of attributes
         put(OTHER_OPCODES, bytes.fromhex("a961"), bytes.fromhex("0065"))  # to pass_through, which refuses it
         put(CODE_WAIT, OLD_WAIT, LONG_WAIT)
         put(VOLUME_STEP, OLD_STEP, NEAREST_STEP)
         put(BSS_END_LITERAL, struct.pack("<I", BSS_END), struct.pack("<I", BSS_END + 4))
+        links = {"PLAYER_STATE": "player_state"} | ({"LOG_BROWSING": "log_browsing"} if image == "avrcp-debug" else {})
+        browsing, names = compile_patch("browse.c", SELF_TEST, "check_mode", ("-mips16", *("-D%s=%#x" % (k, symbols[v]) for k, v in links.items())))
+        require(SELF_TEST + len(browsing) <= SELF_TEST_END, "player list is too large")
+        symbols = names | symbols
+        put(SELF_TEST, None, browsing)
+        put(ADD_SELF_TEST_APP, jal(0xBF05732C), bytes.fromhex("00650065"))
+        put(START_SELF_TEST, bytes.fromhex("f464"), bytes.fromhex("20e80065"))  # jr ra; nop
+        for address, (function, replacement) in BROWSING_CALLS.items():
+            put(address, jal(function), jal(symbols[replacement]))
+        put(L2CAP_FEATURES, bytes.fromhex("006d"), bytes.fromhex("086d"))  # li a1, Enhanced Retransmission Mode
+        # lw a1,24(sp); move a0,s0; jal check_mode; move a2,s1; bnez v0, end of the handler; nop; nop
+        put(CONFIGURATION_REQUEST, OLD_LENGTH_CHECK, bytes.fromhex("06959067") + jal(symbols["check_mode"]) + bytes.fromhex("d167bff5082a00650065"))
     if image == "avrcp-debug":
         for address, (function, wrapper) in TRACE_CALLS.items():
             put(address, jal(function), jal(symbols[wrapper]))

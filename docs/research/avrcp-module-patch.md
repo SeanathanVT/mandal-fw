@@ -24,7 +24,7 @@ need the [player patch](player-metadata.md#bluetooth-messages).
 | Image | Contents | Purpose |
 |---|---|---|
 | `dump` | Stock plus a flash read-out over Bluetooth | Backup, read by [`tools/module_dump.py`](../../tools/module_dump.py) |
-| `avrcp` | Stock plus song info, player settings, battery status, pairing codes, and the right device type and roles | The feature |
+| `avrcp` | Stock plus song info, player settings, battery status, a player list, pairing codes, and the right device type and roles | The feature |
 | `avrcp-debug` | `avrcp` plus a log of pairing, AVRCP and volume messages | [Diagnosis](#changes-in-avrcp-debug), read by [`tools/module_trace.py`](../../tools/module_trace.py) |
 | `stock` | Vendor code, version code raised | Removes the others again |
 
@@ -34,7 +34,10 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 5,020 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 5,132 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00b794`-`0xbf00c188` | The [player list](#player-list), 1,932 bytes, over the factory self-test app `att` |
+| `0xbf0096f8`, `0xbf00b6b4` | `att` is no longer added to the app-switch list, and the function that starts it returns at once |
+| `0xbf04c864`, `0xbf044b9a`, `0xbf0451b4`, `0xbf044ee4` | The browsing channel is registered, asks for its mode, checks the receiver's, and the mode is announced |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
 | `0xbf09ac6c` | The key map entry "key 7, short press: next app" is disabled |
 | `0xbf09acf8` | The key map entry "key 42, short press: transmitter or receiver mode" is disabled |
@@ -44,13 +47,13 @@ The version code must be higher than the installed one, or the updater skips the
 | `0xbf0b2450` | The AVRCP vendor-command pointer goes to the new handler, which passes on anything it does not serve |
 | `0xbf04cfa2` | The call that reports play, pause and stop goes to `play_state` |
 | `0xbf055f7e` | The settings lookup goes to `get_setting`, which returns `AGPTEK M3PL` for the device name (`BT_NAME`). The name stored in flash does not change |
-| `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0011` (category 1, player, with application settings). **Hypothesis:** some Controllers need it before they ask for metadata |
+| `0xbf0b00a4` | Target SDP SupportedFeatures `0x0002` to `0x0051` (category 1, player, with application settings and browsing). **Hypothesis:** some Controllers need it before they ask for metadata |
 | `0xbf0b05a0` | Controller SDP SupportedFeatures `0x0001` to `0x0002`: category 2, the role that [sends the volume](avrcp-gaps.md#volume-category) |
 | `0xbf0b2468` | The button pointer goes to `pass_through`, which refuses [buttons that do nothing](avrcp-gaps.md#buttons) |
 | `0xbf04c15c` | Frames with an unknown AV/C opcode also reach `pass_through`, which refuses them |
 | `0xbf0b2824` | The disconnect pointer goes to `disconnected`, which stops the [module's clock](avrcp-gaps.md#wrong-position) and clears that receiver's notice registrations first |
 | `0xbf059f98` | Class of Device `0x2f042c` (VCR) to `0x28041c` (portable audio player), [see below](#device-type) |
-| `0xbf045b2e`, `0xbf045b40` | The Target's service record has eight attributes instead of five, [see below](#service-record) |
+| `0xbf045b2e`, `0xbf045b40` | The Target's service record has nine attributes instead of five, [see below](#service-record) |
 | `0xbf079a1a` | The module waits 21 seconds, not 5, for the receiver's yes to a [pairing code](avrcp-gaps.md#pairing-code). No effect seen with a laptop |
 | `0xbf05a814` | A volume goes to the nearest step, so [no press is lost](avrcp-gaps.md#lost-volume-presses) |
 | `0xbf073e14` | The startup clear covers 4 more bytes, `0xbfc2b53c`, which hold the patch's pointer |
@@ -65,6 +68,7 @@ Every request gets an answer:
 | RegisterNotification (`0x31`) | `PlaybackStatusChanged` (`0x01`), `TrackChanged` (`0x02`), `TrackReachedEnd` (`0x03`), `TrackReachedStart` (`0x04`), `PlaybackPositionChanged` (`0x05`), `BatteryStatusChanged` (`0x06`), `SystemStatusChanged` (`0x07`), `PlayerApplicationSettingChanged` (`0x08`), `NowPlayingContentChanged` (`0x09`), `AvailablePlayersChanged` (`0x0a`) and `AddressedPlayerChanged` (`0x0b`). Other events are rejected, invalid parameter |
 | Player settings (`0x11` to `0x14`) | Repeat (off, one song, all) and shuffle (off, on), [see below](#shuffle-and-repeat). Other settings and values are rejected, invalid parameter |
 | SetAddressedPlayer (`0x60`) | Accepted for player 1, the only one. Other IDs are rejected, invalid player ID |
+| GetFolderItems (`0x71`), GetTotalNumberOfItems (`0x75`), on the browsing channel | One player, [see below](#player-list) |
 | The receiver's battery (`0x18`) | Accepted, no effect |
 | Continue and abort (`0x40`, `0x41`) | Rejected, invalid parameter: no reply is ever split |
 | SetAbsoluteVolume (`0x50`) | Rejected, invalid command: the [volume is the receiver's](avrcp-gaps.md#volume-category) |
@@ -167,14 +171,47 @@ order within 9 ms, at all four new songs of a `btmon` capture. The first song of
 also got a notice with 4 seconds 56 to 59 ms later, and was back at 0 within another 26 ms ([cause and fix](avrcp-gaps.md#wrong-position)). **Confirmed** (spare unit, 2026-12-30): at the end of a song, a laptop
 gets `TrackReachedEnd`, `TrackChanged`, `TrackReachedStart` and `NowPlayingContentChanged` in this order.
 
+### Player list
+
+A receiver opens a second L2CAP channel (PSM `0x1b`) and asks which players there are. The answer is one: ID 1, `AGPTEK M3PL`, type audio, with the
+current play status. Source: [`browse.c`](../../patches/module_avrcp/browse.c).
+
+| Command | Answer |
+|---|---|
+| GetFolderItems (`0x71`), list of players | The player. A first item above 0 gives "range out of bounds" |
+| GetTotalNumberOfItems (`0x75`), list of players | 1 |
+| Both, for folders, search results or the songs being played | Error "player not browsable" |
+| Any other browsing command | Error "player not browsable", because the player offers no folders |
+| Not a browsing command | General Reject (`0xa0`) |
+
+- **Features of the player.** Play, stop, pause, next, previous and "advanced control" are set, "browsing" is not. Android's
+  current source sends the same for a player without folders, plus rewind and fast forward (`gfi.cc`), which [do nothing here](avrcp-gaps.md#buttons). The service record does declare browsing, because the channel exists.
+- **The channel** uses Enhanced Retransmission Mode, as AVRCP requires, with one frame under way in each direction and frames of up to 335 bytes. An answer that is not acknowledged within 2 seconds
+  is followed by a poll every 12 seconds. The channel closes after as many tries as the receiver allows.
+- **Other channels** refuse that mode, because the stock code would agree to it and then fail. Their setup is otherwise as in stock.
+- One receiver at a time can have the channel.
+
+**Confirmed** (emulator, with the module's own L2CAP code): the channel opens in either order of configuration, survives lost, damaged, repeated and out-of-order frames, closes on a
+protocol error, and opens again. Without encryption the stock code refuses it. The configuration requests of the other channels are the same bytes as in stock.
+
+**Confirmed** (source read): the options fit what Linux (`l2cap_core.c`) and Android (`l2c_fcr.cc`) ask for and accept. BlueZ opens the channel by itself when
+the record has the browsing feature, and Android only opens a channel for this in Enhanced Retransmission Mode.
+
+**Hypothesis:** a car asks for the list. A log of `avrcp-debug` would show it. A car that sees the browsing feature may also offer a menu for songs, which would stay empty.
+
+**The self-test app is unused.** **Confirmed** (scan of the image for every pointer and every MIPS16 or MIPS32 jump into its 2,548 bytes): apart from the crash log's symbol table and the
+list of apps, only two places lead there, the startup list (`0xbf0096f8`) and a factory test command (`0xbf00b6b4`, from `0xbf00a53c`). The patch closes both. Its variables
+(`0xbfc25520`-`0xbfc25577`) have no other user, and two of them now hold the channel's registration and memory pointer.
+
 ### Service record
 
 A receiver reads the AVRCP Target record before it uses the profile. The stock record has no names and no browse group. `avrcp` adds
-three attributes. AVRCP requires none of them:
+four attributes. AVRCP requires only `0x000d`, for the browsing channel:
 
 | Attribute | Value |
 |---|---|
 | Browse group list (`0x0005`) | Public browse root (`0x1002`), so a search for all public services finds the record |
+| Additional protocols (`0x000d`) | L2CAP PSM `0x1b` and AVCTP 1.4, the [player list's](#player-list) channel |
 | Service name (`0x0100`) | `AV Remote Control Target` |
 | Provider name (`0x0102`) | `AGPTEK` |
 
@@ -189,7 +226,7 @@ The reason is in the traces of
 
 The new table is in the patch (`target_record`). The stock code that registers the record (`0xbf045b1c`) gets its address and length.
 **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`): a `btmon` capture of a new pairing shows both names. In the emulator, the module's own
-SDP server returns all eight attributes, also in several parts to a receiver with a small limit.
+SDP server returns all nine attributes, also in several parts to a receiver with a small limit.
 
 ### Device type
 
@@ -213,17 +250,16 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 | Title attribute | Mandatory | Yes |
 | Continue and abort | Mandatory | Always rejected, because no reply is split |
 | SetAddressedPlayer, `AddressedPlayerChanged`, `AvailablePlayersChanged` | Mandatory | Yes, for one player |
-| Player list: GetFolderItems, GetTotalNumberOfItems, on a browsing channel | Mandatory | **No** |
+| Player list: GetFolderItems, GetTotalNumberOfItems, on a browsing channel | Mandatory | Yes, emulator only |
 | `PlaybackPositionChanged` | Optional | Yes |
 | Player settings: repeat and shuffle, `PlayerApplicationSettingChanged` | Optional | Yes |
 | `BatteryStatusChanged` | Optional | Yes |
 | `TrackReachedEnd`, `TrackReachedStart`, `SystemStatusChanged`, `NowPlayingContentChanged` | Optional | Yes |
 | Buttons: play, stop | Mandatory | Yes, but play is a [toggle](avrcp-gaps.md#buttons) |
 | Declared categories | Mandatory | Yes: Target category 1, Controller category 2 |
-| Group navigation, browsing, cover art | Optional | No |
+| Group navigation, folder browsing, cover art | Optional | No |
 
-So `avrcp` is not fully compliant: the player list is missing, and play is a toggle. The list needs a second L2CAP channel in Enhanced Retransmission Mode, which the
-module does not support without new code. What each missing item would take: [avrcp-gaps.md](avrcp-gaps.md).
+So `avrcp` serves every mandatory item, with one deviation: play is a toggle. What each missing item would take: [avrcp-gaps.md](avrcp-gaps.md).
 
 **The position is the module's own clock.** It starts at each track change, and stops on pause and when the receiver disconnects. The stock player never sends
 the elapsed time (`0x32`), so with it the position is wrong after a seek. The patched player sends it after a seek and when a
@@ -242,7 +278,7 @@ the position to a laptop. The Bluetooth speaker asks for the numbers, and never 
 - **`tr_uartm` can no longer be reached by cycling apps.** In the stock image, "next app" goes from
   `tr_line_in` straight to `tr_uartm`. A short press of key 7 on the module's ADC key input
   (`0xbf09ac6c`, a reading of 10 to 43) and the end of USB disk mode (`0xbf014394`) both send "next app".
-  With the list entry removed, the cycle is `tr_line_in`, `btmusic`, `att`. The key 7 entry is disabled as
+  With the list entry removed, the cycle is `tr_line_in`, `btmusic`. The key 7 entry is disabled as
   well, because leaving `tr_line_in` would probably stop the audio. **Hypothesis:** the M3PL does not wire
   that key input; board inspection would confirm it.
 - **The player does not request the switch.** No builder for the module commands that change the app or
@@ -252,11 +288,13 @@ the position to a laptop. The Bluetooth speaker asks for the numbers, and never 
 - **Memory use is one allocation of 844 bytes**, kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
-  the next command. An upgrade needs three free pages. **Hypothesis:** enough pages are free in normal use.
+  the next command. The [player list](#player-list) adds 276 bytes, only once a receiver opens its channel. An upgrade needs three free pages. **Confirmed** (emulator): the module's updater still
+  completes with both allocations, and with the log. **Hypothesis:** enough pages are free in normal use.
   Reading that byte on a running module would confirm it.
 - **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes, and
   the notices take up to 264 of the work queue's 1,280 (`0xbf076d20`), 280 in `avrcp-debug`. Requests that
-  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack.
+  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack. The player list takes up to 276 bytes of that stack (260 for
+  opening a channel in stock).
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 309 bytes.
 - **The host sends UTF-8.** `mengine.ap` (`0x1a1718a0`) converts UTF-16 tags to UTF-8, passes
@@ -303,7 +341,7 @@ Cover art is not possible with this patch: the player's commands carry only text
 Everything in `avrcp`, and calls at five more places go through a logger: every outgoing AVRCP message (`0xbf04bf1c`),
 the player reading and setting the volume (`0xbf012408`, `0xbf0124c0`), volume events to the player (`0xbf010572`), and
 events of the Bluetooth controller (`0xbf062812`), of which it keeps connections, pairing steps and their error codes. The user's answer to a pairing code is logged too.
-Incoming AVRCP messages, new tags and play states are logged in the patch's own handlers. Buttons and commands of other companies are not logged.
+Incoming AVRCP messages, new tags, play states and the [browsing channel's](#player-list) steps, commands and answers are logged in the patch's own handlers. Buttons and commands of other companies are not logged.
 
 The log keeps the last 96 entries in RAM, 1,544 bytes, allocated at the first connection, pairing step or AVRCP message. Volume and tag events before
 that are not logged. A restart clears it. An entry holds a time, the message type and its first 8 parameter
