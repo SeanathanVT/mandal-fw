@@ -101,6 +101,9 @@ Research tooling under [`tools/`](tools/):
 - [`module_adfu.py`](tools/module_adfu.py): read the module's flash over its own USB lines in recovery mode, with the case open.
 - [`module_dump.py`](tools/module_dump.py): read the module's flash over Bluetooth once the `dump` image runs on it.
 - [`module_trace.py`](tools/module_trace.py): read the AVRCP and volume log of the `trace` image over Bluetooth.
+- [`receiver_check.py`](tools/receiver_check.py): check with a Linux laptop what the player sends to a Bluetooth receiver, step by step.
+- [`fetch_firmware.sh`](tools/fetch_firmware.sh): download the stock files that the patchers and tests need, checked by hash.
+- [`run_tests.sh`](tools/run_tests.sh): run every test in parallel. Each pull request runs it on GitHub.
 - [`module_check.py`](tools/module_check.py): check that a module flash dump holds complete firmware and that an update fits it, and rebuild the original as an update file.
 
 Bluetooth module guides, for a spare unit only: [backup through the board](docs/research/module-recovery.md) first, then [flashing](docs/module-flash.md).

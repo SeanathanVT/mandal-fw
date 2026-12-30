@@ -53,18 +53,14 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 On Fedora:
 
 ```bash
-sudo dnf install gcc-mips64-linux-gnu binutils-mips64-linux-gnu python3-unicorn
+sudo dnf install gcc-mips64-linux-gnu binutils-mips64-linux-gnu python3-unicorn bsdtar
 ```
 
-Put two files in `firmware/`:
-
-- `btupg.hex` from the A09 or A16 Bluetooth package ([source](research/bt-upgrade-format.md))
-- `actions-cipher-matrix.json`:
+Download the stock files into `firmware/`: the player's firmware, `btupg.hex` from the A09 Bluetooth package ([source](research/bt-upgrade-format.md)) and
+`actions-cipher-matrix.json`. The script checks each by its hash.
 
 ```bash
-mkdir -p firmware
-curl -fL -o firmware/actions-cipher-matrix.json \
-  https://raw.githubusercontent.com/scottmconway/ats2833-and-family-firmware-tools/b070989c1fd1/atstool/data/actions-cipher-matrix.json
+bash tools/fetch_firmware.sh
 ```
 
 Test the images this compiler builds, in an emulator:
