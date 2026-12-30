@@ -5,6 +5,7 @@ and `pip install unicorn`; skipped without them.
 """
 
 import itertools
+import random
 import shutil
 import struct
 import subprocess
@@ -581,6 +582,54 @@ class TestLibrary(unittest.TestCase):
         player._file_system = lambda function, b, c: player.ret(0) if function == 5 else file_system(function, b, c)
         records, _, _ = player.scan([("Song", "MP3", id3(3, 0, TAGS))])
         self.assertEqual(decode(records[0][:56]), "Song")
+
+    WIDE = [(lambda t: id3(3, 1, t), "MP3"), (lambda t: id3(4, 3, t), "MP3"), (flac, "FLA"), (mp4, "M4A"), (wma, "WMA")]
+    NARROW = [(lambda t: id3(3, 0, t), "MP3"), (ogg, "OGG"), (ape, "APE")]
+
+    def names(self, make, extension, apps=None, **tags):
+        """The library's artist, album and genre of one song, as raw bytes."""
+        record = self.scan([("x", extension, make(dict(TAGS, **tags)))], apps)[0][0]
+        return [record[at:at + 28] for at in (0x38, 0x54, 0x70)]
+
+    def test_long_names_in_the_lists(self):
+        tags = {"artist": "Crosby, Stills, Nash & Young and Friends", "album": "Harvest Moon Deluxe Anniversary Edition", "genre": "Singer-Songwriter"}
+        want = [text[:27].encode().ljust(28, b"\0") for text in tags.values()]
+        for make, extension in self.WIDE + self.NARROW:
+            with self.subTest(extension=extension):
+                fields = 2 if make is wma else 3  # the WMA helper writes no genre
+                self.assertEqual(self.names(make, extension, **tags)[:fields], want[:fields])
+        self.assertEqual(decode(self.names(flac, "FLA", STOCK_APPS, **tags)[1]), "Harvest Moon")
+
+    def test_names_with_other_letters_keep_their_characters(self):
+        for make, extension in self.WIDE:
+            for name in ("Ágætis byrjun í Reykjavík", "Кино и Группа крови", "宇多田ヒカル First Love Best", "Motörhead"):
+                with self.subTest(extension=extension, name=name):
+                    names = self.names(make, extension, artist=name, album=name)
+                    self.assertEqual(names[:2], self.names(make, extension, STOCK_APPS, artist=name, album=name)[:2])
+                    self.assertEqual(decode(names[1]), name[:12])
+            self.assertEqual(decode(self.names(make, extension, album="Live at the Olympia, à Paris")[1]), "Live at the Olympia, ")
+
+    def test_long_names_change_nothing_else_in_the_library(self):
+        rng = random.Random(1)
+        words = ["The", "Live", "Best of", "Ágætis", "Moon", "Greatest Hits", "Кино", "Deluxe Anniversary", "a", "Zed"]
+        for make, extension in self.WIDE:
+            tags = [dict(TAGS, title="T%02d" % i, track=str(i % 9 + 1), **{f: " ".join(rng.choices(words, k=3)) for f in ("artist", "album", "genre")})
+                    for i in range(60)]
+            files = [("x", extension, make(t)) for t in tags]
+            with self.subTest(extension=extension):
+                long, short = Player("playlist.ap", PATCHED_APPS["playlist.ap"]), Player("playlist.ap", self.without_long_names())
+                (a, *orders), (b, *stock_orders) = long.scan(files), short.scan(files)
+                self.assertEqual(orders, stock_orders)
+                self.assertEqual([r[:0x38] + r[0x8C:] for r in a], [r[:0x38] + r[0x8C:] for r in b])
+                self.assertNotEqual(a, b)
+
+    @staticmethod
+    def without_long_names():
+        """The patched app with the stock field sizes and without the call to names in playlist.s."""
+        image = bytearray(PATCHED_APPS["playlist.ap"])
+        for start, end in ((0x4254, 0x4270), (0x41B6, 0x41BA)):
+            image[start:end] = STOCK_APPS["playlist.ap"][start:end]
+        return bytes(image)
 
     def test_track_order_in_a_large_library(self):
         """The track numbers are stored in blocks of 2,048 songs."""

@@ -78,6 +78,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x40a4` | New sort number: track number, plus 36 for each disc after the first |
 | `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
 | `playlist.ap` | `0x4328`, `0x4694`, `0x820` | The last block of track numbers is written too, so libraries of over 2,048 songs sort correctly |
+| `playlist.ap` | `0x4254`-`0x426c`, `0x41b6`, `0x46b0`, `0x820` | The lists show [up to 27 letters](#text-limits) of an artist, album or genre |
 | `playlist.ap` | `0x41aa` | The scan reads the tags of WAV files |
 | all four | `0x154e0`, `0x380e0`, `0x1c0e0`, `0x238e0` | [Tags of WAV files, M4A genres as text, and accents in Ogg and APE](#wav-m4a-ogg-and-ape) (496 bytes) |
 | all four | `0x211c`, `0x2110`, `0x2068`, `0x2188` | The size of the bank with that code |
@@ -259,7 +260,17 @@ UTF-16 text takes two bytes per character, plus four for the byte-order mark and
 an ID3 text, so a UTF-16 title ends after 31 characters. In UTF-8, Latin letters take one byte, accented and Cyrillic ones two, Chinese and
 Japanese ones three. With the patch, titles from UTF-8 ID3 tags, M4A and APE still end after 64 bytes, and from FLAC and Ogg after 58.
 
-In the library, UTF-16 leaves 12 letters of an artist, album or genre. ID3v2.4 UTF-8 and FLAC tags are stored the same way.
+In the library of the stock player, UTF-16 leaves 12 letters of an artist, album or genre. ID3v2.4 UTF-8, FLAC, M4A and WMA tags are
+stored the same way. Tags in one-byte text get 27 letters.
+
+**Confirmed** (emulator, not tried on a player): with the patch, the scan stores these names as one-byte text, so 27 letters fit, or 17 of a genre from UTF-16.
+A letter that is not ASCII ends the name if more than 12 letters come before it. Otherwise the name stays in UTF-16, with 12 letters.
+With 2,240 random songs in ten tag formats, some of them damaged, the order, the groups and the rest of each record are the same as without this change.
+The reader writes the longer text to bytes `0x38` to `0xf4` of the record, which are filled in only later, so the scan needs no other memory.
+
+**Confirmed** (code read): the album screen (`music.ap` `0x18361000`) shows nine covers and the name of the selected album. It copies up to 28 bytes
+from the library (`0x1c9b0e9e`) into a 52-byte buffer. **Hypothesis:** a name that is too wide scrolls, because the result of the drawing call starts
+or stops a timer (`0x18361392`). A long album name on a player would confirm it.
 
 The track number field holds
 two UTF-16 digits in the library, so track 103 is read as 10. The Bluetooth sender has room for `100/120`.

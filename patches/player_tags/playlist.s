@@ -1,4 +1,4 @@
-@ Library scan in playlist.ap: song titles, disc numbers and track numbers.
+@ Library scan in playlist.ap: song titles, long names, disc numbers and track numbers.
 @ Each section is named after the address it replaces.
 	.syntax unified
 	.cpu cortex-m3
@@ -135,4 +135,76 @@ flush:
 	ldr	r0, [r0]
 	bl	flush + 0x18041652 - 0x18041694
 	pop	{r4, pc}
+	.pool
+
+@ The reader has more room for the artist, album and genre than the record: at ARTIST, and in the part of the record that is
+@ filled in after the reader returns. Shorten them into the record. r0: the result of the reader
+	.equ ARTIST, 0x38
+	.equ ALBUM_TEXT, 0x94		@ 58 bytes
+	.equ GENRE_TEXT, 0xce		@ 38 bytes
+	.equ NAME_LEN, 28
+	.equ WIDE_LETTERS, 12		@ of UTF-16 in NAME_LEN bytes, with the byte-order mark and the end
+	.section .p180416b0, "ax"
+	.balign	4
+names:
+	push	{r0, r4, r5, r6, r7, lr}
+	ldr	r4, =RECORD_PTR
+	ldr	r4, [r4]
+	add	r0, r4, #ARTIST
+	mov	r1, r0
+	bl	name
+	add	r1, r4, #ALBUM_TEXT
+	bl	name
+	add	r1, r4, #GENRE_TEXT
+	bl	name
+	add	r0, r4, #ALBUM_TEXT
+	movs	r1, #(DISC_TEXT - ALBUM_TEXT) / 4
+	movs	r2, #0
+1:	str	r2, [r0], #4
+	subs	r1, #1
+	bne	1b
+	pop	{r0, r4, r5, r6, r7, lr}
+	cbz	r0, 2f
+	movs	r0, #1			@ unchanged
+	bx	lr
+2:	b	names + 0x180411e2 - 0x180416b0	@ unchanged
+
+@ Copy the name at r1 to r0, which moves on by NAME_LEN. UTF-16 becomes one-byte text up to the first letter that is not ASCII,
+@ unless UTF-16 shows as many letters.
+name:
+	movs	r5, #1			@ bytes for each step
+	movs	r6, #NAME_LEN - 1	@ steps
+	ldrh	r2, [r1]
+	movw	r3, #0xfeff
+	cmp	r2, r3
+	bne	copy
+	movs	r3, #0
+1:	add	r7, r1, r3, lsl #1
+	ldrh	r2, [r7, #2]
+	cbz	r2, 2f
+	cmp	r2, #0x7f
+	bhi	3f
+	adds	r3, #1
+	cmp	r3, r6
+	blo	1b
+2:	cbnz	r3, 4f
+3:	cmp	r3, #WIDE_LETTERS
+	bhi	4f
+	movs	r6, #2 + 2 * WIDE_LETTERS
+	b	copy
+4:	mov	r6, r3
+	movs	r5, #2
+	adds	r1, #2
+copy:
+	movs	r3, #0
+1:	movs	r2, #0
+	cmp	r3, r6
+	bhs	2f
+	ldrb	r2, [r1]
+	add	r1, r5
+2:	strb	r2, [r0], #1
+	adds	r3, #1
+	cmp	r3, #NAME_LEN
+	blo	1b
+	bx	lr
 	.pool

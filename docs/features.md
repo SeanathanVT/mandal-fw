@@ -14,6 +14,7 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Verified on device |
 | Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Verified on device |
 | Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Verified on device |
+| Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters, or 17 of a genre. Names with accents or non-English letters can still end after 12 | Emulator only |
 | Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Verified on device |
 | Genre in M4A files | Often missing | Read from the file | Verified on device |
 | Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device for Western accents. Other alphabets: emulator only |
