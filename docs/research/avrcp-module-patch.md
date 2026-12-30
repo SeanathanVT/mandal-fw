@@ -93,8 +93,8 @@ player (human test).
 
 **Play status of a new connection.** The firmware takes the play state from the audio channel (`0xbf03ac38`) and drops it while no
 receiver is connected (`0xbf04cf94`), so every connection starts as "stopped", also with a paused song. The patch reports "paused"
-whenever a song is loaded and no sound is sent. The player also reports a pause, so the position stops if the connection was lost
-during a song. **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
+whenever a song is loaded and no sound is sent. The player should also report a pause, so that the position stops if the connection was lost
+during a song, but it [never does](avrcp-gaps.md#paused-songs). **Confirmed** (spare unit, 2026-12-29, version code `0x7070c`, `btmon` on a laptop): a connection with a paused song gets
 "paused" in its first answer. In that capture the position was the song's full length (94 of 94 seconds), and stayed there
 when sound started again, until the next song. The likely cause is fixed since, in the emulator only: [avrcp-gaps.md](avrcp-gaps.md#wrong-position).
 
@@ -110,7 +110,7 @@ when sound started again, until the next song. The likely cause is fixed since, 
 - Until the first report, the module answers with the player's defaults: repeat all, shuffle off.
 - The player's fourth repeat mode plays the start of each song. AVRCP has no repeat value for it, so the player reports it as off. Any
   change by a receiver ends it.
-- The player takes a choice only while a song plays or is paused.
+- The player takes a choice only while a song plays. One made [during a pause](avrcp-gaps.md#paused-songs) waits until the song plays again.
 - Both images are needed. With the older player image, a receiver's choice is accepted but has no effect.
 - The player's own screens follow a change by a receiver ([how, and the limits](player-metadata.md#shuffle-and-repeat-on-the-players-screens)).
 
@@ -132,7 +132,7 @@ A receiver that registers for `BatteryStatusChanged` gets the player's battery s
 
 - The status comes with the [settings report](#shuffle-and-repeat), in the free bits 2, 3 and 6 of its low byte.
 - Until the first report, and with an older player image, the module answers "normal".
-- The player reports only while a song plays or is paused. AVRCP has no percentage.
+- The player reports only while a song plays. AVRCP has no percentage.
 
 Emulator tests only.
 

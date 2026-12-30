@@ -48,8 +48,10 @@ text to UTF-8 (`0x1a1718a0`) and hands it to `btengine.ap` ([bluetooth.md](bluet
 4. **A one-character UTF-8 tag makes the reader write to address 1** (`strb r0, [r7, #1]` with `r7` = 0, `playlist.ap`
    `0x1c950f10`). Track "2" in ID3v2.4 is enough. **Hypothesis:** the hardware ignores the write, because address 1 is not
    RAM. Playing such a file on a stock unit would confirm it.
-5. **Similar album names merge.** The library compares the first 8 bytes of artist, album and genre, ignoring case.
-   "Greatest Hits 1980" and "Greatest Hits 1990" become one album, and so do equal album names by two artists.
+5. **Similar names merge.** Each list groups by the first 8 bytes of its own field, ignoring case. The album list looks at the album name alone: "Greatest Hits 1980"
+   and "Greatest Hits 1990" become one album, and so do equal names by two artists. "The Beatles" and "The Beatles Revival Band" become one artist.
+6. **Songs after number 2,048 lose their track number.** The scan writes the track numbers in blocks and never writes the last, partial one (end of `0x18041234`).
+   In a library of 2,200 songs, 16 albums play in title order. With 2,040 songs, none does. The patch does not change this.
 
 The order of faults 1 and 2 matters: with only the title fixed, those albums would play in alphabetical order.
 
@@ -104,7 +106,7 @@ The stock sender (`0x1a171600`) runs only when a song starts from its beginning 
 - sends the elapsed time after the tags (0 for a song that starts from its beginning), and when it differs by more than 2 seconds from the last check, as after a seek.
 - sends up to 40 bytes of genre, then the numbers ([format](avrcp-module-patch.md#compared-with-the-specification)).
   Each number has one byte; above 255 none is sent. The stock sender cuts the genre at 8 to 10 characters.
-- sends shuffle, repeat, pause and the battery status with the tags and after each change ([format](avrcp-module-patch.md#shuffle-and-repeat)).
+- sends shuffle, repeat, pause ([wrongly](avrcp-gaps.md#paused-songs)) and the battery status with the tags and after each change ([format](avrcp-module-patch.md#shuffle-and-repeat)).
 - stores a receiver's shuffle and repeat choice where the settings menu's own message does (`0x20093b`, `0x20093c`, handler `0x1a091a3c`). The
   engine reads both when a song ends (`0x1a0b1ae8`).
 - passes that choice on to the player's own screens, [see below](#shuffle-and-repeat-on-the-players-screens).
@@ -177,13 +179,27 @@ image needs its own approval.
 | MP3, APEv2 tag only | No | No | No |
 | FLAC | Yes | Yes | Yes |
 | Ogg Vorbis | Yes, but non-ASCII text is garbled | Yes | No |
-| Ogg Opus | No | No | No |
+| Ogg Opus | Not playable: the player has no decoder and no entry for the file type | - | - |
 | APE | Yes, but non-ASCII text is garbled | Yes | Yes |
-| M4A, AAC | Yes | No | Yes |
+| M4A, AAC | Yes | Only as a number (`gnre`), not as text (`©gen`) | Yes |
 | WMA | Yes | Yes | Yes |
 | WAV | No, never opened for tags | No | No |
 
 ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropped. Of several artists, the first is kept.
+
+### Possible improvements
+
+**Confirmed** (prototypes in the emulator). None is in the patch, and none has run on a player.
+
+| Improvement | Result | Size | Limits and risks |
+|---|---|---|---|
+| M4A genre as text | Works in all four apps | Together with WAV | Small |
+| WAV tags | Title, artist, album, genre and track number from `INFO` and `id3` chunks. Damaged files end cleanly | 560 bytes in each of the four apps | `INFO` text in UTF-8 loses its accents. The jump to the end of a big file takes time at the song start, not measured |
+| Accents in Ogg and APE | Right in all four apps | 72 bytes more | The code bank is then nearly full |
+| Track numbers above 2,048 songs | Right at 2,040, 2,050 and 2,200 songs | 40 bytes in `playlist.ap` | Small |
+| Similar names kept apart | No merged and no divided album in random libraries of up to 2,060 songs | About 700 bytes in `playlist.ap` | Large change. Up to one more read per song in groups of similar names. Accented names in UTF-16 are still compared by 12 letters. An album tagged `[Disc 1]` and `[Disc 2]` splits in two |
+
+All need a library rebuild to show in the lists. The artist must not become part of the album comparison, because that would divide compilations.
 
 ## Text limits
 
@@ -199,6 +215,8 @@ ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropp
 UTF-16 text takes two bytes per character, plus four for the byte-order mark and the end. The stock reader also copies at most 64 bytes of
 an ID3 text, so a UTF-16 title ends after 31 characters. In UTF-8, Latin letters take one byte, accented and Cyrillic ones two, Chinese and
 Japanese ones three. With the patch, titles from UTF-8 ID3 tags, M4A and APE still end after 64 bytes, and from FLAC and Ogg after 58.
+
+In the library, UTF-16 leaves 12 letters of an artist, album or genre. ID3v2.4 UTF-8 and FLAC tags are stored the same way.
 
 The track number field holds
 two UTF-16 digits in the library, so track 103 is read as 10. The Bluetooth sender has room for `100/120`.

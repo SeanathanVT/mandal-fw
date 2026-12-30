@@ -6,7 +6,7 @@ This is a code reading. Four gaps found are built since: the play status after c
 and the [notices for the start and end of a song, the system status and the song list](avrcp-module-patch.md#notices-at-a-new-song).
 
 Seven [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The fixes have not run on a player yet.
-Two more findings are [not fixed](#found-not-fixed).
+More findings are [not fixed](#found-not-fixed), each with a tested change or a reason to leave it.
 
 Date: 2026-12-29. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
 Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
@@ -66,8 +66,15 @@ cuts short. The player acts on play, stop, pause, next and previous only. Rewind
 The patch refuses them. Android accepts every button in the same place, so a receiver that reacts badly to a refusal is possible. **Hypothesis:** none does. A test in a car would show it.
 
 **Confirmed** (code read): play and pause act as one toggle. `btengine.ap` turns play into pause while music plays (`0x1e8afa9e`), and pause into
-play while it does not (`0x1e8afaaa`). A receiver that sends pause to a paused player starts it. Stop is always sent as pause. This stays as in the stock
-player until a test in a car. **Open:** what the player does with a second pause if the toggle is removed.
+play while it is paused (`0x1e8afaaa`). A receiver that sends pause to a paused player starts it. Stop is always sent as pause. This stays as in the stock
+player until a test in a car.
+
+**Confirmed** (emulator, stock and patched engine): a second pause leaves the song paused, and a second play leaves it playing. Both only repeat the
+stream command to the module (`0x17` suspend, `0x16` start). What the module does with a repeated one is not tested.
+
+- **Pause always pauses** is possible with one instruction (`0x1e8afaaa`: `movs r4, #1` to `#2`). No other button changes.
+- **Play must stay a toggle.** Koensayr's notes say that a Kia EV6, a Samsung TV and a Sonos send play for both actions
+  ([INVESTIGATION.md](https://github.com/SeanathanVT/koensayr/blob/main/docs/INVESTIGATION.md), Trace 55). With a strict play, they could not pause.
 
 ### Wrong position
 
@@ -78,8 +85,8 @@ up to 250 ms later, corrects it. With 4.3 seconds stored, the emulator sends the
 **After a reconnect**, one capture shows a paused song at 94 of 94 seconds. **Confirmed** (emulator): the module's clock runs on when the connection
 ends during a song. A 94-second song at 8 seconds reads 94 of 94 ten minutes later, and paused. The patch stops the clock in the disconnect handler (`0xbf04bca0`).
 With two receivers connected, the position of the other one stops too.
-**Hypothesis:** this is what happened in the capture. A song that had played to its end would look the same. The capture described in
-[STATUS.md](STATUS.md) would tell them apart.
+**Hypothesis:** this is what happened in the capture. A song that had played to its end would look the same, and so would the player's
+[missing pause report](#paused-songs), which also leaves the clock running. The capture described in [STATUS.md](STATUS.md) would narrow it down.
 
 ### Phone, headset and Bluetooth speaker roles
 
@@ -122,29 +129,59 @@ hands-free service and works with cars.
 
 ## Found, not fixed
 
+### Paused songs
+
+A fault of the player patch. **Confirmed** (code read and emulator): the engine's state byte (`0x20090c`) is 0 stopped, 1 paused, 2 playing, 3 seeking and
+4 fast forward or rewind. The patch takes 4 for paused and does nothing in state 1.
+
+- A receiver that connects during a pause gets no tags, no position and no paused flag from the player until the song plays again. On the
+  spare unit it looked right. **Hypothesis:** the module still had the song from an earlier connection. Pausing before the first connection after a restart would show it.
+- Shuffle, repeat and battery changes wait until the song plays again.
+- Fast forward and rewind are reported as a pause, which stops the module's clock.
+
+A changed sender, 8 bytes different, fixes the tags, the position and the paused flag in the emulator: it runs in every state but stopped, and only state 1 counts as paused.
+
+### Volume turned to zero
+
+A fault of the stock player. **Confirmed** (code read and emulator): the first time in a connection that the receiver reports volume 0, the player sends its
+last level back (`0x10f316`). The rule is meant for a receiver that starts at 0, but the flag for it (`0x10e529`) is cleared only by a 0. A receiver that is
+turned down to 0 later, or muted, gets its old volume back once. This needs a receiver that reports its volume.
+
+Clearing the flag at the first level, whatever it is, fixes this in the emulator. The new code takes 22 of the 30 bytes of the old one. A receiver that starts at 0
+still gets the player's level.
+
 ### Volume on connecting
 
-**Confirmed** (captures and `trace` logs): the player sends its own volume with SetAbsoluteVolume as soon as AVRCP connects. It registers for the
-receiver's volume about a second later. The first level the receiver then reports does reach the player, but by then the receiver has been told the player's level.
+**Confirmed** (captures, `trace` logs and code read): the player sends its own volume with SetAbsoluteVolume as soon as AVRCP connects. The status bar code of each app
+does it when the connected flag changes (`0x18dc1d7c`). The player registers for the receiver's volume about a second later. A level other than 0 that the
+receiver then reports is taken over.
+
+**This is normal for a source.** Android does the same: it sends the level that it stored for the device, or half volume for a new one, and ignores the
+level the receiver reports first (`AvrcpVolumeManager.switchVolumeDevice`, `Device::HandleVolumeChanged`). The difference is that Android stores a level per device.
+The player has one level for headphones, speaker and Bluetooth.
 
 **Hypothesis:** a car that accepts the volume jumps to the player's level at each connection. BlueZ refused the command before the
-[category fix](#volume-category), so the fix can make this visible on more receivers. The laptop test of the new images would show it.
+[category fix](#volume-category), so the fix can make this visible on more receivers. Plan: leave it, unless a car shows a problem.
 
 ### Loose answers
 
-**Confirmed** (emulator). No capture or log shows a receiver that sends any of these.
+**Confirmed** (emulator). No capture or log shows a receiver that sends any of these. "Android" is its current source.
 
-| Command | Answer | Specification |
-|---|---|---|
-| Unknown AV/C opcode | None | Not implemented |
-| Position notice with interval 0 | Accepted | The interval is greater than 0 |
-| Song attributes for an identifier other than 0 | The current song | Other values are reserved |
-| Parameter length longer than the frame | Answered | Invalid |
-| Command marked as a fragment | Answered as a whole one | Commands are not fragmented |
-| Wrong command type, or a subunit other than the panel | Answered as usual | Not implemented |
-| UNIT INFO | Company `0x0003e0`, the Bluetooth ID of Actions | An IEEE company ID |
-| Frame for another profile | Right error, label of an earlier frame | The label of the command |
-| AVCTP fragment bits | Ignored | Matters only for commands over 672 bytes |
+| Command | Answer | Specification | Android | Plan |
+|---|---|---|---|---|
+| Unknown AV/C opcode | None | Not implemented | Rejects it | Build |
+| Parameter length longer than the frame | Answered | Invalid | Rejects it | Build |
+| Position notice with interval 0 | Accepted | The interval is greater than 0 | Accepts it | Leave: a refusal could cost a car its progress bar |
+| Song attributes for an identifier other than 0 | The current song | Other values are reserved | Accepts it | Leave |
+| Wrong command type | Answered as usual | Not implemented | Accepts it | Leave |
+| Command marked as a fragment | Answered as a whole one | Commands are not fragmented | Rejects it | Leave: harmless |
+| Subunit other than the panel | Answered as usual | Not implemented | Not checked | Leave |
+| UNIT INFO | Company `0x0003e0`, the Bluetooth ID of Actions | An IEEE company ID | Its own ID | Leave: there is no ID for this player |
+| Frame for another profile | Right error, label of an earlier frame | The label of the command | Not checked | Leave |
+| AVCTP fragment bits | Ignored | Matters only for commands over 672 bytes | Not checked | Leave |
+
+The two to build take 32 bytes in `meta` and 48 in `trace`, plus one instruction at `0xbf04c15c`. With them, 102 of the 103 module tests pass. The other one lists every
+changed byte and needs the new site. All receiver commands in the captures have the right length.
 
 ## Player list on a browsing channel
 
