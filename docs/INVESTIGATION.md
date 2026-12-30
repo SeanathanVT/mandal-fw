@@ -94,7 +94,7 @@ FWIM file types: `.tbl` ×22 (language tables), `.ap` ×22 (applications), `.sty
 - **Platform string: `us215a`** (`FW_TYPE` = `US215A`; `config.bin` contains `us215a`). **Confirmed** as a string. The vendor names the main SoC as an Actions 2157; see [platform.md](research/platform.md).
 - **CPU: ARM Thumb-2 (Cortex-M class).** **Confirmed** by instruction patterns in three firmware blobs: `ADFUS/ADFUS.BIN` (`24 48` = `LDR r4,[pc,#imm]`, `05 68` = `LDR r5,[r0]`, `00 f0 9f f8` = `BL`), `PLOG/welcome.bin` (`2d e9` = `PUSH.W`), `HWSC/nandhwsc.bin` (`30 b5` = `PUSH {r4,lr}`, `00 f0 a5 f9` = `BL`). Exact core (M3 vs M4) is **Hypothesis**; would confirm: Ghidra/REA disassembly of ADFUS.BIN or board photo.
 - **OS: proprietary Actions USDK130 blob environment — not Android, not Linux.** **Confirmed** (no kernel banner, no init, no filesystem anywhere in 174 files; `.ap`/`.sty`/`.drv` module architecture + ADFUS download loader + SDK strings). The earlier "RTOS blob" hypothesis is now the confirmed branch of Phase 2.
-- **Storage: NAND flash + microSD.** NAND ID support table present (`NAND_ID/flash_id.bin`, 37,248 B); `INF_SECTOR_SIZE` row exists. The fitted NAND part is **Hypothesis**; board inspection declined (2026-12-19), so the read-only ADFU dry-run will report it from the hardware scan ([research/adfu-dump-design.md](research/adfu-dump-design.md)).
+- **Storage: NAND flash + microSD.** NAND ID support table present (`NAND_ID/flash_id.bin`, 37,248 B); `INF_SECTOR_SIZE` row exists. The hardware scan reports the NAND ID `8984643ca5000000` (**Confirmed**, 2026-12-23, [research/adfu-dump-design.md](research/adfu-dump-design.md)).
 - **USB: VID `10D6`, PID `1101`** in normal mode (from `config.bin`, not from the device). **Confirmed by human `lsusb`** (2026-12-18). ADFU-mode PID **resolved 2026-12-20:** `10d6:10d6` via the community software switch; the tool installer's `pid_fe02`/`pid_ff76` are not what the device presents (see [platform.md](research/platform.md), [recovery.md](recovery.md) §6).
 
 ## 6. Flashing-tool recon (for the record)
@@ -145,8 +145,8 @@ UPGRADE.HEX (Phase 4/5, human flash).
    ([recovery.md](recovery.md)); the ADFU entry switch is **confirmed on hardware** (2026-12-20:
    `10d6:1101` → `10d6:10d6` → back). ~~Next: the read-only ADFU dry-run backup~~ **Done
    2026-12-23:** the complete backup is verified (96,213 sectors, sha256 `7bd8be19…908`;
-   [firmware-manifest.md](firmware-manifest.md)), hard rule 2 satisfied. Next: the
-   human-tested stock reflash.
+   [firmware-manifest.md](firmware-manifest.md)), hard rule 2 satisfied. The stock
+   reflash passed on the spare unit (2026-12-29, [recovery.md](recovery.md#6-result-of-the-human-test)).
 2. **Read-only ADFU dry-run** ([research/adfu-dump-design.md](research/adfu-dump-design.md)): the
    NAND gate is re-derived — the two content-changing issuers match A02 in all 12 flash drivers —
    and the 9 drivers' extra NAND-command writers are **classified safe** (controller-

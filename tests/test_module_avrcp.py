@@ -720,6 +720,7 @@ class TestMetadata(unittest.TestCase):
             avc = b"\1\x48\0" + bytes.fromhex(company) + bytes([pdu, 0, 0, 5, 1]) + bytes(4)
             self.assertEqual(self.m.receive(avc), ([b"\x92\x11\x0e\x08" + avc[1:]], []), avc.hex())
         self.m.receive(b"\1\x48\0" + bytes.fromhex("0017f2") + b"\x20" + bytes(700))
+        self.assertEqual(self.m.receive(bytes.fromhex("0148000017f2")), ([bytes.fromhex("92110e0848000017f2")], []), "nothing after the company")
 
     def test_query_before_any_track(self):
         self.assertEqual(self.m.attributes(1, 2), {1: b"", 2: b""})
@@ -729,6 +730,25 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.attributes(),
                          {1: b"So What", 2: b"Miles Davis", 3: b"Kind of Blue", 6: b"Jazz", 7: b"545000"})
         self.assertEqual(self.m.attributes(1, 4), {1: b"So What", 4: b""})
+
+    def test_a_long_text_does_not_reach_the_next_field(self):
+        """Each field in turn is sent last, longer than its place."""
+        want = {1: b"Title", 2: b"Artist", 3: b"Album", 6: b"Genre"}
+        for sub, attribute, size in ((2, 1, 72), (3, 3, 52), (4, 6, 52), (5, 2, 52)):
+            self.m.host(b"\0")
+            for other, text in ((2, b"Title"), (3, b"Album"), (4, b"Genre"), (5, b"Artist")):
+                self.m.host(bytes([other]) + text + b"\0")
+            self.m.host(bytes([sub]) + b"x" * (size + 8))
+            self.m.host(b"\xff")
+            self.assertEqual(self.m.attributes(1, 2, 3, 6), {**want, attribute: b"x" * size})
+
+    def test_reply_length_around_256_bytes(self):
+        sizes = set()
+        for size in range(1, 72):
+            self.m.track(b"t" * size, b"a" * 51, b"g" * 40 + bytes(12), b"r" * 51, 100)
+            self.assertEqual(self.m.attributes()[1], b"t" * size)
+            sizes.add(len(self.m.sent[0]))
+        self.assertTrue(sizes >= set(range(250, 270)), sizes)
 
     def test_new_track_clears_old_fields(self):
         self.m.track(b"One", b"Album", b"Genre", b"Artist", 10)
@@ -1165,7 +1185,7 @@ class TestMetadata(unittest.TestCase):
                 self.m.settings(shuffle, repeat, at=RING_SIZE - 5)
                 self.assertEqual(self.current(), {2: value, 3: shuffle + 1})
         self.assertEqual(self.m.avrcp(0x13, b"\1\3"), [(5, 12, 0x13, b"\1\3\2")])
-        for params in (b"", b"\0", b"\1", b"\2\2", b"\1\1", b"\2\2\4", b"\xff" + b"\2" * 40):
+        for params in (b"", b"\0", b"\1", b"\2\2", b"\1\1", b"\2\2\4", b"\3\2\3\2", b"\xff" + b"\2" * 40):
             self.assertEqual(self.m.avrcp(0x13, params), [(5, 10, 0x13, b"\1")], params)
 
     def test_a_receiver_changes_shuffle_and_repeat(self):
@@ -1195,6 +1215,18 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.work(), [(4, 13, 0x31, want), (6, 13, 0x31, want)])
         self.m.settings(0, 1)
         self.assertEqual(self.m.work(), [])
+        register(4)
+        self.m.settings(0, 1, battery=3)
+        self.assertEqual(self.m.work(), [], "an old change is not announced again")
+
+    def test_the_lowest_settings_value(self):
+        """0xff00 has no bit set, 0xfeff is the last position."""
+        self.m.track(b"One", seconds=0xFFFF)
+        self.m.seconds(0xFF00)
+        self.assertEqual((self.current(), self.m.play_status()[1]), ({2: 1, 3: 1}, 0))
+        self.m.settings()
+        self.m.seconds(0xFEFF)
+        self.assertEqual((self.current(), self.m.play_status()[1]), ({2: 3, 3: 1}, 0xFEFF * 1000))
 
     def test_battery_status(self):
         """0 normal, 1 warning, 2 critical, 3 external power, 4 full. Each change is announced once per registration."""

@@ -19,7 +19,7 @@ against the device by the agent; the human executes and reports.
   ([section 2](#2-on-device-self-update-upgradehex)).
 - **Linux/macOS rewrite (proven on sibling A02):** ADFU protocol via `actions_flash` + Rockbox
   `atjboottool`; a02-os rewrote A02 stock with all 115,196 sectors read back identical. The M3PL port is
-  [`tools/adfu_flash.py`](../tools/adfu_flash.py). It has run once on an M3PL ([result](#6-result-of-the-human-test)).
+  [`tools/adfu_flash.py`](../tools/adfu_flash.py). It has written stock and patched images to one M3PL ([result](#6-result-of-the-human-test)).
 - **The image we would write is provably stock:** `tools/repack.py` rebuilds the stock `.fw`
   byte-identically (sha256 `2fb58b38…` = manifest pin), so a verified reflash can't drift from stock.
 
@@ -84,9 +84,8 @@ software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` (corrected 202
 [adfu-dump-design.md](research/adfu-dump-design.md)). **The switch protocol is now known from
 community tools:** `atj2127decrypt` and `actions_flash` both send a USBC-wrapped CDB `0xcc` then
 `0xcb` pair to `10d6:1101` to reboot into ADFU. **Confirmed 2026-12-20: the M3PL accepts it** (`10d6:1101` → `10d6:10d6` → `10d6:1101`, §6).
-The read-only session works on the M3PL (below), and [`tools/adfu_flash.py`](../tools/adfu_flash.py) completed a session on one
-([result](#6-result-of-the-human-test)). That it can change the firmware is a **Hypothesis**; would confirm: a flash of the
-[player patch](research/player-metadata.md#the-patch) and a read-back. What the driver does during a write is in
+The read-only session works on the M3PL (below), and [`tools/adfu_flash.py`](../tools/adfu_flash.py) writes stock and patched images to one
+([result](#6-result-of-the-human-test)). What the driver does during a write is in
 [adfu-dump-design.md](research/adfu-dump-design.md#what-a-write-does). Note the a02-os warning: skipping the
 flash-ID record makes the flash driver hang — the same trap applies here.
 
@@ -202,5 +201,8 @@ unit's own backup (`7bd8be19…`) from a Linux laptop:
 - The player started afterwards, with its settings reset.
 - A new backup after the restart has the same hash.
 
-Not shown: that changed content reaches the flash, because the image was the same as the firmware on the player. Not recorded: the
-separate checks of touch, buttons, playback, the SD card and Bluetooth, and whether the music was still there.
+**Patched images over USB: Confirmed (2026-12-29, human, spare unit).** The tool wrote the
+[player patch](research/player-metadata.md#the-patch), its read-back matched, and System Info then showed `MDL-dev`.
+Writing stock back over a patched image is untested.
+
+Not recorded for the stock reflash: the separate checks of touch, buttons, playback, the SD card and Bluetooth, and whether the music was still there.

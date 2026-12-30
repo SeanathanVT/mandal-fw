@@ -5,7 +5,7 @@ This is a code reading. Four gaps found are built since: the play status after c
 [shuffle and repeat](avrcp-module-patch.md#shuffle-and-repeat), the [battery status](avrcp-module-patch.md#battery-status),
 and the [notices for the start and end of a song, the system status and the song list](avrcp-module-patch.md#notices-at-a-new-song).
 
-Eleven [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The fixes have not run on a player yet.
+Twelve [faults in what is served](#faults-in-what-is-served) are fixed in the patches. The fixes have not run on a player yet.
 More findings are [not fixed](#found-not-fixed), each with a reason to leave it.
 
 Date: 2026-12-30. Module addresses (`0xbf…`) are for the A09/A16 `zephyr.bin`, player addresses for firmware 20250704.
@@ -28,7 +28,7 @@ The module patch has 1,976 of its 6,532 bytes free, `trace` has 1,032.
 ## Faults in what is served
 
 Found by sending whole frames through the module's receive function (`0xbf04c098`) in the emulator, and by reading the `btmon` captures.
-The eleven in this table are fixed in the patches and pass the emulator tests. No fix has run on a player yet.
+The twelve in this table are fixed in the patches and pass the emulator tests. No fix has run on a player yet.
 
 | Fault | Origin | Effect | Fix |
 |---|---|---|---|
@@ -39,6 +39,7 @@ The eleven in this table are fixed in the patches and pass the emulator tests. N
 | Every button is accepted | Stock | A receiver is told that rewind or mute worked | Not implemented, for all but the five that work |
 | Commands of other companies are answered as AVRCP | Stock and patch | Wrong answer to a vendor's own command | Not implemented |
 | The position is wrong at two moments | Patch | See [below](#wrong-position) | One line in each patch |
+| A receiver that registers again, or reconnects, can get a notice twice or without asking | Patch | Needless requests | One place for each receiver, cleared when it disconnects |
 | Nothing is sent during a pause | Patch | No song info for a receiver that connects then | [Paused songs](#paused-songs) |
 | The receiver's volume jumps back from zero | Stock | Mute is undone once per connection | [Volume turned to zero](#volume-turned-to-zero) |
 | No answer to an unknown AV/C opcode | Stock | The receiver has to wait for its timeout | [Not implemented](#malformed-commands) |
@@ -208,8 +209,8 @@ The only mandatory feature still missing. It needs a second L2CAP channel in Enh
 - Timers and spare memory are already in use by the patch.
 
 Work: the feature reply, channel configuration, one frame in flight with checksum, acknowledgement and resend, then GetFolderItems for the
-player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. That is 224 bytes too many for
-`meta` and 1,184 for `trace`. The draft has not run, and fixes usually add code, so the
+player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. That is 320 bytes too many for
+`meta` and 1,264 for `trace`. The draft has not run, and fixes usually add code, so the
 finished code probably needs more room (**Hypothesis**). The draft carries its own copy of the service record, which the patch already has.
 
 Risk: once the module announces the mode, a receiver may ask for it on another channel, where the stock code would accept and then fail. The

@@ -19,6 +19,7 @@ Compared with stock firmware 20250704. "Works" means it works on the test unit. 
 | Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Untested |
 | Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Untested |
 | Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Untested |
+| Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Untested |
 | Genre in M4A files | Often missing | Read from the file | Untested |
 | Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Untested |
 | Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Untested |
@@ -121,7 +122,7 @@ Research tooling under [`tools/`](tools/):
 - [`adfu_prep.py`](tools/adfu_prep.py): ADFU session-file prep, chip-record search and image helpers.
 - [`adfu_check.py`](tools/adfu_check.py): human-run ADFU prep integration check, no device needed.
 - [`adfu_dryrun.py`](tools/adfu_dryrun.py): read-only rehearsal of the ADFU flash procedure.
-- [`adfu_flash.py`](tools/adfu_flash.py): **writes** a firmware image to the player over USB and verifies it (tested on one unit, with its own firmware). Read [recovery](docs/recovery.md#5-stock-reflash-test) first.
+- [`adfu_flash.py`](tools/adfu_flash.py): **writes** a firmware image to the player over USB and verifies it (tested on one unit, with its own firmware and patched images). Read [recovery](docs/recovery.md#5-stock-reflash-test) first.
 - [`player_patch.py`](tools/player_patch.py): build a firmware image that shows song titles from tags, plays albums in track order and sends full song info to Bluetooth receivers, from the stock firmware and a backup of the unit (tested on one unit).
 - [`module_patch.py`](tools/module_patch.py): build Bluetooth module update files, including the AVRCP metadata patch (tested on one unit).
 - [`module_shell.py`](tools/module_shell.py): read the module's flash or boot ROM through its debug shell, with the case open.

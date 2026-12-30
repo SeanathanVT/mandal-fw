@@ -299,7 +299,7 @@ it: obtaining and inspecting `BTUPG.HEX`, or a runtime query of the connected mo
 - **Where AVRCP runs:** in the ATS2851 module. The host has no AVRCP code. **Confirmed**
   (vocabulary sweep, engine command surface).
 - **Roles:** as an A2DP source, the M3PL is the AVRCP **Target** (TG) and the headphone or
-  speaker is the **Controller** (CT). **Hypothesis**; a connection capture would confirm it.
+  speaker is the **Controller** (CT). **Confirmed** (captures and the `trace` log, 2026-12-29): a Sonos sends the player its requests.
 - **Host side:** track info and elapsed time are sent to the module, and absolute volume is
   synchronised (`BTSTACK_AVRCP_VOLUME_SYNC = 1`; 0-31 mapped to 0-127). **Confirmed.**
 - **Module side, A09/A16 image (7.7.0_2211110908):** **Confirmed** by disassembly of the
@@ -340,8 +340,8 @@ Koensayr patches the Innioasis Y1's MediaTek stack, which runs on the host
 gap is in the module:
 
 1. **Patch the module.** The A09/A16 image decrypts, disassembles as MIPS32/MIPS16e and
-   re-encrypts with public data, and the patch is built and checked offline. Flashing is
-   blocked by hard rule 2 until the module's own firmware is backed up through the board
+   re-encrypts with public data, and the patch is built and checked offline. It runs on the
+   spare unit. The original module firmware has no backup
    ([module-recovery.md](module-recovery.md)). Design and gates:
    [avrcp-module-patch.md](avrcp-module-patch.md).
 2. **Install a newer stock module image that answers `0x20`.** None has been found.
@@ -469,8 +469,8 @@ pieces needed to build one (cipher, disassembler, related SDK, reference handler
 
 ## Open questions
 
-- **Module firmware version on the actual unit:** unknown. The module's name is `ZS285AH_TARNS`
-  (2026-12-25 capture). Its `0x06` sub-type `3` reply would give the version code.
+- ~~Module firmware version on the actual unit~~ **Resolved 2026-12-29:** `0x10101` on the spare unit
+  ([avrcp-module-patch.md](avrcp-module-patch.md#gates-before-any-flash), gate 1). The module's name is `ZS285AH_TARNS`.
 - ~~AVRCP version on the actual unit~~ **Resolved 2026-12-29:** its SDP records advertise 1.6, like the A09/A16
   image. The vendor spec says 1.6.2.
 - **Does the module answer `0x20`?** Unknown. No Controller has been seen sending it.

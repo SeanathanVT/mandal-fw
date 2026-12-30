@@ -21,11 +21,10 @@ What transfers to the M3PL and what doesn't: [docs/koensayr-notes.md](docs/koens
 - AGPTEK publishes firmware packages and a flashing tool on agptek.com (via its firmware blog). The manual describes a forced-flash recovery method.
 - Platform findings so far: [docs/research/platform.md](docs/research/platform.md).
 
-**Unknown (Phase 1 must answer these):**
-- The SoC part (vendor is Actions Semiconductor; see platform.md).
-- The OS: Android, plain Linux, or an RTOS/bare-metal blob.
-- The update package format, and whether updates are signed or only checksummed.
-- Whether a boot ROM or download mode can be reached over USB.
+- The OS is a proprietary Actions blob environment, not Android or Linux. Updates are encrypted and checksummed, not signed. The USB download mode (ADFU) can be reached from software. Evidence: [docs/INVESTIGATION.md](docs/INVESTIGATION.md).
+
+**Unknown:**
+- The exact SoC part: the vendor names an Actions 2157 (see platform.md).
 - Whether any prior community work exists. Someone asked on r/opensource in March 2025 whether Rockbox runs on it, and there was no known port then.
 
 Related precedent: the AGPTEK Rocker (Ingenic X1000) got a Rockbox port, and AGPTEK eventually shipped a Rockbox-compatible firmware.

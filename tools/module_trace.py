@@ -22,8 +22,10 @@ KINDS = ("receiver asks", "receiver answers", "module sends", "player reads volu
 OUT = 2
 TYPES = {0: "CONTROL", 1: "STATUS", 3: "NOTIFY", 8: "NOT IMPLEMENTED", 9: "ACCEPTED", 10: "REJECTED", 12: "STABLE",
          13: "CHANGED", 15: "INTERIM"}
-PDUS = {0x10: "GetCapabilities", 0x17: "InformDisplayableCharacterSet", 0x18: "InformBatteryStatus",
-        0x20: "GetElementAttributes", 0x30: "GetPlayStatus", 0x31: "RegisterNotification", 0x50: "SetAbsoluteVolume",
+PDUS = {0x10: "GetCapabilities", 0x11: "ListPlayerApplicationSettingAttributes", 0x12: "ListPlayerApplicationSettingValues",
+        0x13: "GetCurrentPlayerApplicationSettingValue", 0x14: "SetPlayerApplicationSettingValue",
+        0x17: "InformDisplayableCharacterSet", 0x18: "InformBatteryStatus", 0x20: "GetElementAttributes", 0x30: "GetPlayStatus",
+        0x31: "RegisterNotification", 0x40: "RequestContinuingResponse", 0x41: "AbortContinuingResponse", 0x50: "SetAbsoluteVolume",
         0x60: "SetAddressedPlayer"}
 EVENTS = {1: "playback status", 2: "track", 3: "track end", 4: "track start", 5: "position", 6: "battery", 7: "system status",
           8: "settings", 9: "now playing", 10: "available players", 11: "addressed player", 13: "volume"}

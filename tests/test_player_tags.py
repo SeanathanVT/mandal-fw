@@ -7,7 +7,9 @@ and `pip install unicorn`; skipped without them.
 import itertools
 import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -263,13 +265,18 @@ class Player:
             self.uc.mem_write(b, b"\xff\xfe" + self.name[:c - 2].encode("utf-16-le") + b"\0\0")
         elif function == 9:
             self.uc.mem_write(b, struct.pack("<I", len(self.data)))
-        elif function == 0xB:
-            offset = b - (b >> 31 << 32)
-            self.pos = max(0, (0, self.pos, len(self.data))[c] + (-abs(offset) if c == 2 else offset))
-        elif function == 0xD:
+        elif function == 0xB:  # as fat32n.drv does it: a seek outside the file fails and changes nothing
+            target = (0, self.pos, len(self.data))[c] + b - (b >> 31 << 32)
+            if not 0 <= target <= len(self.data):
+                self.ret(0)
+                return
+            self.pos = target
+        elif function == 0xD:  # a read stops at the end of the file and leaves the rest of the buffer
             chunk = self.data[self.pos:self.pos + c]
             self.uc.mem_write(b, chunk)
-            self.pos += c
+            self.pos += len(chunk)
+            self.ret(len(chunk))
+            return
         else:
             assert function in (1, 3, 5, 7), function
         self.ret(function != 1)
@@ -391,6 +398,20 @@ class TestFormats(unittest.TestCase):
                 fields = self.read(riff(*chunks), WAV)
                 self.assertEqual((fields[:4], fields[5][:2]), (self.WANT, "3/"))
 
+    def test_other_track_name_in_a_wav(self):
+        name, data = info_list(self.TAGS)
+        fields = self.read(riff(WAV_FORMAT, (name, data.replace(b"ITRK", b"IPRT")), WAV_AUDIO), WAV)
+        self.assertEqual((fields[:4], fields[5][:2]), (self.WANT, "3/"))
+
+    def test_id3_ends_with_its_chunk(self):
+        """The tag claims to be longer than the chunk, and another title follows."""
+        def tag(tags):
+            return id3(3, 0, tags)[10:-len(AUDIO) * 20 - 64]
+
+        body = tag({"artist": "Mi6"})
+        song = riff(WAV_FORMAT, (b"id3 ", b"ID3\3\0\0" + synchsafe(4000) + body)) + tag({"title": "Wrong"}) + bytes(4000)
+        self.assertEqual(self.read(song, WAV)[:2], ["Song.wav", "Mi6"])
+
     def test_wav_texts_fit_their_fields(self):
         fields = self.read(riff(WAV_FORMAT, info_list(dict.fromkeys(("title", "artist", "album", "genre", "track"), "x" * 201)), WAV_AUDIO), WAV)
         self.assertEqual([len(text) for text in fields], [63, 51, 51, 19, 0, 7])
@@ -417,6 +438,37 @@ class TestFormats(unittest.TestCase):
                 title, artist = player.read_tags("Song.wav", data[:size], WAV)[:2]
                 self.assertTrue(title == "Song.wav" or self.WANT[0].startswith(title), (size, title))
                 self.assertTrue(artist == "Unknown Artist" or "Mi6".startswith(artist), (size, artist))
+
+    def test_damaged_files_end(self):
+        """The stock parsers loop forever on these. A song still downloading ends early, too."""
+        def atom(name, data):
+            return struct.pack(">I", len(data) + 8) + name + data
+
+        blank = ["Song.wav", "Unknown Author", "Unknown Album", "Unknown", "", ""]
+        whole = mp4(self.TAGS)
+        moov = whole.index(b"moov") - 4
+        audio = b"".join(struct.pack(">I", i * 2654435761 % 2**32) for i in range(5000))
+        for name, data in (("in the audio", whole[:moov] + struct.pack(">I", 10**6) + b"mdat" + audio),
+                           ("in a long atom", whole[:moov] + atom(b"moov", atom(b"trak", bytes(9000)))[:3000]),
+                           ("size 0", whole[:moov] + atom(b"moov", atom(b"mvhd", b"") + bytes(4) + b"trak" + bytes(500)))):
+            with self.subTest(name):
+                self.assertEqual(self.read(data, M4A), blank)
+        song = flac(self.TAGS)
+        picture = song[:42] + b"\6" + struct.pack(">I", 200000)[1:] + bytes(200000) + song[42:]
+        self.assertEqual(self.read(picture, FLAC)[:4], self.WANT)
+        self.assertEqual(self.read(picture[:9000], FLAC)[0], "Song.wav")
+
+    def test_cut_file_keeps_accents(self):
+        song = ogg({"title": "Jóga", "artist": "Björk", "comment": "x" * 200})
+        self.assertEqual(self.read(song[:song.index(b"x" * 200) + 100], OGG)[:2], ["Jóga", "Björk"])
+
+    def test_long_comments_do_not_hide_tags(self):
+        """An embedded picture of 1.5 MB behind the texts."""
+        tags = comments(self.TAGS)
+        picture = b"METADATA_BLOCK_PICTURE=" + b"QUJD" * 500000
+        block = tags[:8] + struct.pack("<I", len(self.TAGS) + 1) + tags[12:] + struct.pack("<I", len(picture)) + picture
+        song = b"fLaC\0\0\0\x22" + bytes(34) + b"\x84" + struct.pack(">I", len(block))[1:] + block + bytes(2000)
+        self.assertEqual(self.read(song, FLAC)[:4], self.WANT)
 
     def test_no_format_needs_more_stack_than_stock(self):
         def deepest(app, apps, files):
@@ -522,6 +574,13 @@ class TestLibrary(unittest.TestCase):
         self.assertEqual([decode(r[:56]) for r in records], ["T1", "T2", "T3", "T4", "v", "u"])
         self.assertEqual([i for i in order if i < 4], [0, 1, 2, 3])
         self.assertEqual(len({albums[order.index(i)] for i in range(4)}), 1)
+
+    def test_a_file_that_does_not_open_gets_its_name(self):
+        player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
+        file_system = player._file_system
+        player._file_system = lambda function, b, c: player.ret(0) if function == 5 else file_system(function, b, c)
+        records, _, _ = player.scan([("Song", "MP3", id3(3, 0, TAGS))])
+        self.assertEqual(decode(records[0][:56]), "Song")
 
     def test_track_order_in_a_large_library(self):
         """The track numbers are stored in blocks of 2,048 songs."""
@@ -901,6 +960,25 @@ class TestBluetooth(unittest.TestCase):
                     info = self.engine.start(data, extension)[0][2]
                     self.assertEqual(info[:4], tuple("x" + char * n for n in (title, 51 // size, 51 // size, 39 // size)))
 
+    def test_utf8_with_a_byte_order_mark(self):
+        self.engine.connect()
+        for title in ("Jóga", "é" * 40):
+            song = riff(WAV_FORMAT, (b"LIST", b"INFO" + riff((b"INAM", b"\xef\xbb\xbf" + title.encode()))[12:]), WAV_AUDIO)
+            self.assertEqual(self.engine.start(song, "WAV")[0][2][0].encode()[:60], title.encode()[:60])
+
+    def test_a_damaged_song_starts(self):
+        """The stock engine reads tags only for a receiver, so without one it plays files its tag parser cannot end."""
+        song = mp4(TAGS)
+        cut = song[:song.index(b"moov") - 4] + struct.pack(">I", 10**6) + b"mdat" + b"\x7f" * 5000
+        reads, file_system = [], self.engine._file_system
+        self.engine._file_system = lambda *args: (reads.append(args), file_system(*args))
+        self.assertEqual(Engine(STOCK_APPS).start(cut, "M4A"), [])
+        self.assertEqual(self.engine.start(cut, "M4A"), [])
+        self.assertLess(len(reads), 20, "stops at the end of the file, not at the limit of reads")
+        self.engine.connect()
+        self.engine.name = "Song.m4a"
+        self.assertEqual(self.engine.start(cut, "M4A")[0][2][:3], ("Song.m4a", "Unknown Author", "Unknown Album"))
+
     def test_packets_from_the_bluetooth_engine(self):
         """btengine.ap adds a header and a checksum around each text."""
         for apps, genre, artist in ((STOCK_APPS, (0x88, 20), 0xA2), (PATCHED_APPS, (0x88, 52), 0xC2)):
@@ -960,6 +1038,13 @@ class TestPatch(unittest.TestCase):
             changed = [i for i, (a, b) in enumerate(zip(stock, PATCHED_APPS[name])) if a != b]
             self.assertEqual(len(stock), len(PATCHED_APPS[name]))
             self.assertTrue(all(any(o <= i < o + n for o, n in spans) for i in changed))
+
+
+class TestTool(unittest.TestCase):
+    def test_an_existing_directory_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as out:
+            run = subprocess.run([sys.executable, pp.__file__, "no.fw", out, "--from-device", "no.bin"], capture_output=True, text=True)
+            self.assertIn("%s exists" % out, run.stderr)
 
 
 class TestVersion(unittest.TestCase):

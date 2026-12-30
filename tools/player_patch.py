@@ -51,6 +51,9 @@ FORMATS = {
     "playlist.ap": (0x17C00, 0x1C022000, 0x4C, 0x1BC00, 0x1C910E00, 0x2068),
     "mainmenu.AP": (0x16C00, 0x1C102000, 0, 0x23400, 0x1CC10E00, 0x2188),
 }
+GUARD = {"mengine.ap": 0x1838, "music.ap": 0x185C, "playlist.ap": 0x1814, "mainmenu.AP": 0x1868}  # file offset of the size of the reader's bank
+READER_LEN = 0x598
+READER_MAX = 0x6E0  # as PARSER_MAX, for the reader's bank
 PARSER_LEN = 0x4E0
 PARSER_MAX = 0x75C  # the largest stock bank in the same memory
 # config.bin starts with 16 bytes, then (offset, size) pairs; setting.ap shows entry 0x94 as the version
@@ -126,18 +129,30 @@ def assemble(source, **symbols):
         return out
 
 
+def branch(start, end, link=False):
+    """Thumb-2 b.w or bl between two offsets, for distances below 4 MB."""
+    distance = end - start - 4
+    return struct.pack("<HH", 0xF000 | (distance < 0) << 10 | distance >> 12 & 0x3FF, (0xF800 if link else 0xB800) | distance >> 1 & 0x7FF)
+
+
 def format_edits(name):
-    """{file offset: (stock bytes, new bytes)} that add formats.s to one copy of the tag reader, and end its long lines."""
+    """{file offset: (stock bytes, new bytes)} that add formats.s and guard.s to one copy of the tag reader, and end its long lines."""
     reader, reader_address, shift, parser, parser_address, size = FORMATS[name]
     code = assemble("formats.s", READER=reader_address, PARSER=parser_address, SHIFT=shift)[".text"]
     require(PARSER_LEN + len(code) <= PARSER_MAX, "formats.s is too large")
     entry = parser_address + PARSER_LEN + 0x18
+    guard = assemble("guard.s", READER=reader_address, SHIFT=shift)[".text"]
+    require(READER_LEN + len(guard) <= READER_MAX, "guard.s is too large")
+    call, read = shift + 0xCC, shift + 0x11A
     return {
         size: (struct.pack("<I", PARSER_LEN), struct.pack("<I", PARSER_LEN + len(code))),
         parser + PARSER_LEN: (bytes(len(code)), code),
         parser + 0xDA: (bytes.fromhex("fff7a0ff"), bytes.fromhex("00f001fa")),  # bl to genre
         reader + shift + 0xA6: (b"\x1f\xda", b"\x00\xbf"),  # do not skip WAV and unknown files: bge to nop
-        reader + shift + 0xCC: (bytes.fromhex("52f821008047"), bytes.fromhex("904700bf00bf")),  # blx r2, to parse
+        reader + call: (bytes.fromhex("52f821008047"), branch(call, READER_LEN, link=True) + b"\x00\xbf"),  # r2: parse
+        reader + read: (bytes.fromhex("2de9f843"), branch(read, READER_LEN + 0x40)),
+        GUARD[name]: (struct.pack("<I", READER_LEN), struct.pack("<I", READER_LEN + len(guard))),
+        reader + READER_LEN: (bytes(len(guard)), guard),
         reader + shift + 0x2A4: (struct.pack("<I", reader_address + 0x314), struct.pack("<I", entry | 1)),
         # A count that nothing reads follows the reader's 64-byte line buffer. Kept at 0, it ends a longer line there.
         **dict.fromkeys((reader + shift + at for at in (0x50, 0x84, 0x9A)), (b"\x40\x1c", b"\x00\x1c")),
@@ -212,12 +227,13 @@ def main():
     ap.add_argument("--from-device", type=Path, required=True, metavar="LFI")
     ap.add_argument("--version", default="dev", help="shown as MDL-<version>, at most 7 characters (default: dev)")
     args = ap.parse_args()
+    require(not args.outdir.exists(), "%s exists" % args.outdir)
     apps = args.outdir / "apps"
     stock = stock_apps(args.fw.read_bytes())
     lfi = args.from_device.read_bytes()
     check_device(lfi, stock)
     config = patch_version(dict(repack.lfi_device_files(lfi))[CONFIG.upper()], args.version)
-    apps.mkdir(parents=True, exist_ok=True)
+    apps.mkdir(parents=True)
     replace = ["--from-device", str(args.from_device)]
     for name, data in stock.items():
         new = patch(name, data)

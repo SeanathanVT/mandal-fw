@@ -10,6 +10,7 @@
 	.equ INIT, genre + READER + SHIFT + 0xf4 - HERE
 	.equ READ, genre + READER + SHIFT + 0x11a - HERE	@ r0: buffer, r1: size
 	.equ SEEK, genre + READER + SHIFT + 0x1d6 - HERE	@ r0: distance, r1: 0
+	.equ START, genre + READER + 0x598 - HERE	@ in guard.s
 	.equ PARSERS, READER + 0x314	@ one for each file kind
 	.equ HEADER, READER + 0x53c
 	.equ POSITION, READER + 0x588
@@ -57,8 +58,8 @@ parse:
 	cmp	r4, #WAV
 	bhs	wav
 	ldr	r2, =PARSERS
-	ldr	r0, [r2, r4, lsl #2]
-	blx	r0
+	ldr	r2, [r2, r4, lsl #2]
+	bl	START
 	mov	r8, r0
 	movs	r4, #0			@ their texts are UTF-8, which the reader takes for the menu language's code page
 1:	adds	r0, r6, r4

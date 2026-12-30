@@ -93,10 +93,8 @@ UPGRADE.HEX build), committed under `tools/`.
 - Stock reflash path: AGPTEK flashing tool over ADFU (forced-flash method in the upgrade
   PDF). Human tests; we document exact steps in `docs/recovery.md`.
 - Backup per hard rule 2: verified stock package exists (hashes in
-  [firmware-manifest.md](../firmware-manifest.md)); a read-only ADFU flash dump remains the
-  preferred backup and is still open — the flashing tool exposes `ADFURead` (platform.md).
-  **Hypothesis:** a read-only dump is possible; would confirm: human runs the tool's read
-  path and hashes the result.
+  [firmware-manifest.md](../firmware-manifest.md)); a read-only ADFU flash dump of
+  two units is done and verified (2026-12-23, [firmware-manifest.md](../firmware-manifest.md)).
 
 ### Phase 5: first harmless patch
 
@@ -117,7 +115,7 @@ test in CI. Release only after human approval (hard rule 6).
 |---|---|---|
 | Exact ARM core (M3 vs M4) | Phase 5 code patches | Ghidra/REA decode done — confirms Thumb-2 but not the exact core; board photo declined, no known path |
 | ~~Does M3PL `fwupdate.AP` verify anything beyond checksums?~~ | ~~Phase 5~~ | Resolved: checksum-only, no signature ([module-re.md](module-re.md)) |
-| Fitted NAND part (`f644` family) | Flash-id edge cases | Board photo declined; the dry-run hardware scan will report it |
+| ~~Fitted NAND part (`f644` family)~~ | ~~Flash-id edge cases~~ | Resolved: ID `8984643ca5000000`, driver `fwscf651.bin` ([recovery.md](../recovery.md)) |
 | ~~Device VID:PID normal + ADFU modes~~ | ~~ADFU tooling~~ | Resolved: `10d6:1101` normal / `10d6:10d6` ADFU |
 | ~~Second M3PL firmware version~~ | ~~Key-derivation cross-check~~ | Done: 4 versions cross-validated ([nand-boot-analysis.md](nand-boot-analysis.md)) |
 
