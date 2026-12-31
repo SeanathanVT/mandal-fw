@@ -1201,7 +1201,45 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual([r[3] for r in register(4)], [b"\1\2"])
         self.m.settings(paused=True)
         self.assertEqual((self.m.work(), self.m.play_state(9)), ([], []), "already known")
-        self.assertEqual(self.m.play_state(7), [(4, 13, 0x31, b"\1\1")])
+        self.m.settings()
+        self.assertEqual(self.m.work(), [(4, 13, 0x31, b"\1\1")])
+
+    def test_a_silent_stream_is_not_playing(self):
+        """The module opens its audio stream 2 seconds after connecting, also while the player is paused."""
+        def register(label, event=1):
+            return [r[3] for r in self.m.avrcp(0x31, bytes([event]) + p32(1 << 24), ctype=3, label=label)]
+        self.volume_callbacks()
+        for stream_first in (False, True):
+            with self.subTest(stream_first=stream_first), mock.patch.object(self.m, "write", self.keep_session(SESSION)):
+                self.m.track(b"One", seconds=100)
+                self.m.settings()
+                self.m.work()
+                register(4)
+                if stream_first:
+                    self.m.play_state(7)
+                    register(4)
+                self.m.settings(paused=True)
+                self.m.seconds(16)
+                self.assertEqual(self.m.work(), [(4, 13, 0x31, b"\1\2")])
+                self.assertEqual(register(4), [b"\1\2"])
+                self.assertEqual(self.m.play_state(7), [])
+                self.m.clock(self.m.now + 5000)
+                self.assertEqual(self.m.play_status()[1:], (16000, 2))
+                self.m.settings()
+                self.assertEqual(self.m.work(), [(4, 13, 0x31, b"\1\1")])
+                self.m.play_state(9)
+
+    def test_a_receiver_that_only_wants_the_position_hears_of_a_resume(self):
+        self.volume_callbacks()
+        self.m.track(b"One", seconds=100)
+        self.m.settings(paused=True)
+        self.m.seconds(16)
+        self.m.work()
+        self.m.play_state(7)
+        self.ask_position(2, label=6)
+        self.assertEqual(self.m.work(), [])
+        self.m.settings()
+        self.assertEqual(self.m.work(), [(6, 13, 0x31, b"\5" + struct.pack(">I", 16000))])
 
     def test_a_new_connection_starts_without_registrations(self):
         """It can get the connection address of the one before."""

@@ -120,7 +120,13 @@ class Player:
         self.inbox.clear()
         self.after(0.1, lambda: self.command(0, 0x50, bytes([self.level])))
         self.after(0.3, lambda: self.command(3, 0x31, b"\x0d" + bytes(4)))
+        self.after(1.9, lambda session=self.session: self.stream(session))
         return self
+
+    def stream(self, session):
+        """The module opens its audio stream after connecting, whether or not a song plays."""
+        if session == self.session:
+            self.forward(self.m.play_state(7, session))
 
     def close(self):
         """The firmware's disconnect handler."""

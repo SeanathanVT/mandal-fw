@@ -12,7 +12,7 @@ struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[53], track, t
 /* The player fills one tags entry while replies use the other, so they never mix two tracks. */
 struct meta {
 	u32 work[10], tick[10]; struct reg track[2], status[2], position[2], settings[2], battery[2], end[2], start[2], list[2]; u32 pos, since;
-	u8 playing, known, cur, filling, mode, want, changed, charge, ended; struct tags tags[2];
+	u8 playing, paused, known, cur, filling, mode, want, changed, charge, ended; struct tags tags[2];
 	u32 ask; u8 asked, peer[6];
 #ifdef TRACE
 	struct trace *trace;
@@ -97,10 +97,12 @@ const struct { u16 id; struct element value; } target_record[] = {
 /* The value of an AVRCP setting: 1 is off, repeat has 2 for one song and 3 for all, shuffle has 2 for on. */
 static u8 setting(u8 mode, u32 id) { return 1 + (id == REPEAT_ATTRIBUTE ? mode & REPEAT : mode / SHUFFLE); }
 
-/* A connection starts as stopped, also if it opens after the sound has started. With a song loaded and no sound, it is paused. */
+/* A connection starts as stopped, also if it opens after the sound has started. With a song loaded and no sound, it is paused.
+ * The player's report of a pause counts more than the audio stream, which opens 2 seconds after connecting and carries silence. */
 static u8 play_status(u8 *sess)
 {
 	struct meta *m = META;
+	if (m && m->known && m->paused) return PAUSED;
 	if (m && m->known && m->playing) return PLAYING;
 	return sess[148] == STOPPED && m && m->known ? PAUSED : sess[148];
 }
@@ -316,7 +318,9 @@ static NOINLINE void settings_rx(struct meta *m, u8 v)
 {
 	u8 mode = v & (SHUFFLE | REPEAT), charge = BATTERY(v);
 	if (v & IS_PAUSED || !m->playing) m->changed |= 8;
-	run_clock(m, !(v & IS_PAUSED));
+	if (m->paused != (v & IS_PAUSED)) m->position[0].due = m->position[1].due = uptime();
+	m->paused = v & IS_PAUSED;
+	run_clock(m, !m->paused);
 	/* AVRCP has no value for the player's repeat 3, which plays the start of each song. */
 	if ((v & REPEAT) == REPEAT) mode = v & SHUFFLE;
 	m->want = 0;
@@ -364,7 +368,7 @@ int play_state(u8 *sess, int state)
 {
 	struct meta *m = get_meta(); u8 status;
 	if (!m) return old_play_state(sess, state);
-	status = state == 7 ? PLAYING : state == 9 || m->known ? PAUSED : STOPPED;
+	status = state == 7 && !m->paused ? PLAYING : state == 9 || m->known ? PAUSED : STOPPED;
 	run_clock(m, status == PLAYING);
 	if (sess[148] == status) return 0;
 	sess[148] = status;

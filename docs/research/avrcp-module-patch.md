@@ -34,7 +34,7 @@ The version code must be higher than the installed one, or the updater skips the
 
 | Where | Change |
 |---|---|
-| `0xbf00dfe4`-`0xbf00f96c` | New code, 5,132 bytes, over the thread of the `tr_uartm` app |
+| `0xbf00dfe4`-`0xbf00f96c` | New code, 5,196 bytes, over the thread of the `tr_uartm` app |
 | `0xbf00b794`-`0xbf00c188` | The [player list](#player-list), 2,028 bytes, over the factory self-test app `att` |
 | `0xbf0096f8`, `0xbf00b6b4` | `att` is no longer added to the app-switch list, and the function that starts it returns at once |
 | `0xbf04c864`, `0xbf044b9a`, `0xbf0451b4`, `0xbf044ee4` | The browsing channel is registered, asks for its mode, checks the receiver's, and the mode is announced |
@@ -111,6 +111,11 @@ when sound started again, until the next song. The likely cause is fixed ([avrcp
 connection. The position went on. The patch takes "playing" from the player's report and the running clock, and sends the notice when the song or the report
 arrives after the registration. **Confirmed** (spare unit, 2026-12-30, version code `0x70715`): the same laptop is told "stopped" when it registers, and gets the notice
 "playing" 20 ms after the first song's.
+
+**An open audio stream does not mean that a song plays.** The module opens the stream 2 seconds after connecting, also with a paused song, and sends silence. **Confirmed** (spare unit,
+2026-12-30, version code `0x7071a`, [`receiver_check.py`](../../tools/receiver_check.py)): the player stays paused, and the laptop is told "playing", with a running position. The patch
+lets the player's report of a pause count more than the stream. The player reports a pause and its end within a quarter of a second. The stock player reports neither, so with it the stream decides.
+**Confirmed** (emulator): the status stays "paused" and the position stands still until the player reports the end of the pause.
 
 ### Shuffle and repeat
 

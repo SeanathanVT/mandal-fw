@@ -278,7 +278,7 @@ class Check:
     def songs(self):
         self.r.prompt("Stop or pause the music. Turn shuffle off and repeat to all.")
         self.r.events.clear()
-        print("\n>>> Albums, '7 Netbook...': play the first song, 'Long title'. Then do not touch the player for a minute.")
+        print("\n>>> Albums, '7 Netbook...': play the first song, 'Long title'. Then do not touch the player for a minute.\n    The test goes on by itself when the song starts.")
         names = ["Long names", "Long names with other alphabets", "Song without a genre shows Unknown", "Song number 4 follows"]
         for number, name in enumerate(names):
             order, wrong, tags = self.wait_for_song(number, 300 if not number else 40)
@@ -371,7 +371,7 @@ class Check:
         self.result("A song that was cut off keeps its place", state is not None and before - 3000 <= after <= limit,
                     "%.0f s before, %.0f s and %s after %.0f s" % (before / 1000, after / 1000, STATES.get(state, state), gone / 1000))
         self.r.events.clear()
-        print("\n>>> Play 'After reconnect' from the '7 Netbook...' album.")
+        print("\n>>> On the player, play 'After reconnect' from the '7 Netbook...' album. The test goes on by itself when it starts.")
         _, wrong, _ = self.wait_for_song(4, 300)
         self.first_seconds("First song after a reconnect starts at 0")
         self.result("Tags after a reconnect", not wrong, "; ".join(wrong))
@@ -383,6 +383,7 @@ class Check:
         self.bluetoothctl("block")
         try:
             line = input(">>> Turn the player off and on. Play 'Long song' without Bluetooth for about 15 seconds, then pause it.\n"
+                         "    The player cannot connect until you press Enter. Then the laptop connects by itself.\n"
                          "    Then press Enter (s and Enter skips this step). ")
         finally:
             self.bluetoothctl("unblock")
