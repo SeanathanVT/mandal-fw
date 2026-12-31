@@ -53,6 +53,13 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 Install [Podman](https://podman.io/docs/installation). [`container.sh`](../tools/container.sh) uses it to run each command below in a
 Debian 13 container that has the right compiler, so your own Linux distribution does not matter. The first run takes a few minutes.
 
+To build on another system:
+
+- **Mac** with Apple silicon and macOS 26 or later: install Apple's [`container`](https://github.com/apple/container) and run `container system start`. The script uses it if Podman is not installed.
+- **Windows 11** (not tested): install a Linux distribution in WSL and Podman inside it, clone this repo there, and run the commands in its terminal.
+
+Backing up and flashing have only been tested on Linux.
+
 Download the stock files into `firmware/`: the player's firmware, `btupg.hex` from the A09 Bluetooth package ([source](research/bt-upgrade-format.md)) and
 `actions-cipher-matrix.json`. The script checks each by its hash.
 

@@ -36,7 +36,7 @@ These work on the test unit. The full list, compared with stock, and what is sti
 
 There is no release yet. You build both parts yourself on Linux and write them to the player, at your own risk. Do not use a player you need. The guides cover the test unit's stock version, 20250704.
 
-1. **Download the stock files**, checked by hash. This needs [Podman](https://podman.io/docs/installation), which works on any Linux distribution:
+1. **Download the stock files**, checked by hash. This needs [Podman](https://podman.io/docs/installation), which works on any Linux distribution. [Mac and Windows](docs/module-flash.md#2-build-the-images):
 
    ```bash
    bash tools/container.sh bash tools/fetch_firmware.sh

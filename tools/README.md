@@ -19,6 +19,6 @@ Each script explains its use at the top of the file. The guides that use them: [
 - [`receiver_check.py`](receiver_check.py): check with a Linux laptop what the player sends to a Bluetooth receiver, step by step.
 - [`fetch_firmware.sh`](fetch_firmware.sh): download the stock files that the patchers and tests need, checked by hash.
 - [`run_tests.sh`](run_tests.sh): run every test in parallel, and check that the tests run every instruction of the patches. Each pull request runs it on GitHub, on Debian, Rocky Linux and Fedora.
-- [`container.sh`](container.sh): run a command in a container with every tool this repo needs, on any Linux distribution.
+- [`container.sh`](container.sh): run a command in a container with every tool this repo needs, with Podman or, on a Mac, Apple's `container`.
 - [`module_check.py`](module_check.py): check that a module flash dump holds complete firmware and that an update fits it, and rebuild the original as an update file.
 - [`bootstrap-dev-env.sh`](bootstrap-dev-env.sh): install the reverse engineering tools (Ghidra and others) on Rocky Linux.
