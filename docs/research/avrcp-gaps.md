@@ -17,7 +17,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 
 | Gap | Specification | Possible | Work | Plan |
 |---|---|---|---|---|
-| Player list on a browsing channel | **Mandatory** | Yes | Large, module only | Built, emulator only |
+| Player list on a browsing channel | **Mandatory** | Yes | Large, module only | Built, works on the spare unit |
 | Next and previous album | Optional | Probably | Medium, module and player | On request |
 | Now-playing list, play item | Mandatory only with folder browsing | Partly | Large, module and player | Leave out |
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
@@ -281,14 +281,14 @@ A car that accepts the volume can jump to the player's level at each connection.
 
 ## Player list on a browsing channel
 
-Built, [emulator only](avrcp-module-patch.md#player-list). **Confirmed** (code read, and captures of the spare unit): the stock module has no part of it.
+Built, and [works on the spare unit](avrcp-module-patch.md#player-list). **Confirmed** (code read, and captures of the spare unit): the stock module has no part of it.
 
 - It answers the feature request with 0 (`0xbf044ee4`). In two `btmon` captures (2026-12-29) the reply reads `Enhanced Retransmission Mode: 0`.
 - Its configuration handler reads the MTU option and ignores the retransmission option, yet answers "success" (`0xbf04520c`-`0xbf045364`).
 - Data goes straight to the channel's handler, without sequence numbers or checksums (`0xbf0459de`-`0xbf045a14`).
 
-Risk: the patch touches the code that sets up every Bluetooth channel, and announces a mode that a receiver may then ask for elsewhere. The emulator tests cover both, but no
-receiver has connected to this image yet.
+Risk: the patch touches the code that sets up every Bluetooth channel, and announces a mode that a receiver may then ask for elsewhere. The emulator tests cover both.
+A laptop, a car and a Bluetooth speaker connect and play as before (spare unit, 2026-12-30).
 
 ## Next and previous album
 
@@ -322,5 +322,4 @@ It needs all of the following, and none exists:
 
 ## Order
 
-Next is a test of the player list on the spare unit, alone, with the way back being a module image without it, built with a higher version code. A laptop with BlueZ opens the channel by itself.
-In the logs so far, the Bluetooth speaker does not ask for the list.
+The player list was the last mandatory item. Of the rest, only the next and previous album is practical, if a receiver turns out to ask for it.

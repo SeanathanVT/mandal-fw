@@ -114,7 +114,7 @@ arrives after the registration. **Confirmed** (spare unit, 2026-12-30, version c
 
 **An open audio stream does not mean that a song plays.** The module opens the stream 2 seconds after connecting, also with a paused song, and sends silence. **Confirmed** (spare unit,
 2026-12-30, version code `0x7071a`, [`receiver_check.py`](../../tools/receiver_check.py)): the player stays paused, and the laptop is told "playing", with a running position. The patch
-lets the player's report of a pause count more than the stream. The player reports a pause and its end within a quarter of a second. The stock player reports neither, so with it the stream decides.
+lets the player's report of a pause count more than the stream, and the same test passes with version code `0x7071b`. The player reports a pause and its end within a quarter of a second. The stock player reports neither, so with it the stream decides.
 **Confirmed** (emulator): the status stays "paused" and the position stands still until the player reports the end of the pause.
 
 ### Shuffle and repeat
@@ -205,7 +205,14 @@ protocol error, and opens again. Without encryption the stock code refuses it. T
 **Confirmed** (source read): the options fit what Linux (`l2cap_core.c`) and Android (`l2c_fcr.cc`) ask for and accept. BlueZ opens the channel by itself when
 the record has the browsing feature, and Android only opens a channel for this in Enhanced Retransmission Mode.
 
-**Hypothesis:** a car asks for the list. A log of `avrcp-debug` would show it. A car that sees the browsing feature may also offer a menu for songs, which would stay empty.
+**Confirmed** (spare unit, 2026-12-30, version codes `0x7071a` and `0x7071b`):
+
+- A laptop (BlueZ 5.88) opens the channel by itself and shows a player of type audio with the name `AGPTEK M3PL`, also after each of two reconnects (version code `0x7071a`).
+- A car asks for the channel (`avrcp-debug` log, version code `0x7071b`). Its song info and controls work as before (human test).
+- A Bluetooth speaker still pairs and works.
+
+**Hypothesis:** the car also asks for the list. Its first requests were no longer in the log. A log read soon after connecting with a paused song would show them.
+A car that sees the browsing feature may also offer a menu for songs, which would stay empty.
 
 **The self-test app is unused.** **Confirmed** (scan of the image for every pointer and every MIPS16 or MIPS32 jump into its 2,548 bytes): apart from the crash log's symbol table and the
 list of apps, only two places lead there, the startup list (`0xbf0096f8`) and a factory test command (`0xbf00b6b4`, from `0xbf00a53c`). The patch closes both. Its variables
@@ -258,7 +265,7 @@ Checked against AVRCP 1.6.3 (Table 4.5, Appendix E) and the conformance form `AV
 | Title attribute | Mandatory | Yes |
 | Continue and abort | Mandatory | Always rejected, because no reply is split |
 | SetAddressedPlayer, `AddressedPlayerChanged`, `AvailablePlayersChanged` | Mandatory | Yes, for one player |
-| Player list: GetFolderItems, GetTotalNumberOfItems, on a browsing channel | Mandatory | Yes, emulator only |
+| Player list: GetFolderItems, GetTotalNumberOfItems, on a browsing channel | Mandatory | Yes |
 | `PlaybackPositionChanged` | Optional | Yes |
 | Player settings: repeat and shuffle, `PlayerApplicationSettingChanged` | Optional | Yes |
 | `BatteryStatusChanged` | Optional | Yes |
