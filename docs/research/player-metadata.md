@@ -258,7 +258,11 @@ The next stock step only checks whether two keys are equal.
 **Confirmed** (emulator): in six random libraries of 40 to 1,100 songs in five tag formats, and in one of 2,060 songs, each name has one entry, tracks are in order, and
 the song records are the same as without this change.
 
-**Not measured:** the time on a player. The scan reads one more sector for each song in a group of similar names, in each of the three lists.
+**Confirmed** (spare unit, 2026-12-31, human test): 13 test songs whose album, artist and genre names mostly start with the same 8 letters are listed as six albums, in track order.
+The artist and genre lists are right too. The headphone jack, the built-in speaker and Bluetooth song info still work.
+
+**Not measured:** the exact scan time. The scan reads one more sector for each song in a group of similar names, in each of the three lists. On the spare unit, the
+difference was not noticeable (human test). A library with thousands of similar names is untested.
 
 ## Text limits
 
