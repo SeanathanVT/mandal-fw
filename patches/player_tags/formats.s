@@ -1,4 +1,4 @@
-@ Tags the stock reader does not know: WAV files, the text genre of M4A files, and accents in Ogg and APE files.
+@ Tags the stock reader does not know: WAV files, the text genre, disc number and 64-bit sizes of M4A files, and accents in Ogg and APE files.
 @ One source for the four copies of the reader. It follows the MP4 parser in that parser's bank.
 @ player_patch.py defines READER and PARSER, the addresses of the reader's bank and of the MP4 parser's bank,
 @ and SHIFT, how much further some functions are in playlist.ap.

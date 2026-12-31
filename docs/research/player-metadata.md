@@ -2,7 +2,7 @@
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
 **It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE, the [album artist](#album-artist), tags after [long comments](#formats), the [ID3](#id3), [APE](#ape-tags) and
-[Ogg](#ogg-pages) fixes, UTF-8 in WAV files, [letters of four bytes](#utf-8), 64-bit sizes in M4A files, and disc numbers in M4A and WMA files only pass their emulator tests.
+[Ogg](#ogg-pages) fixes, UTF-8 in WAV files, [letters of four bytes](#utf-8), [spaces before a name](#spaces), 64-bit sizes in M4A files, and disc numbers in M4A and WMA files only pass their emulator tests.
 
 **Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
 tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
@@ -71,6 +71,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 |---|---|---|
 | all four | `0xc5d4`, `0x2add4`, `0x185d4`, `0x175d4` | The file name is used only when the title is empty |
 | all four | `0x15d0c`, `0x3890c`, `0x1c90c`, `0x2410c` | A one-character UTF-8 tag no longer writes to address 1 |
+| all four | `0xc420`, `0x2ac20`, `0x18420`, `0x17420` | [Spaces](#spaces) before a UTF-16 text no longer cut it |
 | all four | `0x15c00`, `0x38800`, `0x1c800`, `0x24000` | [UTF-8](#utf-8) with letters of four bytes, such as emoji |
 | all four | `0x1312c`, `0x35d2c`, `0x19d2c`, `0x2152c` | The reader's ID3v2.2 table names the genre tag (`TCO`) |
 | all four | `0xbc50`, `0x2a450`, `0x17c9c`, `0x16c50` and two more in each | A FLAC, Ogg or APE line over 64 bytes ends there, without stray bytes |
@@ -111,7 +112,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | all four | `0x1313c`, `0x35d3c`, `0x19d3c`, `0x2153c` | More [forms of ID3v2](#id3) (544 bytes) |
 | all four | `0x20d4`, `0x20c8`, `0x2020`, `0x2140` | The size of the bank with that code |
 | all four | `0x12de2`, `0x359e2`, `0x199e2`, `0x211e2` and eight more in each | The ID3v2 parser calls that code |
-| all four | `0x12d04`, `0x35904`, `0x19904`, `0x21104`, and `0x12c70`, `0x35870`, `0x19870`, `0x21070` | ID3v2.2 uses it for its UTF-16 texts |
+| all four | `0x12d04`, `0x35904`, `0x19904`, `0x21104`, and `0x12c70`, `0x35870`, `0x19870`, `0x21070`, and `0x12cca`, `0x358ca`, `0x198ca`, `0x210ca` | ID3v2.2 uses it for its UTF-16 texts |
 | all four | `0x14800`, `0x37400`, `0x1b400`, `0x22c00` | A new [Ogg parser](#ogg-pages) in place of the stock one |
 | all four | `0xbf2c`, `0x2a72c`, `0x17f2c`, `0x16f2c` | The address of that parser |
 | all four | `0x14534`, `0x37134`, `0x1b134`, `0x22934` | The FLAC parser looks for the comments in the first 256 MB of the file, not 2 MB, so a large cover before them does not hide them |
@@ -253,6 +254,11 @@ and the bank's size in the table grows from `0x4e0` to `0x700`, and to `0x754` i
 It does the same for a byte that is not UTF-8, so `Björk` in Latin-1 becomes `Bjjrk`. [`utf8.s`](../../patches/player_tags/utf8.s) replaces it, and takes such a byte for a letter of Latin-1.
 Whether the player's font has a given letter is a separate question. A receiver gets [`?` for each emoji](avrcp-module-patch.md).
 
+### Spaces
+
+**Confirmed** (emulator): stock drops the spaces at both ends of each text. If a UTF-16 text starts with one, its byte-order mark goes too, and the text is then read as one letter: `Q` for ` Queen`.
+This affects ID3 tags in UTF-16, FLAC, M4A and WMA. [`trim.s`](../../patches/player_tags/trim.s) keeps the mark.
+
 ### ID3
 
 **Confirmed** (emulator): stock finds no text in ID3v2 tags of these forms. [`id3.s`](../../patches/player_tags/id3.s) adds them to the parser of v2.3 and v2.4, and [`id3v2_2.s`](../../patches/player_tags/id3v2_2.s) uses them for v2.2. The parsers also read the `id3` chunk of WAV files:
@@ -341,7 +347,7 @@ Stock does not read this tag, so it lists two albums called `Greatest Hits` as o
 - Songs without an album artist join the first album of their name. Without any such tag, the list is as before.
 - The number covers the first 11 letters, because UTF-16 leaves room for no more. Of Chinese or Japanese letters, it covers 7. Two artists whose names start with the same letters up to there count as one.
 - Small letters count as capitals. The number is the same in every tag format, also for names with accents, so an album can mix them.
-- A blank tag counts as none.
+- A blank tag counts as none, and spaces do not count.
 - Albums with the same name are in no particular order, and the list shows only the name. The covers tell them apart.
 
 **Confirmed** (emulator): with ID3v2.2 to v2.4, FLAC, Ogg, M4A, WMA, WAV and APE files, and APE tags in MP3 files, each album artist gets one entry in track order, wherever the tag is in the file, and the other fields of the record are

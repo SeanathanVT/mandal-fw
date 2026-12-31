@@ -1,4 +1,4 @@
-@ Library scan in playlist.ap: song titles, long names, similar names, disc numbers and track numbers.
+@ Library scan in playlist.ap: song titles, long names, similar names, album artists, disc numbers and track numbers.
 @ Each section is named after the address it replaces.
 	.syntax unified
 	.cpu cortex-m3
@@ -196,6 +196,8 @@ names:
 	movlo	r6, #2
 	subs	r3, r6
 	blo	3f
+	cmp	r0, #' '		@ only some parsers drop the spaces at the ends
+	beq	7f
 	and	r0, #0xdf		@ small letters are capitals
 	add	r7, r7, r7, lsl #5
 	eors	r7, r0

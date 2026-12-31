@@ -670,6 +670,19 @@ class TestFormats(unittest.TestCase):
             fields = self.read(b"ID3" + bytes([int(name[-1]), 0, 0]) + synchsafe(len(body)) + body + AUDIO * 20, MP3)
             self.assertEqual(fields[:3], ["Jóga 日本", "Unknown Artist", "Post"], name)
 
+    def test_spaces_around_a_text(self):
+        """Stock drops the byte-order mark with the spaces before a UTF-16 text."""
+        makes = ((lambda t: id3(3, 0, t), MP3), (lambda t: id3(3, 1, t), MP3), (lambda t: id3(4, 3, t), MP3), (flac, FLAC), (ogg, OGG), (ape, APE), (mp4, M4A), (wma, WMA))
+        for app in READERS:
+            for make, kind in makes:
+                for text in (" %s", "   %s", "%s  ", "  %s "):
+                    with self.subTest(app=app, kind=kind, text=text):
+                        want = ["A Song", "B", "Two  Words"]
+                        fields = Player(app, PATCHED_APPS[app]).read_tags("x", make(dict(zip(("title", "artist", "album"), (text % w for w in want)))), kind)
+                        self.assertEqual(fields[:3], want)
+            for text in (" 日本", "  é 日 "):
+                self.assertEqual(Player(app, PATCHED_APPS[app]).read_tags("x", id3(3, 1, {"title": text}), MP3)[0], text.strip())
+
     def test_letters_of_four_bytes_in_utf8(self):
         """Stock repeats the letter before them four times."""
         makes = ((flac, FLAC), (ogg, OGG), (ape, APE), (mp4, M4A), (lambda t: id3(4, 3, t), MP3), (lambda t: id3(3, 1, t), MP3), (wma, WMA))
@@ -1097,6 +1110,12 @@ class TestLibrary(unittest.TestCase):
             self.assertEqual(len(found), 1, owner)
             numbers |= found
         self.assertEqual(len(numbers), 7)
+
+    def test_spaces_around_an_album_artist(self):
+        songs = [("x", extension, make({"title": "Tt", "album": "Gold", "owner": owner})) for make, extension in self.OWNED for owner in ("Queen", " Queen", "Queen ", "  Queen  ")]
+        self.assertEqual(len({r[0xFC:0xFF] for r in self.scan(songs)[0]}), 1)
+        songs = [("x", extension, make({"title": "Tt", "album": "Gold", "owner": owner})) for make, extension in self.OWNED for owner in (" Queen", " Quiet")]
+        self.assertEqual(len({r[0xFC:0xFF] for r in self.scan(songs)[0]}), 2)
 
     def test_blank_album_artists_do_not_count(self):
         for make, extension in self.OWNED:
@@ -1818,7 +1837,7 @@ class TestPatch(unittest.TestCase):
     def test_only_the_listed_places_change(self):
         for name, stock in STOCK_APPS.items():
             spans = list(zip(pp.READERS.get(name, ()), (pp.TITLE_LEN, 2, 3)))
-            spans += [(pp.READERS[name][1] - pp.UTF8_TO_CONVERTER, pp.CONVERTER_LEN)] if name in pp.READERS else []
+            spans += [(pp.READERS[name][1] - pp.UTF8_TO_CONVERTER, pp.CONVERTER_LEN), (pp.READERS[name][0] - pp.TITLE_TO_TRIM, pp.TRIM_LEN)] if name in pp.READERS else []
             spans += pp.CODE.get(name, ("", {}))[1].values()
             spans += [(offset, len(old)) for offset, (old, _) in {**pp.format_edits(name), **pp.ogg_edits(name, stock), **pp.id3_edits(name, stock), **pp.ape_edits(name, stock), **pp.wma_edits(name, stock)}.items()] if name in pp.READERS else []
             spans += [(offset, len(old)) for offset, (old, _) in pp.volume_edits(name).items()] if name in pp.VOLUME else []

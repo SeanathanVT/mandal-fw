@@ -46,6 +46,8 @@ READERS = {
     "mainmenu.AP": (0x175D4, 0x2410C, 0x2152C),
 }
 TITLE_LEN = 14
+TITLE_TO_TRIM = 0x1B4  # the loop that trim.s replaces is this far before that code
+TRIM_LEN = 0x26
 # {app: (file offset and address of the reader's bank, SHIFT in formats.s, the same two of the MP4 parser's bank, file offset of its size)}
 FORMATS = {
     "mengine.ap": (0xBC00, 0x1D091E00, 0, 0x15000, 0x1DAF6500, 0x211C),
@@ -321,6 +323,8 @@ def patch(name, stock):
     if name in READERS:
         title, utf8, genre = READERS[name]
         put(title, assemble("title.s")[".text"], TITLE_LEN)
+        trim = title - TITLE_TO_TRIM
+        replace(trim, stock[trim:trim + TRIM_LEN], assemble("trim.s")[".text"])
         replace(utf8, *UTF8_BRANCH)
         converter = utf8 - UTF8_TO_CONVERTER
         replace(converter, stock[converter:converter + CONVERTER_LEN], assemble("utf8.s")[".text"].ljust(CONVERTER_LEN, b"\0"))

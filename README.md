@@ -14,12 +14,20 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Albums in track order, including albums with several discs and large libraries
 - Tags from WAV files, and genres from M4A and older MP3 files
 - Accents in Ogg and APE files are shown correctly
-- Ogg albums play in track order, and M4A and WMA albums with several discs too (new, not tested on a player yet)
-- Tags are found in more files, such as those with long lyrics, large covers, less common tag versions, or APE tags in MP3 files (new, not tested on a player yet)
 - Damaged or half-downloaded songs no longer freeze the player
 - Longer artist, album and genre names in the lists
 - Similar names stay apart, such as "Greatest Hits 1980" and "Greatest Hits 1990". Stock mixes names that start with the same 8 letters
-- Albums with the same name by different artists stay apart, if the songs have an album artist tag (new, not tested on a player yet)
+- System Info shows the Mandal version, so you can tell that it is installed
+
+**On the player, new and not tested on a real one yet**
+
+- Albums with the same name by different artists stay apart, if the songs have an album artist tag
+- Ogg albums play in track order, and M4A and WMA albums with several discs too
+- Tags are found in more files, such as those with long lyrics, large covers, less common tag versions, or APE tags in MP3 files
+- Names from old tags in MP3 and APE files no longer run into each other or end after 30 letters
+- Emoji and some accents no longer turn into repeated letters
+- Names that start with a space no longer shrink to one letter
+- The album artist is no longer shown as the album or artist in some APE and M4A files
 
 **On your Bluetooth speaker, headphones or car**
 
@@ -32,13 +40,14 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Pairing with a code, which some cars require
 - The player appears as `AGPTEK M3PL`, a portable audio player. Stock appears as `ZS285AH_TARNS`, a video recorder that is also a phone
 
-Unless marked, these work on the test unit. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
+Everything not marked as new works on the test unit. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
 ## Known limitations
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
 - Two albums with the same name are listed as one if their songs have no album artist tag.
+- A connected device shows `?` in place of an emoji.
 
 ## Install
 

@@ -1,5 +1,5 @@
-@ Forms of ID3v2.3 and v2.4 tags that the stock parser drops: big-endian and unsynchronised UTF-16, the extended header of v2.4,
-@ and frames of v2.4 that start with a length or a group.
+@ Forms of ID3v2.3 and v2.4 tags that the stock parser drops: UTF-16 that is big-endian, unsynchronised or without a byte-order mark,
+@ the extended header of v2.4, and frames of v2.4 that start with a length or a group, or have a size in the form of v2.3.
 @ One source for the four copies of the parser, at the end of its bank.
 @ player_patch.py defines READER and SHIFT, as in formats.s, and ID3, the address of the parser's bank.
 	.syntax unified
