@@ -279,7 +279,9 @@ Stock does not read this tag, so it lists two albums called `Greatest Hits` as o
 - The number covers the first 11 letters, because UTF-16 leaves room for no more. Two artists with the same first 11 letters count as one.
 - Small letters count as capitals. An album that mixes FLAC and MP3 files is divided if the album artist's name has accents, because the two store it differently.
 - Albums with the same name are in no particular order, and the list shows only the name. The covers tell them apart.
-- Not read in WMA and APE files.
+- Not read in WMA and APE files, which is possible but deferred. **Confirmed** (emulator): the WMA parser reads the tag's name through the shared function and skips its text, so the patch would have to
+  fetch the text and restore the position in the file. The reads of the APE parser do not go through that function, so it needs its own hook. The reader's bank has 32 bytes left below `0x714`, and the
+  scan's bank 76.
 
 **Confirmed** (emulator): with ID3v2.2 to v2.4, FLAC, Ogg, M4A and WAV files, each album artist gets one entry in track order, wherever the tag is in the file, and the other fields of the record are
 the same as without the tag.
