@@ -481,6 +481,15 @@ class TestFormats(unittest.TestCase):
         song = b"fLaC\0\0\0\x22" + bytes(34) + b"\x84" + struct.pack(">I", len(block))[1:] + block + bytes(2000)
         self.assertEqual(self.read(song, FLAC)[:4], self.WANT)
 
+    def test_tags_behind_long_lyrics(self):
+        """The comment ends in each part of the reader's 512-byte sector, and up to ten sectors on."""
+        for make, kind in ((flac, FLAC), (ogg, OGG)):
+            for pad in range(0, 512, 64):
+                for size in (500, 700, 900, 1020, 5000):
+                    with self.subTest(kind=kind, pad=pad, size=size):
+                        song = make({"comment": "x" * pad, "lyrics": "x" * size, **self.TAGS})
+                        self.assertEqual(self.read(song, kind)[:4], self.WANT)
+
     def test_no_format_needs_more_stack_than_stock(self):
         def deepest(app, apps, files):
             used = []
@@ -772,6 +781,12 @@ class TestLibrary(unittest.TestCase):
                     self.assertEqual(plain[:0x9C] + plain[0xF4:0xFC], owned[:0x9C] + owned[0xF4:0xFC])
                     self.assertEqual(plain[0xFC:0xFF], bytes(3))
                     self.assertNotEqual(owned[0xFC:0xFF], bytes(3))
+
+    def test_album_artist_behind_long_lyrics(self):
+        for make, extension in ((flac, "FLA"), (ogg, "OGG")):
+            tags = {"title": "Song", "album": "Gold", "owner": "Abba"}
+            plain, long = (self.scan([("x", extension, make(t))])[0][0] for t in (tags, {"lyrics": "x" * 1020, **tags}))
+            self.assertEqual(plain, long)
 
     def test_a_song_does_not_keep_the_album_artist_of_the_one_before(self):
         songs = [{"title": "A", "album": "Gold", "owner": "Abba", "disc": "2", "track": "3"}, {"title": "B", "album": "Gold", "track": "1"}]

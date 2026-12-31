@@ -15,6 +15,8 @@
 	.else
 	.equ SYSTEM, start + 0x30a - 0x598
 	.endif
+	.equ SEEK, start + SHIFT + 0x1d6 - 0x598
+	.equ SECTOR, 512
 	.equ POSITION, READER + 0x588
 	.equ FIELDS, READER + 0x590	@ as in formats.s
 	.equ WANTED, READER + 0x57d	@ one byte for each field, zero once its tag was found
@@ -78,6 +80,16 @@ guard:
 	b	album_artist
 2:
 	.endif
+	cmp	r1, #SECTOR
+	bls	read
+	push	{r3, lr}
+	bl	read
+	pop	{r3, lr}
+	ldr	r1, =POSITION		@ READ loads only the next sector, but this text can end after it
+	ldr	r1, [r1]
+	movs	r0, #0
+	b.w	SEEK
+read:
 	push	{r3, r4, r5, r6, r7, r8, r9, lr}
 	b.w	READ + 4
 1:	ldmia	r3, {r4, r5, r6, r7, ip, lr}

@@ -1,7 +1,7 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE, and the [album artist](#album-artist), only pass their emulator tests.
+**It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE, the [album artist](#album-artist) and tags after [long comments](#formats) only pass their emulator tests.
 
 **Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
 tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
@@ -87,7 +87,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | all four | `0x150da`, `0x37cda`, `0x1bcda`, `0x234da` | The MP4 parser looks up tag names through that code |
 | all four | `0xbca6`, `0x2a4a6`, `0x17cf2`, `0x16ca6` | The reader no longer skips WAV and unknown files |
 | all four | `0xbccc`, `0x2a4cc`, `0x17d18`, `0x16ccc` and `0xbea4`, `0x2a6a4`, `0x17ef0`, `0x16ea4` | The reader calls that code through the next one, and it picks the parser |
-| all four | `0xc198`, `0x2a998`, `0x18198`, `0x17198` | [A parser that would never return is ended](#damaged-files) (140 bytes, 348 in `playlist.ap` with the [album artist](#album-artist)) |
+| all four | `0xc198`, `0x2a998`, `0x18198`, `0x17198` | [A parser that would never return is ended](#damaged-files) and [long comments](#formats) no longer hide tags (168 bytes, 376 in `playlist.ap` with the [album artist](#album-artist)) |
 | all four | `0x1838`, `0x185c`, `0x1814`, `0x1868` | The size of the bank with that code |
 | all four | `0xbd1a`, `0x2a51a`, `0x17d66`, `0x16d1a` | Every read of a parser goes through that code |
 | `btengine.ap` | `0x3314` | A receiver that is [turned down to zero](avrcp-gaps.md#volume-turned-to-zero) stays there |
@@ -210,7 +210,8 @@ image needs its own approval.
 
 ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropped. Of several artists, the first is kept.
 
-**Confirmed** (emulator, stock and patched): a single FLAC or Ogg comment of over about 900 bytes, such as lyrics, hides every tag after it. Ten comments of 300 bytes do not.
+**Confirmed** (emulator): in stock, a FLAC or Ogg comment of over 512 bytes, such as lyrics, can hide every tag after it, depending on its position in the file. The reader keeps 512 bytes of the file in memory
+and loads only the next 512 after a read, but a longer comment can end behind those. The patch loads the right ones. A title, artist, album or genre of over about 500 bytes in an APE file still hides the fields after it.
 
 ### WAV, M4A, Ogg and APE
 
@@ -237,7 +238,7 @@ during the library scan. The patched engine reads them at every song start, so w
 [`guard.s`](../../patches/player_tags/guard.s) counts the reads of a parser. It ends the parser at the first read past the end of the file, or
 after 16,384 reads. **Confirmed** (spare unit, 2026-12-30): the library scan and playback get past both kinds of file, and both
 freeze the stock reader in the emulator. The texts found so far stay, and the file name replaces a missing title. The code sits at the end of the reader's bank, whose size grows from
-`0x598` to `0x624`, and to `0x6f4` in `playlist.ap`. **Confirmed** (bank tables): other banks in the same memory reach `0x6e0` in `mengine.ap` and `0x714` in `music.ap` and
+`0x598` to `0x640`, and to `0x710` in `playlist.ap`. **Confirmed** (bank tables): other banks in the same memory reach `0x6e0` in `mengine.ap` and `0x714` in `music.ap` and
 `mainmenu.AP`. `playlist.ap` has no larger one. Its bank is at the same address as those of `music.ap` and `mainmenu.AP`, and no address in that app points behind it.
 
 **Confirmed** (`fat16n.drv`, `fat32n.drv`, `exfatn.drv`): a seek past the end of a file fails and leaves the position as it is. The emulator does the same.
@@ -283,11 +284,11 @@ Stock does not read this tag, so it lists two albums called `Greatest Hits` as o
 - Small letters count as capitals. An album that mixes FLAC or Ogg files with MP3 or M4A files is divided if the album artist's name has accents, because they store it differently.
 - Albums with the same name are in no particular order, and the list shows only the name. The covers tell them apart.
 - Not read in WMA and APE files, which is possible but deferred. **Confirmed** (emulator): the WMA parser reads the tag's name through the shared function and skips its text, so the patch would have to
-  fetch the text and restore the position in the file. The reads of the APE parser do not go through that function, so it needs its own hook. The reader's bank has 32 bytes left below `0x714`, and the
+  fetch the text and restore the position in the file. The reads of the APE parser do not go through that function, so it needs its own hook. The reader's bank has 4 bytes left below `0x714`, and the
   scan's bank 76.
 
 **Confirmed** (emulator): with ID3v2.2 to v2.4, FLAC, Ogg, M4A and WAV files, each album artist gets one entry in track order, wherever the tag is in the file, and the other fields of the record are
-the same as without the tag. The exception is a tag behind a [long comment](#formats).
+the same as without the tag.
 
 **Hypothesis:** the album, artist and song screens accept two albums with the same full name. They use the group numbers of the library for names that differ. A test on a player would confirm it.
 

@@ -14,6 +14,7 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Albums in track order, including albums with several discs and large libraries
 - Tags from WAV files, and genres from M4A and older MP3 files
 - Accents in Ogg and APE files are shown correctly
+- Tags are still found after long lyrics in FLAC and Ogg files (new, not tested on a player yet)
 - Damaged or half-downloaded songs no longer freeze the player
 - Longer artist, album and genre names in the lists
 - Similar names stay apart, such as "Greatest Hits 1980" and "Greatest Hits 1990". Stock mixes names that start with the same 8 letters
