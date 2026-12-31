@@ -34,7 +34,7 @@ enum { CONFIGURING = 2, CONNECTED = 3 }; /* channel states */
 enum { ACKNOWLEDGED = 1, REQUEST_AGREED = 2 }; /* channel flags: our request, the receiver's */
 /* Bits of a frame's control field, and a supervisory frame's function. */
 enum { SUPERVISORY = 1, REJECT = 4, NOT_READY = 8, FUNCTION = 12, POLL = 0x10, FINAL = 0x80, SEGMENT = 0xc000 };
-enum { INVALID_PARAMETER = 1, SUCCESS = 4, INVALID_SCOPE = 10, OUT_OF_RANGE = 11, NOT_BROWSABLE = 18 };
+enum { INVALID_PARAMETER = 1, SUCCESS = 4, INVALID_SCOPE = 10, OUT_OF_RANGE = 11, INVALID_PLAYER = 17, NOT_BROWSABLE = 18 };
 enum { SET_BROWSED_PLAYER = 0x70, GET_FOLDER_ITEMS, CHANGE_PATH, GET_ITEM_ATTRIBUTES, GET_NUMBER_OF_ITEMS = 0x75, SEARCH = 0x80, GENERAL_REJECT = 0xa0 };
 
 struct browser {
@@ -119,6 +119,7 @@ static int is_browsing(int pdu)
 static NOINLINE int check(int pdu, const u8 *p, int n)
 {
 	if (n < 1) return INVALID_PARAMETER;
+	if (pdu == SET_BROWSED_PLAYER) return n < 2 ? INVALID_PARAMETER : p[0] || p[1] != 1 ? INVALID_PLAYER : NOT_BROWSABLE;
 	if (pdu != GET_FOLDER_ITEMS && pdu != GET_NUMBER_OF_ITEMS) return NOT_BROWSABLE;
 	if (p[0]) return p[0] > 3 ? INVALID_SCOPE : NOT_BROWSABLE;
 	if (pdu == GET_NUMBER_OF_ITEMS) return 0;

@@ -1898,7 +1898,8 @@ class TestPlayerList(unittest.TestCase):
         cases = [(0x71, b"\1" + self.LIST[1:], not_browsable), (0x71, b"\3" + self.LIST[1:], not_browsable), (0x71, b"\4" + self.LIST[1:], 10),
                  (0x71, b"\0" + struct.pack(">II", 1, 9) + b"\0", 11), (0x71, b"\0" + struct.pack(">II", 5, 2) + b"\0", 11),
                  (0x71, b"\0" + struct.pack(">II", 0x80000000, 0) + b"\0", 11), (0x71, b"\0" * 9, 1), (0x71, b"", 1), (0x75, b"", 1),
-                 (0x75, b"\1", not_browsable), (0x75, b"\xff", 10), *((pdu, bytes(12), not_browsable) for pdu in (0x70, 0x72, 0x73, 0x80))]
+                 (0x75, b"\1", not_browsable), (0x75, b"\xff", 10), *((pdu, bytes(12), not_browsable) for pdu in (0x72, 0x73, 0x80)),
+                 (0x70, b"\0\1", not_browsable), (0x70, b"\0\2", 0x11), (0x70, b"\1\1", 0x11), (0x70, b"\0", 1)]
         for pdu, params, status in cases:
             with self.subTest(pdu=hex(pdu), params=params.hex()):
                 self.assertEqual(self.link().open().answer(pdu, params), (pdu, bytes([status])))

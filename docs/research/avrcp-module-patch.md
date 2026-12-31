@@ -35,7 +35,7 @@ The version code must be higher than the installed one, or the updater skips the
 | Where | Change |
 |---|---|
 | `0xbf00dfe4`-`0xbf00f96c` | New code, 5,132 bytes, over the thread of the `tr_uartm` app |
-| `0xbf00b794`-`0xbf00c188` | The [player list](#player-list), 1,996 bytes, over the factory self-test app `att` |
+| `0xbf00b794`-`0xbf00c188` | The [player list](#player-list), 2,028 bytes, over the factory self-test app `att` |
 | `0xbf0096f8`, `0xbf00b6b4` | `att` is no longer added to the app-switch list, and the function that starts it returns at once |
 | `0xbf04c864`, `0xbf044b9a`, `0xbf0451b4`, `0xbf044ee4` | The browsing channel is registered, asks for its mode, checks the receiver's, and the mode is announced |
 | `0xbf0096e8` | `tr_uartm` is no longer added to the app-switch list |
@@ -181,7 +181,7 @@ current play status. Source: [`browse.c`](../../patches/module_avrcp/browse.c).
 | GetFolderItems (`0x71`), list of players | The player. A first item above 0 gives "range out of bounds" |
 | GetTotalNumberOfItems (`0x75`), list of players | 1 |
 | Both, for folders, search results or the songs being played | Error "player not browsable" |
-| SetBrowsedPlayer, ChangePath, GetItemAttributes, Search (`0x70`, `0x72`, `0x73`, `0x80`) | Error "player not browsable", because the player offers no folders |
+| SetBrowsedPlayer, ChangePath, GetItemAttributes, Search (`0x70`, `0x72`, `0x73`, `0x80`) | Error "player not browsable", because the player offers no folders. SetBrowsedPlayer with an ID other than 1 gives "invalid player" |
 | Anything else | General Reject (`0xa0`) |
 
 - **Features of the player.** Play, stop, pause, next, previous and "advanced control" are set, "browsing" is not. Android's

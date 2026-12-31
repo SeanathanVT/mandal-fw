@@ -23,7 +23,7 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 1,400 of its 6,532 bytes free, `avrcp-debug` has 168. The [player list's](#player-list-on-a-browsing-channel) own 2,548 bytes have 552 and 424 free.
+The module patch has 1,400 of its 6,532 bytes free, `avrcp-debug` has 168. The [player list's](#player-list-on-a-browsing-channel) own 2,548 bytes have 520 and 392 free.
 
 ## Faults in what is served
 
