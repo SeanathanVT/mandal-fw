@@ -14,23 +14,30 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Albums in track order, including albums with several discs and large libraries
 - Tags from WAV files, and genres from M4A and older MP3 files
 - Accents in Ogg and APE files are shown correctly
+- Tags are still found after long lyrics in FLAC and Ogg files (new, not tested on a player yet)
 - Damaged or half-downloaded songs no longer freeze the player
 - Longer artist, album and genre names in the lists
+- Similar names stay apart, such as "Greatest Hits 1980" and "Greatest Hits 1990". Stock mixes names that start with the same 8 letters
+- Albums with the same name by different artists stay apart, if the songs have an album artist tag (new, not tested on a player yet)
 
 **On your Bluetooth speaker, headphones or car**
 
 - Title, artist, album, genre, track number and position. Stock sends no song info at all
-- Shuffle and repeat can be changed from the connected device
-- The player's volume buttons continue from a volume set on the connected device
+- The right song and play status, also if you connect during a song or while paused
+- Shuffle and repeat can be shown on the connected device and changed from there
+- Battery status, for devices that show it
+- The player's volume buttons work with more devices, every press counts, and they continue from a volume set on the connected device
+- A muted device stays muted when the player connects
 - Pairing with a code, which some cars require
+- The player appears as `AGPTEK M3PL`, a portable audio player. Stock appears as `ZS285AH_TARNS`, a video recorder that is also a phone
 
-These work on the test unit. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
+Unless marked, these work on the test unit. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
 ## Known limitations
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
-- Albums with the same name by different artists are listed as one album, as in stock.
+- Two albums with the same name are listed as one if their songs have no album artist tag. In WMA and APE files the player does not read that tag.
 
 ## Install
 

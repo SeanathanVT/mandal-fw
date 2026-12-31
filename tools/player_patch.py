@@ -55,7 +55,7 @@ FORMATS = {
 }
 GUARD = {"mengine.ap": 0x1838, "music.ap": 0x185C, "playlist.ap": 0x1814, "mainmenu.AP": 0x1868}  # file offset of the size of the reader's bank
 READER_LEN = 0x598
-READER_MAX = 0x6E0  # as PARSER_MAX, for the reader's bank
+READER_MAX = {"mengine.ap": 0x6E0, "music.ap": 0x714, "playlist.ap": 0x714, "mainmenu.AP": 0x714}  # as PARSER_MAX, for the reader's bank
 # {app: (file offset and address of the volume button code, address of the function that sets the volume, file offset of the slider's call)}
 VOLUME = {
     "music.ap": (0x20E24, 0x18DA1C24, 0x18B61B60, 0x218AC),
@@ -82,7 +82,7 @@ CODE = {
     "music.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "setting.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE), ".p18041694": (0x4694, 28),
-                                  ".p180416b0": (0x46B0, 0xA0), ".p180815e0": (0x55E0, 0x218)}),
+                                  ".p180416b0": (0x46B0, 0x124), ".p180815e0": (0x55E0, 0x218)}),
     "btengine.ap": ("btengine.s", {".p0010f314": (0x3314, 32), ".p1e88fa00": (0x5800, 84), ".p1e8efb96": (0x6996, 22)}),
     "bt.ap": ("bt.s", {".p180a15ec": (0x59EC, 0x118)}),
 }
@@ -118,12 +118,14 @@ DATA = {
         # The reader's artist, album and genre may be 58, 58 and 38 bytes long. Call names in playlist.s to shorten them.
         0x4254: (b"\x1c", b"\x3a"), 0x425C: (b"\x54", b"\x94"), 0x4260: (b"\x1c", b"\x3a"), 0x4268: (b"\x70", b"\xce"), 0x426C: (b"\x1c", b"\x26"),
         0x41B6: (bytes.fromhex("a0b10120"), branch(0x41B6, 0x46B0, link=True)),
-        # Call flush in playlist.s, and add it and names to the size of its bank.
+        # Call flush in playlist.s, and add it, names and comment to the size of its bank.
         0x4328: (bytes.fromhex("00f093f9"), bytes.fromhex("00f0b4f9")),
-        0x820: (struct.pack("<I", 0x694), struct.pack("<I", 0x750)),
+        0x820: (struct.pack("<I", 0x694), struct.pack("<I", 0x7B4)),
+        # Copy 255 bytes of the record to the library, not 244. The number of the album artist is in the spare bytes at its end.
+        0x453C: (b"\xf4\x22", b"\xff\x22"),
         # Call similar in playlist.s after the sorts by album, artist and genre, and add it to the size of its bank.
         0x5020: (bytes.fromhex("00f0acfa"), branch(0x5020, 0x55E0, link=True)), 0x5128: (bytes.fromhex("00f028fa"), branch(0x5128, 0x55E4, link=True)),
-        0x526C: (bytes.fromhex("00f086f9"), branch(0x526C, 0x55E8, link=True)), 0x838: (struct.pack("<I", 0x5E0), struct.pack("<I", 0x7C8)),
+        0x526C: (bytes.fromhex("00f086f9"), branch(0x526C, 0x55E8, link=True)), 0x838: (struct.pack("<I", 0x5E0), struct.pack("<I", 0x7F8)),
         # Read the tags of WAV and unknown files too: bge to nop.
         0x41AA: (b"\x20\xda", b"\x00\xbf"),
         # The reader's spare field becomes the disc number.
@@ -133,6 +135,9 @@ DATA = {
         0x1AC6F: (b"\x05", b"\x04"),
         0x1B322: (bytes(12), b"DISCNUMBER=\0"),
         0x1B340: (b"\0", b"\x0b"),
+        # The parsers of FLAC and Ogg files stop once they have every field. Read on for the album artist: cmp r6 with one more.
+        0x1B1D0: (b"\x06\x2e", b"\x07\x2e"),
+        0x1B4EC: (b"\x04\x2e", b"\x05\x2e"),
         # Compare the one-byte sort keys as unsigned: ldrsb to ldrb.
         0x9C14: (b"\x76\x56", b"\x76\x5c"),
         0x9C1A: (b"\xbf\x56", b"\xbf\x5c"),
@@ -171,7 +176,7 @@ def format_edits(name):
     require(PARSER_LEN + len(code) <= PARSER_MAX, "formats.s is too large")
     entry = parser_address + PARSER_LEN + 0x18
     guard = assemble("guard.s", READER=reader_address, SHIFT=shift)[".text"]
-    require(READER_LEN + len(guard) <= READER_MAX, "guard.s is too large")
+    require(READER_LEN + len(guard) <= READER_MAX[name], "guard.s is too large")
     call, read = shift + 0xCC, shift + 0x11A
     return {
         size: (struct.pack("<I", PARSER_LEN), struct.pack("<I", PARSER_LEN + len(code))),

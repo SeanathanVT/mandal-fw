@@ -47,7 +47,7 @@ would confirm: the flash test.
    `UPGRADE.HEX` is of no use here, because its menu is hidden on the M3PL
    ([recovery.md](../recovery.md#2-on-device-self-update-upgradehex)); the USB writer takes the `FWIMAGE.FW` next to it.
 2. Write it to the player. **Not possible as is:** [`tools/adfu_flash.py`](../../tools/adfu_flash.py) refuses changes outside the
-   four player apps and the version text, and an image with a different size.
+   seven patched apps and the version text, and an image with a different size.
 3. Set an alarm and listen for the new sound. Revert: repeat 1–2 without `--replace`.
 
 ## Verification already done (script, not device)

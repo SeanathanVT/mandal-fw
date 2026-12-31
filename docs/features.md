@@ -16,6 +16,8 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Verified on device |
 | Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters, or 17 of a genre. Names with accents or non-English letters can still end after 12 | Verified on device |
 | Similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990" | One entry for all names with the same first 8 letters | One entry for each name | Verified on device |
+| Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Compilations stay whole. Not in WMA and APE files | Emulator only |
+| FLAC and Ogg files with long lyrics in their tags | Tags stored after the lyrics can be missing | Read from the file | Emulator only |
 | Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Verified on device |
 | Genre in M4A files | Often missing | Read from the file | Verified on device |
 | Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device for Western accents. Other alphabets: emulator only |
