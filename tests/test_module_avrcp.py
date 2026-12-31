@@ -126,6 +126,7 @@ class Module:
             self.live -= 1
             self._return()
         elif address == 0xBF068394:  # network buffer allocation
+            assert a0 in (0, 0xBFC25384), "not the default pool or the SDP server's"
             buf, data = 0xBFC70000, 0xBFC70040
             self.write(buf, b"\xee" * 0x800)
             self.write(buf + 8, p32(data + 16) + struct.pack("<HH", 0, self.reply_buffer) + p32(data))
@@ -1614,6 +1615,7 @@ class TestDump(unittest.TestCase):
 
 
 BROWSER, BROWSER_CONN = 0xBFC25570, 152  # browse.c: the pointer to its state, and the link in it
+BUFFER_POOLS = {0xBFC25234: 10, 0xBFC25264: 4}  # {pool: buffers}: 680 bytes each, and 56 bytes for signalling
 
 
 def frame_check(data):
@@ -1636,10 +1638,11 @@ def mode(kind, window=8, transmit=3, retransmit=0, monitor=0, size=300):
 
 
 class Link(Module):
-    """One Bluetooth link to a receiver, at the level of whole L2CAP packets."""
+    """One Bluetooth link to a receiver, at the level of whole L2CAP packets, with the module's own network buffers."""
 
     SDP, BROWSING = 1, 0x1B
     CONN, SIGNALS, THEIRS = 0xBFC7A000, 0xBFC7A200, 0x50
+    RECEIVED = 0xBFC41000
     lost_while_waiting = False
 
     def __init__(self, zephyr, encrypted=True, authenticated=True):
@@ -1648,8 +1651,7 @@ class Link(Module):
         self.call(0xBF073E18)  # copy .data
         self.free_pages(7)
         self.write(TIMEOUTS, p32(TIMEOUTS) * 2)
-        self.stubs[0xBF06FFDC] = 0  # buffer release
-        for start in (0xBF04C85C, 0xBF04CD3C, 0xBF06F590):  # AVRCP, its sessions, the SDP server
+        for start in (0xBF06F838, 0xBF04C85C, 0xBF04CD3C, 0xBF06F590):  # buffers, AVRCP, its sessions, the SDP server
             self.call(start)
         self.write(self.CONN, bytes(256))
         self.write(self.CONN + 2, [1])  # not Low Energy
@@ -1663,9 +1665,24 @@ class Link(Module):
         self.sent, self.ours, self.asked, self.answered = [], 0, 0, 0
 
     def _code(self, uc, address, size, user):
-        if self.lost_while_waiting and address | 0xA0000000 == 0xBF068394:  # waiting for a buffer lets other threads run
-            self.write(self.word(BROWSER) + BROWSER_CONN, p32(0))
-        super()._code(uc, address, size, user)
+        address = (address | 0xA0000000) & 0xFFFFFFFF
+        if address == 0xBF068394:
+            if self.lost_while_waiting:  # waiting for a buffer lets other threads run
+                self.write(self.word(BROWSER) + BROWSER_CONN, p32(0))
+        elif address == 0xBF06FFDC and self._args()[0] == self.RECEIVED:
+            self._return()
+        elif address == self.send:  # the controller sends the packet, then releases its buffer
+            buf = self._args()[1]
+            data, length, room = struct.unpack("<IHH", self.read(buf + 8, 8))
+            assert data + length <= self.word(buf + 16) + room, "wrote past a network buffer"
+            self.sent.append(self.read(data, length))
+            uc.reg_write(UC_MIPS_REG_A0, buf)
+            uc.reg_write(UC_MIPS_REG_PC, 0xBF06FFDC | 1)
+        else:
+            super()._code(uc, address, size, user)
+
+    def free_buffers(self):
+        return {pool: struct.unpack("<H", self.read(pool + 32, 2))[0] for pool in BUFFER_POOLS}
 
     def take(self):
         """Every packet sent since the last call, as (channel, data)."""
@@ -1676,8 +1693,8 @@ class Link(Module):
     def packet(self, channel, data):
         data = struct.pack("<HH", len(data), channel) + data
         self.write(0xBFC41100, data)
-        self.write(0xBFC41000, bytes(8) + p32(0xBFC41100) + struct.pack("<HH", len(data), 1024) + p32(0xBFC41100))
-        self.call(0xBF045984, self.CONN, 0xBFC41000)
+        self.write(self.RECEIVED, bytes(8) + p32(0xBFC41100) + struct.pack("<HH", len(data), 1024) + p32(0xBFC41100))
+        self.call(0xBF045984, self.CONN, self.RECEIVED)
         return self.take()
 
     def signal(self, code, ident, data):
@@ -1802,6 +1819,7 @@ class TestPlayerList(unittest.TestCase):
         link = Link(zephyr, **args)
         link.symbols = symbols
         self.addCleanup(lambda: [self.assertEqual(link.read(g, 16), b"\xee" * 16, "wrote past an allocation") for g in link.guards])
+        self.addCleanup(lambda: self.assertEqual(link.free_buffers(), BUFFER_POOLS, "network buffers were not returned"))
         return link
 
     def test_the_mode_is_announced(self):
@@ -2033,7 +2051,7 @@ class TestPlayerList(unittest.TestCase):
         link = self.link().open()
         link.lost_while_waiting = True
         self.assertEqual(link.ask(avctp(0x75, b"\0")), [])
-        self.assertEqual(link.stub_calls[-1][0], 0xBF06FFDC)
+        self.assertEqual(link.free_buffers(), BUFFER_POOLS)
 
     def test_stack(self):
         """The receive thread has 1,536 bytes."""
@@ -2044,7 +2062,7 @@ class TestPlayerList(unittest.TestCase):
                 used = [(link.connect_to(link.BROWSING), link.stack())[1], (link.ask_mode(mode(3)), link.stack())[1]]
                 link = self.link(image).open()
                 used += [(link.answer(0x71, self.LIST), link.stack())[1]]
-                self.assertLess(max(used), 330)
+                self.assertLess(max(used), 400)
                 self.assertLess(used[0] - (stock.connect_to(stock.SDP), stock.stack())[1], 80)
 
     def test_the_log(self):

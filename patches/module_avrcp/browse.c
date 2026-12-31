@@ -17,7 +17,7 @@
 #define set_bits    FN(int,0xbf073a68,void*,int)
 #define get_bits    FN(int,0xbf073a2c,void*)
 #define WORK_Q ((void *)0xbfc293f8)
-#define POOL (*(void **)0xbfc25264)
+#define SIGNAL_POOL ((void *)0xbfc25264) /* 56-byte buffers, too small for an answer */
 /* Variables of the self-test app, cleared at startup and used by nothing else. */
 #define SERVER ((u32 *)0xbfc25520)
 #define BROWSER (*(struct browser *volatile *)0xbfc25570)
@@ -57,7 +57,7 @@ static int crc(int c, const u8 *p, int n)
 
 static NOINLINE void send_frame(struct browser *b, int control, int n)
 {
-	u8 *buf = create_pdu(POOL, 12), *d; u16 head[3]; int c;
+	u8 *buf = create_pdu(0, 12), *d; u16 head[3]; int c;
 	if (!buf) return;
 	/* The wait for a buffer lets the receive thread run, which may have closed the channel. */
 	if (!b->conn) { release_pdu(buf); return; }
@@ -231,7 +231,7 @@ int check_mode(void **signals, int ident, u8 *buf)
 	o = find_mode(p, n); ours = b && chan == b->chan;
 	if (!ours && (!o || !o[2])) return 0;
 	agreed = ours && o && o[2] == RETRANSMISSION && le16(o + 9) >= 64;
-	if (!(r = create_pdu(POOL, 12))) return 1;
+	if (!(r = create_pdu(SIGNAL_POOL, 12))) return 1;
 	d = buf_add(r + 8, 21);
 	for (i = 0; i < 21; i++) d[i] = 0;
 	d[0] = 5; d[1] = ident; d[2] = 17; copy(d + 4, chan + 68, 2); d[8] = agreed ? 0 : UNACCEPTABLE;

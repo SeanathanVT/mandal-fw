@@ -191,8 +191,10 @@ current play status. Source: [`browse.c`](../../patches/module_avrcp/browse.c).
   says it is busy gets no answer until it is ready.
 - **Other channels** refuse that mode, because the stock code would agree to it and then fail. Their setup is otherwise as in stock.
 - One receiver at a time can have the channel.
+- **Buffers** come from the same pools as in stock code: the default one for answers, and the signalling one (`0xbfc25264`, 4 buffers of 56 bytes) for the reply to a
+  configuration request. The player list does not fit in a signalling buffer.
 
-**Confirmed** (emulator, with the module's own L2CAP code): the channel opens in either order of configuration, survives lost, damaged, repeated and out-of-order frames, closes on a
+**Confirmed** (emulator, with the module's own L2CAP and network buffer code): the channel opens in either order of configuration, survives lost, damaged, repeated and out-of-order frames, closes on a
 protocol error, and opens again. Without encryption the stock code refuses it. The configuration requests of the other channels are the same bytes as in stock.
 
 **Confirmed** (source read): the options fit what Linux (`l2cap_core.c`) and Android (`l2c_fcr.cc`) ask for and accept. BlueZ opens the channel by itself when
@@ -293,9 +295,10 @@ the position to a laptop. The Bluetooth speaker asks for the numbers, and never 
   completes with both allocations, and with the log. **Hypothesis:** enough pages are free in normal use.
   Reading that byte on a running module would confirm it.
 - **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes, and
-  the notices take up to 264 of the work queue's 1,280 (`0xbf076d20`), 280 in `avrcp-debug`. Requests that
-  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack. The player list takes up to 276 bytes of that stack, 292 in
-  `avrcp-debug`.
+  the notices take up to 264 of the work queue's 1,280 (`0xbf076d20`), 280 in `avrcp-debug`, both without the
+  module's own buffer allocation. Requests that
+  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack. The player list takes up to 372 bytes of that stack, and
+  the stock answer to a service record request takes 644 (**Confirmed**, emulator).
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 309 bytes.
 - **The host sends UTF-8.** `mengine.ap` (`0x1a1718a0`) converts UTF-16 tags to UTF-8, passes
