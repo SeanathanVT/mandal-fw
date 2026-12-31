@@ -174,6 +174,7 @@ class Player:
 
     def __init__(self, app, image):
         self.app, self.image, self.name, self.data, self.pos = app, image, "", b"", 0
+        self.code_page = "cp1252"
         self.hooks, self.loaded = {}, {}
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         code, code_len, code_at, data, data_len, data_at = struct.unpack_from("<6I", image, 8)
@@ -241,10 +242,10 @@ class Player:
             self._file_system(struct.unpack("<I", uc.mem_read(uc.reg_read(UC_ARM_REG_SP), 4))[0], b, c)
         elif number == 6 and d == 0x1A:  # UTF-16 to the code page of the menu language
             text = bytes(uc.mem_read(a, b // 2 * 2)).decode("utf-16-le", "replace").split("\0")[0]
-            uc.mem_write(a, text.encode("cp1252", "replace") + b"\0")
+            uc.mem_write(a, text.encode(self.code_page, "replace") + b"\0")
             self.ret(1)
         elif number == 6 and d == 0x1B:  # and back
-            uc.mem_write(a, bytes(uc.mem_read(b, c)).split(b"\0")[0].decode("cp1252").encode("utf-16-le"))
+            uc.mem_write(a, bytes(uc.mem_read(b, c)).split(b"\0")[0].decode(self.code_page).encode("utf-16-le"))
             self.ret(1)
         elif number == 0x10 and d == 0xB:  # debug print
             self.ret()
@@ -672,6 +673,16 @@ class TestLibrary(unittest.TestCase):
             groups = self.lists(files, lambda t: id3(3 + (encoding == 0), encoding, t))["album"][1]
             self.assertEqual(groups[0], groups[2])
             self.assertNotEqual(groups[0], groups[1])
+
+    def test_similar_names_in_other_menu_languages(self):
+        for code_page, first, second in (("gbk", "周杰伦的精选二一", "周杰伦的精选一二"), ("shift_jis", "宇多田ヒカル一", "宇多田ヒカル二"),
+                                         ("cp949", "방탄소년단나하", "방탄소년단하나"), ("cp1251", "Кинопесни б", "Кинопесни в")):
+            for apps, groups in ((STOCK_APPS, (0, 0, 0)), (PATCHED_APPS, (0, 1, 0))):
+                with self.subTest(code_page, patched=apps is PATCHED_APPS):
+                    player = Player("playlist.ap", apps["playlist.ap"])
+                    player.code_page = code_page
+                    player.scan([("x", "MP3", id3(3, 1, {"title": "T%d" % i, "album": name})) for i, name in enumerate((first, second, first))])
+                    self.assertEqual(player.lists["album"][1], groups)
 
     def test_random_libraries_with_similar_names(self):
         """Each name is one group, in track order. A library without similar names stays as it was."""

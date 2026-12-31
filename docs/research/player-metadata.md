@@ -246,6 +246,8 @@ genre. For songs with the same key, it reads the whole name back from the librar
 The next stock step only checks whether two keys are equal.
 
 - The library file is open for reading and writing at that point. **Confirmed** (code read): stock reads, seeks and writes with the same open mode (`0x180e12ec`).
+- Going back to the end of the written part is a seek inside the file. **Confirmed** (code read): stock creates it with 3,000 sectors before the scan (`0x180e1130`), and its own
+  scan of M3U playlists also reads back, seeks forward and goes on writing (bank `0x188a1800`).
 - The 8 KB at `0x126000` are free then, because the next step (`0x1c4021f8`) fills them with its result. **Confirmed** (emulator): random bytes there change nothing.
 - Case is ignored, as in stock. The key and the names go through the same conversion to the menu's code page.
 - Up to 250 names can share 8 letters. The names after those share one entry.
