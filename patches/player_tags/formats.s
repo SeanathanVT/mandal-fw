@@ -16,9 +16,13 @@
 	.equ POSITION, READER + 0x588
 	.equ FIELDS, READER + 0x590	@ points to the pointers to title, artist, album, genre, spare, track, then their sizes
 	.equ SIZES, 0x18
+	.equ TRACK_TEXT, 4 * 5
+	.equ SPARE_SIZE, SIZES + 4
+	.equ DISC, 0x68			@ from the track text, as in guard.s
 	.equ FIND_NAME, genre + 0x1e - 0x4e0
 	.equ ATOM_SIZE, genre - 0x4e0	@ returns the size at HEADER
 	.equ FROM_UTF8, genre + 0x400f2 - 0x4e0	@ r0: {size, destination}, r1: length, r2: text
+	.equ UTF8_LENGTH, genre - 0x80000 + 0x480 - 0x4e0	@ in ape_name.s
 	.equ ID3_V2_2, genre - 0xc0000 + 0x66 - 0x4e0	@ r0: end
 	.equ ID3_V2_3, genre - 0xc0000 + 0x53c - 0x4e0	@ tag in id3.s. r0: end, r1: version
 	.equ ID3_GENRE, genre - 0xc0000 + 0x3d6 - 0x4e0
@@ -39,10 +43,20 @@ genre:
 	strh	r2, [r0]
 	movs	r2, #'e'
 	strb	r2, [r0, #2]
-1:	b.w	FIND_NAME
+1:	uxtb	r3, r2
+	cmp	r3, #'a'		@ the album artist, whose name ends like that of the artist
+	bne	2f
+	mov	r0, #-1
+	bx	lr
+2:
+	.if SHIFT
+	b.w	disc
+	.else
+	b.w	FIND_NAME
+	.endif
 
 @ Replaces the call of ATOM_SIZE for the atoms of the file. A size of 1 means that 64 bits follow the name.
-	.org	0x18
+	.org	0x24
 atom_size:
 	push	{lr}
 	bl	ATOM_SIZE
@@ -62,7 +76,7 @@ atom_size:
 1:	pop	{pc}
 
 @ Replaces the call of the ID3v1 parser for MP3 files. The APE parser calls that one, too.
-	.org	0x3e
+	.org	0x4a
 mp3:
 	movs	r1, #APE
 @ Replaces the call of the parser. r1: the file kind. Returns 1 if the file was read.
@@ -80,28 +94,24 @@ parse:
 	ldr	r6, [r6]
 	mov	r4, r1
 	cmp	r4, #WAV
-	bhs	wav
+	bhs	1f
 	ldr	r2, =PARSERS
 	ldr	r2, [r2, r4, lsl #2]
-	bl	START
+	b	2f
+1:	adr	r2, wav
+	adds	r2, #1
+2:	bl	START
 	cmp	r0, #2
-	beq	done			@ an ID3v1 tag, not in UTF-8
+	beq	read			@ an ID3v1 tag, not in UTF-8
 	mov	r8, r0
-	movs	r4, #0			@ their texts are UTF-8, which the reader takes for the menu language's code page
+	mov	r9, r4
+	movs	r4, #0			@ the reader takes UTF-8 for the menu language's code page
 1:	adds	r0, r6, r4
 	ldrb	r0, [r0, #SIZES]
 	cbz	r0, 3f
 	ldr	r2, [r6, r4, lsl #2]
-	mov	r1, r2
-	movs	r3, #0
-2:	ldrb	ip, [r1], #1
-	orr	r3, ip
-	cmp	ip, #0
-	bne	2b
-	cmp	r3, #0x80
-	blo	3f
-	subs	r1, r1, r2
-	subs	r1, #1
+	bl	UTF8_LENGTH
+	cbz	r1, 3f
 	push	{r0, r2}
 	mov	r0, sp
 	bl	FROM_UTF8
@@ -109,24 +119,29 @@ parse:
 3:	adds	r4, #1
 	cmp	r4, #4
 	bne	1b
-4:	mov	r0, r8
+	mov	r0, r8
 	b	return
+read:
+	movs	r0, #1
+return:
+	pop	{r4, r5, r6, r7, r8, r9, sl, pc}
 
+	.balign	4
 wav:
+	mov	sl, lr			@ saves stack
 	bl	INIT
 	ldr	r5, =HEADER
 	ldr	r7, =POSITION
 	movs	r1, #12
 	bl	read_header
-	mov	r8, #0
 	ldr	r0, [r5]
 	ldr	r1, =0x46464952		@ "RIFF"
 	cmp	r0, r1
-	bne	4b
+	bne	4f
 	ldr	r0, [r5, #8]
 	ldr	r1, =0x45564157		@ "WAVE"
 	cmp	r0, r1
-	bne	4b
+	bne	4f
 	movs	r4, #MAX_CHUNKS
 chunk:
 	bl	open_chunk
@@ -146,8 +161,9 @@ next:
 	bne	chunk
 done:
 	movs	r0, #1
-return:
-	pop	{r4, r5, r6, r7, r8, r9, sl, pc}
+	bx	sl
+4:	movs	r0, #0
+	bx	sl
 
 list:
 	movs	r1, #4
@@ -257,6 +273,41 @@ seek_to:
 	bxls	lr
 	movs	r1, #0
 	b.w	SEEK
+
+	.if SHIFT
+@ Reads the disc number of an M4A file in playlist.ap, a number of two bytes, as text. r0: a name without its first letter.
+@ Goes back to the start of the item, whose name the parser does not know.
+disc:
+	ldr	r2, [r0, #-1]
+	ldr	r3, ='d' | 'i' << 8 | 's' << 16 | 'k' << 24
+	cmp	r2, r3
+	bne	1f
+	ldr	r3, =FIELDS
+	ldr	r3, [r3]
+	ldrb	r2, [r3, #SPARE_SIZE]
+	cbz	r2, 1f			@ the audiobook scan
+	push	{r0, r1, r4, r5, r6, lr}
+	ldr	r4, [r3, #TRACK_TEXT]
+	ldr	r5, =POSITION
+	ldr	r5, [r5]
+	ldr	r6, =HEADER + 16
+	mov	r0, r6
+	movs	r1, #20
+	bl	READ
+	movs	r0, #0
+	mov	r1, r5
+	bl	SEEK
+	ldrb	r0, [r6, #19]
+	movs	r2, #10
+	udiv	r1, r0, r2
+	mls	r0, r1, r2, r0
+	add	r0, r1, r0, lsl #8
+	movw	r1, #'0' | '0' << 8
+	add	r0, r1
+	str	r0, [r4, #DISC]
+	pop	{r0, r1, r4, r5, r6, lr}
+1:	b	FIND_NAME
+	.endif
 
 @ In the order of the fields. The track number has two names.
 	.balign	4

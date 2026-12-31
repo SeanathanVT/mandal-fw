@@ -14,7 +14,7 @@
 	.equ FIELDS, 0x590 - 0x53c	@ from LINE, as in formats.s
 	.equ SIZES, 0x18
 	.equ TRACK, 5
-	.equ COMMENT, 0x18041770	@ comment in playlist.s
+	.equ COMMENT, 0x180417b4	@ comment in playlist.s
 	.equ LINE_SIZE, 64
 	.equ SEGMENTS, 26		@ in the page header: their number, then one byte with the size of each
 	.equ MAX_PAGES, 8		@ before the comments

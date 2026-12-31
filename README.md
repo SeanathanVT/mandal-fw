@@ -14,7 +14,7 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Albums in track order, including albums with several discs and large libraries
 - Tags from WAV files, and genres from M4A and older MP3 files
 - Accents in Ogg and APE files are shown correctly
-- Ogg albums play in track order (new, not tested on a player yet)
+- Ogg albums play in track order, and M4A and WMA albums with several discs too (new, not tested on a player yet)
 - Tags are found in more files, such as those with long lyrics, large covers, less common tag versions, or APE tags in MP3 files (new, not tested on a player yet)
 - Damaged or half-downloaded songs no longer freeze the player
 - Longer artist, album and genre names in the lists
@@ -38,7 +38,7 @@ Unless marked, these work on the test unit. The full list, compared with stock, 
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
-- Two albums with the same name are listed as one if their songs have no album artist tag. The player does not read that tag in WMA files or from APE tags.
+- Two albums with the same name are listed as one if their songs have no album artist tag.
 
 ## Install
 

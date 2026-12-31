@@ -60,8 +60,15 @@ OGG_LEN = 0x270
 # {app: (file offsets of the ID3v1 and the ID3v2 parser's bank, file offset of the size of the second)}
 ID3 = {"mengine.ap": (0x12400, 0x12C00, 0x20D4), "music.ap": (0x35000, 0x35800, 0x20C8), "playlist.ap": (0x19000, 0x19800, 0x2020), "mainmenu.AP": (0x20800, 0x21000, 0x2140)}
 ID3_LEN = 0x53C
-APE = {"mengine.ap": 0x13C00, "music.ap": 0x36800, "playlist.ap": 0x1A800, "mainmenu.AP": 0x22000}  # file offset of the APE parser's bank
-ID3_ENTRIES = (0, 0x44, 0xB8, 0x180)  # of tag, frame, utf16 and skip in id3.s
+# {app: file offsets of the APE parser's bank and of its size}
+APE = {"mengine.ap": (0x13C00, 0x20EC), "music.ap": (0x36800, 0x20E0), "playlist.ap": (0x1A800, 0x2038), "mainmenu.AP": (0x22000, 0x2158)}
+WMA = 0x1A000  # file offset of the WMA parser's bank in playlist.ap
+WMA_LEN = 0x5C0
+WMA_DISC = 0x594  # in that bank: address and size of the name of the field that holds the disc number
+WMA_DISC_NAME = "WM/PartOfSet"
+APE_LEN = 0x480
+APE_NAME = 0x78  # of name in ape_name.s
+ID3_ENTRIES = (0, 0x44, 0xD0, 0x19C)  # of tag, frame, utf16 and skip in id3.s
 READER_LEN = 0x598
 READER_MAX = {"mengine.ap": 0x6E0, "music.ap": 0x714, "playlist.ap": 0x714, "mainmenu.AP": 0x714}  # as PARSER_MAX, for the reader's bank
 # {app: (file offset and address of the volume button code, address of the function that sets the volume, file offset of the slider's call)}
@@ -83,6 +90,8 @@ STOCK_VERSION = b"AGP-M3-V1.0\0"
 VERSION_PREFIX = "MDL-"
 # A one-character UTF-8 tag makes the stock reader write to address 1. Always skip that code: bne to b.
 UTF8_BRANCH = (b"\x02\xd1", b"\x02\xe0")
+UTF8_TO_CONVERTER = 0x10C  # the function that utf8.s replaces is this far before that code
+CONVERTER_LEN = 0xF2
 # {app: (source, {section: (file offset, bytes available)})}
 CODE = {
     "mengine.ap": ("mengine.s", {".p00110ba4": (0x2BA4, 100), ".p1a0b1890": (0x5A90, 120), ".p1a171600": (0x7800, 544), ".p1a1718a0": (0x7AA0, 422),
@@ -90,7 +99,7 @@ CODE = {
     "music.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "setting.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE), ".p18041694": (0x4694, 28),
-                                  ".p180416b0": (0x46B0, 0x124), ".p180815e0": (0x55E0, 0x218)}),
+                                  ".p180416b0": (0x46B0, 0x150), ".p180815e0": (0x55E0, 0x218)}),
     "btengine.ap": ("btengine.s", {".p0010f314": (0x3314, 32), ".p1e88fa00": (0x5800, 84), ".p1e8efb96": (0x6996, 22)}),
     "bt.ap": ("bt.s", {".p180a15ec": (0x59EC, 0x118)}),
 }
@@ -128,7 +137,7 @@ DATA = {
         0x41B6: (bytes.fromhex("a0b10120"), branch(0x41B6, 0x46B0, link=True)),
         # Call flush in playlist.s, and add it, names and comment to the size of its bank.
         0x4328: (bytes.fromhex("00f093f9"), bytes.fromhex("00f0b4f9")),
-        0x820: (struct.pack("<I", 0x694), struct.pack("<I", 0x7B4)),
+        0x820: (struct.pack("<I", 0x694), struct.pack("<I", 0x7F8)),
         # Copy 255 bytes of the record to the library, not 244. The number of the album artist is in the spare bytes at its end.
         0x453C: (b"\xf4\x22", b"\xff\x22"),
         # Call similar in playlist.s after the sorts by album, artist and genre, and add it to the size of its bank.
@@ -138,6 +147,7 @@ DATA = {
         0x41AA: (b"\x20\xda", b"\x00\xbf"),
         # The reader's spare field becomes the disc number.
         0x19D16: (b"TENC", b"TPOS"),
+        0x1873F: (b"Unknown Drm", bytes(11)),
         0x19D2F: (b"TEN", b"TPA"),
         0x1AC5D: (b"XXXXX", b"DISC\0"),
         0x1AC6F: (b"\x05", b"\x04"),
@@ -181,7 +191,7 @@ def format_edits(name):
     reader, reader_address, shift, parser, parser_address, size = FORMATS[name]
     code = assemble("formats.s", READER=reader_address, PARSER=parser_address, SHIFT=shift)[".text"]
     require(PARSER_LEN + len(code) <= PARSER_MAX, "formats.s is too large")
-    atom_size, mp3, parse = (parser_address + PARSER_LEN + at for at in (0x18, 0x3E, 0x40))
+    atom_size, mp3, parse = (parser_address + PARSER_LEN + at for at in (0x24, 0x4A, 0x4C))
     last = reader_address + shift + 0x27C  # the call of the ID3v1 parser for MP3 files
     guard = assemble("guard.s", READER=reader_address, SHIFT=shift)[".text"]
     require(READER_LEN + len(guard) <= READER_MAX[name], "guard.s is too large")
@@ -235,10 +245,40 @@ def id3_edits(name, stock):
 
 
 def ape_edits(name, stock):
-    """{file offset: (stock bytes, new bytes)} that add ape.s to the APE parser."""
+    """{file offset: (stock bytes, new bytes)} that add ape.s and ape_name.s to the APE parser."""
     _, reader_address, shift, _, parser_address, _ = FORMATS[name]
-    code = assemble("ape.s", READER=reader_address, SHIFT=shift, APE=parser_address - 0x80000)[".text"]
-    return {APE[name] + start: (stock[APE[name] + start:APE[name] + end], code[start:end]) for start, end in ((0x1D6, 0x282), (0x3C8, 0x3E8))}
+    bank, size = APE[name]
+    symbols = {"READER": reader_address, "SHIFT": shift, "APE": parser_address - 0x80000}
+    code, names = (assemble(source, **symbols)[".text"] for source in ("ape.s", "ape_name.s"))
+    require(APE_LEN + len(names) <= PARSER_MAX, "ape_name.s is too large")
+    return {
+        **{bank + start: (stock[bank + start:bank + end], code[start:end]) for start, end in ((0x1D6, 0x282), (0x3C8, 0x3E8))},
+        size: (struct.pack("<I", APE_LEN), struct.pack("<I", APE_LEN + len(names))),
+        bank + APE_LEN: (bytes(len(names)), names),
+        bank + 0x2A8: (branch(0x2A8, 0x16E, link=True), branch(0x2A8, APE_LEN + APE_NAME, link=True)),
+        # Read the text of an item with the reader's function, which also finds what follows a long one.
+        bank + 0x2BA: (branch(0x2BA, 0, link=True), branch(symbols["APE"] + 0x2BA, reader_address + shift + 0x11A, link=True)),
+        # The album artist can come after the six fields that end the search: cmp r6, #6 to #255
+        bank + 0x336: (b"\x06\x2e", b"\xff\x2e"),
+    }
+
+
+def wma_edits(name, stock):
+    """{file offset: (stock bytes, new bytes)} that add wma.s and the name of the disc number to the WMA parser in playlist.ap."""
+    if name != "playlist.ap":
+        return {}
+    _, reader_address, shift, _, parser_address, _ = FORMATS[name]
+    address = parser_address - 0xA0000
+    disc = WMA_DISC_NAME.encode("utf-16-le")
+    code = assemble("wma.s", READER=reader_address, SHIFT=shift, WMA=address)[".text"]
+    end = WMA_LEN + len(code)
+    require(end + len(disc) <= PARSER_MAX, "wma.s is too large")
+    return {
+        0x202C: (struct.pack("<I", WMA_LEN), struct.pack("<I", end + len(disc))),
+        WMA + WMA_LEN: (bytes(len(code) + len(disc)), code + disc),
+        WMA + 0xEE: (stock[WMA + 0xEE:WMA + 0xF2], branch(0xEE, WMA_LEN, link=True)),
+        WMA + WMA_DISC: (bytes(8), struct.pack("<II", address + end, len(disc))),
+    }
 
 
 def ogg_edits(name, stock):
@@ -282,8 +322,10 @@ def patch(name, stock):
         title, utf8, genre = READERS[name]
         put(title, assemble("title.s")[".text"], TITLE_LEN)
         replace(utf8, *UTF8_BRANCH)
+        converter = utf8 - UTF8_TO_CONVERTER
+        replace(converter, stock[converter:converter + CONVERTER_LEN], assemble("utf8.s")[".text"].ljust(CONVERTER_LEN, b"\0"))
         replace(genre, b"XXX", b"TCO")
-        for offset, (old, new) in {**format_edits(name), **ogg_edits(name, stock), **id3_edits(name, stock), **ape_edits(name, stock)}.items():
+        for offset, (old, new) in {**format_edits(name), **ogg_edits(name, stock), **id3_edits(name, stock), **ape_edits(name, stock), **wma_edits(name, stock)}.items():
             replace(offset, old, new)
     if name in VOLUME:
         for offset, (old, new) in volume_edits(name).items():

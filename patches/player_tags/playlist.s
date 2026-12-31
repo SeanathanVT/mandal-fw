@@ -142,6 +142,7 @@ flush:
 	.equ ARTIST, 0x38
 	.equ OWNER_TEXT, 0x72		@ free until the genre is stored, see guard.s
 	.equ OWNER_SIZE, 26
+	.equ OWNER_ROOM, 23		@ 11 letters, all that fit as UTF-16, or 7 of three bytes in UTF-8
 	.equ OWNER, 0xfc		@ a number for the album artist, or 0. The library gets the first three bytes
 	.equ ALBUM_TEXT, 0x94		@ 58 bytes
 	.equ GENRE_TEXT, 0xce		@ 38 bytes
@@ -153,11 +154,11 @@ names:
 	push	{r0, r4, r5, r6, r7, lr}
 	ldr	r4, =RECORD_PTR
 	ldr	r4, [r4]
-	@ A number for the album artist, whose text gives way to the genre. UTF-16 has room for 11 letters, so take no more
+	@ A number for the album artist, whose text gives way to the genre. It is the same for each encoding of the text
 	movs	r7, #0
 	cbz	r0, 3f
 	add	r1, r4, #OWNER_TEXT
-	movs	r3, #11
+	movs	r3, #OWNER_ROOM
 	movs	r5, #1
 	ldrh	r0, [r1]
 	movw	r6, #0xfeff
@@ -166,13 +167,40 @@ names:
 	addeq	r1, #2
 	moveq	r5, #2
 2:	ldrb	r0, [r1]
+	movs	r6, #1			@ bytes of the letter in UTF-8
+	cmp	r5, #2
+	it	eq
+	ldrheq	r0, [r1]
 	cbz	r0, 3f
-	bic	r0, #0x20		@ small letters are capitals
+	beq	5f
+4:	ldrb	r2, [r1, #1]		@ of UTF-8, only the bits that UTF-16 has in its low byte count
+	lsr	ip, r2, #6
+	cmp	ip, #2
+	bne	6f
+	bfi	r2, r0, #6, #26
+	mov	r0, r2
+	adds	r1, #1
+	adds	r6, #1
+	b	4b
+5:	cmp	r0, #0x800
+	it	hs
+	movhs	r6, #3
+	lsrs	r2, r0, #10
+	cmp	r2, #0xd800 >> 10	@ the first half of a letter with two units: the second has its low byte
+	beq	7f
+	cmp	r2, #0xdc00 >> 10
+	it	eq
+	moveq	r6, #4
+6:	cmp	r6, #2
+	it	lo
+	movlo	r6, #2
+	subs	r3, r6
+	blo	3f
+	and	r0, #0xdf		@ small letters are capitals
 	add	r7, r7, r7, lsl #5
 	eors	r7, r0
-	add	r1, r5
-	subs	r3, #1
-	bne	2b
+7:	add	r1, r5
+	b	2b
 3:	str	r7, [r4, #OWNER]
 	add	r0, r4, #ARTIST
 	mov	r1, r0
@@ -234,7 +262,7 @@ copy:
 	.pool
 
 @ Copy the album artist from a comment of an Ogg or FLAC file. guard.s calls it. r0: the track text, r1: the comment, r2: its size
-	.org	0xc0
+	.org	0x104
 comment:
 	push	{r4, lr}
 	adr	r4, comment_name

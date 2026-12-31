@@ -28,7 +28,7 @@
 	.equ DISC_SIZE, 8
 	.equ OWNER, -26			@ the same for the album artist: free until names in playlist.s fills in the genre
 	.equ OWNER_SIZE, 26
-	.equ COMMENT, 0x18041770	@ comment in playlist.s
+	.equ COMMENT, 0x180417b4	@ comment in playlist.s
 	.equ GET_SIZE, 9
 	.equ MAX_READS, 0x4000		@ of 64 bytes at most, for a loop that stays inside the file
 
