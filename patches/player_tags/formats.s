@@ -17,6 +17,7 @@
 	.equ FIELDS, READER + 0x590	@ points to the pointers to title, artist, album, genre, spare, track, then their sizes
 	.equ SIZES, 0x18
 	.equ FIND_NAME, genre + 0x1e - 0x4e0
+	.equ ATOM_SIZE, genre - 0x4e0	@ returns the size at HEADER
 	.equ FROM_UTF8, genre + 0x400f2 - 0x4e0	@ r0: {size, destination}, r1: length, r2: text
 	.equ ID3_V2_2, genre - 0xc0000 + 0x66 - 0x4e0	@ r0: end
 	.equ ID3_V2_3, genre - 0xc0000 + 0x53c - 0x4e0	@ tag in id3.s. r0: end, r1: version
@@ -40,8 +41,31 @@ genre:
 	strb	r2, [r0, #2]
 1:	b.w	FIND_NAME
 
-@ Replaces the call of the parser. r1: the file kind. Returns 1 if the file was read.
+@ Replaces the call of ATOM_SIZE for the atoms of the file. A size of 1 means that 64 bits follow the name.
 	.org	0x18
+atom_size:
+	push	{lr}
+	bl	ATOM_SIZE
+	cmp	r0, #1
+	bne	1f
+	ldr	r0, =HEADER
+	movs	r1, #8
+	bl	READ
+	ldr	r0, =HEADER
+	ldrd	r1, r0, [r0]
+	rev	r0, r0
+	subs	r0, #8			@ the caller takes off the other 8 bytes
+	it	lo
+	movlo	r0, #0
+	cbz	r1, 1f
+	movs	r0, #0			@ over 4 GB
+1:	pop	{pc}
+
+@ Replaces the call of the ID3v1 parser for MP3 files. The APE parser calls that one, too.
+	.org	0x3e
+mp3:
+	movs	r1, #APE
+@ Replaces the call of the parser. r1: the file kind. Returns 1 if the file was read.
 parse:
 	cmp	r1, #WAV
 	bhs	1f
@@ -60,6 +84,8 @@ parse:
 	ldr	r2, =PARSERS
 	ldr	r2, [r2, r4, lsl #2]
 	bl	START
+	cmp	r0, #2
+	beq	done			@ an ID3v1 tag, not in UTF-8
 	mov	r8, r0
 	movs	r4, #0			@ their texts are UTF-8, which the reader takes for the menu language's code page
 1:	adds	r0, r6, r4

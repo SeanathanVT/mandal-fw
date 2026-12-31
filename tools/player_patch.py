@@ -60,7 +60,8 @@ OGG_LEN = 0x270
 # {app: (file offsets of the ID3v1 and the ID3v2 parser's bank, file offset of the size of the second)}
 ID3 = {"mengine.ap": (0x12400, 0x12C00, 0x20D4), "music.ap": (0x35000, 0x35800, 0x20C8), "playlist.ap": (0x19000, 0x19800, 0x2020), "mainmenu.AP": (0x20800, 0x21000, 0x2140)}
 ID3_LEN = 0x53C
-ID3_ENTRIES = (0, 0x44, 0xB0, 0x178)  # of tag, frame, utf16 and skip in id3.s
+APE = {"mengine.ap": 0x13C00, "music.ap": 0x36800, "playlist.ap": 0x1A800, "mainmenu.AP": 0x22000}  # file offset of the APE parser's bank
+ID3_ENTRIES = (0, 0x44, 0xB8, 0x180)  # of tag, frame, utf16 and skip in id3.s
 READER_LEN = 0x598
 READER_MAX = {"mengine.ap": 0x6E0, "music.ap": 0x714, "playlist.ap": 0x714, "mainmenu.AP": 0x714}  # as PARSER_MAX, for the reader's bank
 # {app: (file offset and address of the volume button code, address of the function that sets the volume, file offset of the slider's call)}
@@ -96,9 +97,11 @@ CODE = {
 
 
 def branch(start, end, link=False):
-    """Thumb-2 b.w or bl between two offsets, for distances below 4 MB."""
+    """Thumb-2 b.w or bl between two offsets, for distances below 16 MB."""
     distance = end - start - 4
-    return struct.pack("<HH", 0xF000 | (distance < 0) << 10 | distance >> 12 & 0x3FF, (0xF800 if link else 0xB800) | distance >> 1 & 0x7FF)
+    far = (distance >> 23 ^ distance >> 24) & 1, (distance >> 22 ^ distance >> 24) & 1
+    return struct.pack("<HH", 0xF000 | (distance < 0) << 10 | distance >> 12 & 0x3FF,
+                       (0xF800 if link else 0xB800) ^ far[0] << 13 ^ far[1] << 11 | distance >> 1 & 0x7FF)
 
 
 # {app: {file offset: (stock bytes, new bytes)}}
@@ -178,7 +181,8 @@ def format_edits(name):
     reader, reader_address, shift, parser, parser_address, size = FORMATS[name]
     code = assemble("formats.s", READER=reader_address, PARSER=parser_address, SHIFT=shift)[".text"]
     require(PARSER_LEN + len(code) <= PARSER_MAX, "formats.s is too large")
-    entry = parser_address + PARSER_LEN + 0x18
+    atom_size, mp3, parse = (parser_address + PARSER_LEN + at for at in (0x18, 0x3E, 0x40))
+    last = reader_address + shift + 0x27C  # the call of the ID3v1 parser for MP3 files
     guard = assemble("guard.s", READER=reader_address, SHIFT=shift)[".text"]
     require(READER_LEN + len(guard) <= READER_MAX[name], "guard.s is too large")
     call, read = shift + 0xCC, shift + 0x11A
@@ -191,7 +195,9 @@ def format_edits(name):
         reader + read: (bytes.fromhex("2de9f843"), branch(read, READER_LEN + 0x40)),
         GUARD[name]: (struct.pack("<I", READER_LEN), struct.pack("<I", READER_LEN + len(guard))),
         reader + READER_LEN: (bytes(len(guard)), guard),
-        reader + shift + 0x2A4: (struct.pack("<I", reader_address + 0x314), struct.pack("<I", entry | 1)),
+        reader + shift + 0x2A4: (struct.pack("<I", reader_address + 0x314), struct.pack("<I", parse | 1)),
+        reader + shift + 0x27C: (branch(last, parser_address - 0xE0000 + 0x5E, link=True), branch(last, mp3, link=True)),
+        parser + 0x304: (branch(0x304, 0, link=True), branch(parser_address + 0x304, atom_size, link=True)),
         # A count that nothing reads follows the reader's 64-byte line buffer. Kept at 0, it ends a longer line there.
         **dict.fromkeys((reader + shift + at for at in (0x50, 0x84, 0x9A)), (b"\x40\x1c", b"\x00\x1c")),
         # The FLAC parser looks for the comments in the first 256 MB, not 2 MB: cmp.w r0, #0x200000 to #0x10000000
@@ -208,6 +214,10 @@ def id3_edits(name, stock):
     require(ID3_LEN + len(code) <= PARSER_MAX, "id3.s is too large")
     tag, frame, utf16, skip = (ID3_LEN + at for at in ID3_ENTRIES)
     calls = {
+        0x70: bytes.fromhex("50e0"),  # b to start in id3v2_2.s
+        0xCA: bytes.fromhex("3546"),  # as at 0x268: uxtb r5, r6 to mov
+        0x104: assemble("id3v2_2.s")[".text"],
+        **{at: branch(at, skip, link=True) for at in (0x17C, 0x186)},
         0x1E2: branch(0x1E2, frame, link=True) + bytes.fromhex("1de0"),  # and b to 0x224
         0x268: bytes.fromhex("2e46"),  # the size of a text is not one byte: uxtb r6, r5 to mov
         # ldrb r0, [r4, #10]; subs r0, #1; cmp r0, #1; bhi to 0x2f2; bl utf16; b to 0x3b4
@@ -222,6 +232,13 @@ def id3_edits(name, stock):
         v2 + ID3_LEN: (bytes(len(code)), code),
         **{v2 + at: (stock[v2 + at:v2 + at + len(new)], new) for at, new in calls.items()},
     }
+
+
+def ape_edits(name, stock):
+    """{file offset: (stock bytes, new bytes)} that add ape.s to the APE parser."""
+    _, reader_address, shift, _, parser_address, _ = FORMATS[name]
+    code = assemble("ape.s", READER=reader_address, SHIFT=shift, APE=parser_address - 0x80000)[".text"]
+    return {APE[name] + start: (stock[APE[name] + start:APE[name] + end], code[start:end]) for start, end in ((0x1D6, 0x282), (0x3C8, 0x3E8))}
 
 
 def ogg_edits(name, stock):
@@ -266,7 +283,7 @@ def patch(name, stock):
         put(title, assemble("title.s")[".text"], TITLE_LEN)
         replace(utf8, *UTF8_BRANCH)
         replace(genre, b"XXX", b"TCO")
-        for offset, (old, new) in {**format_edits(name), **ogg_edits(name, stock), **id3_edits(name, stock)}.items():
+        for offset, (old, new) in {**format_edits(name), **ogg_edits(name, stock), **id3_edits(name, stock), **ape_edits(name, stock)}.items():
             replace(offset, old, new)
     if name in VOLUME:
         for offset, (old, new) in volume_edits(name).items():

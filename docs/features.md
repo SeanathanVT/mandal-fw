@@ -16,11 +16,14 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Verified on device |
 | Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters, or 17 of a genre. Names with accents or non-English letters can still end after 12 | Verified on device |
 | Similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990" | One entry for all names with the same first 8 letters | One entry for each name | Verified on device |
-| Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Compilations stay whole. Not in WMA and APE files | Emulator only |
+| Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Compilations stay whole. Not in WMA files or from APE tags | Emulator only |
 | Track and disc numbers in Ogg files | Not read | Read from the file | Emulator only |
 | FLAC and Ogg files with long lyrics or a large cover in their tags | Tags stored after them can be missing | Read from the file | Emulator only |
 | Some Ogg files, about 1 in 255 | All tags are missing | Read from the file | Emulator only |
-| MP3 files with less common ID3 tags: big-endian or unsynchronised text, and some ID3v2.4 options | All tags are missing | Read from the file | Emulator only |
+| MP3 files with less common ID3 tags: big-endian or unsynchronised text, and some ID3v2.4 options | Some or all tags are missing | Read from the file | Emulator only |
+| MP3 files with APE tags and no ID3v2 tags | Not read | Read from the file | Emulator only |
+| APE files that also have an ID3v1 tag | Names end after 30 letters | The full names from the APE tag | Emulator only |
+| M4A files with a 64-bit sound size before the tags | All tags are missing | Read from the file | Emulator only |
 | MP3 files with old ID3v1 tags | Full fields run on into the next one, and a long comment can give a wrong track number | Shown correctly | Emulator only |
 | Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Verified on device |
 | Genre in M4A files | Often missing | Read from the file | Verified on device |

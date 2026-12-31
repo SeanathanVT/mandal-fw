@@ -87,6 +87,8 @@ get_size:
 	uxtb	r1, r1
 	cmp	r1, #4
 	bne	1f
+	tst	r0, #0x80808080		@ some programs write the sizes of v2.4 as in v2.3
+	bne	1f
 	and	r1, r0, #0x7f		@ 7 bits in each byte
 	ubfx	r2, r0, #8, #7
 	orr	r1, r1, r2, lsl #7
@@ -94,11 +96,13 @@ get_size:
 	orr	r1, r1, r2, lsl #14
 	ubfx	r2, r0, #24, #7
 	orr	r0, r1, r2, lsl #21
-1:	bx	lr
+	bx	lr
+1:	bic	r0, #0x80000000		@ the parser compares sizes as signed numbers
+	bx	lr
 
 @ Read a UTF-16 text and go to the end of the frame. r4: LINE, r5: bytes left in the frame, sl: version
 @ r6: destination, r7: room, r8: whether the text is big-endian, r9: the byte before
-	.org	0xb0
+	.org	0xb8
 utf16:
 	push	{r8, r9, lr}
 	ldr	r0, =TARGET
@@ -181,7 +185,7 @@ byte:
 3:	pop	{pc}
 
 @ Replaces the calls of SEEK. r0: distance, which does not count the added zeros in v2.3
-	.org	0x178
+	.org	0x180
 skip:
 	cmp	sl, #UNSYNCHRONISED | 3
 	beq	1f
