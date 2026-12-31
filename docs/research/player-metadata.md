@@ -79,6 +79,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
 | `playlist.ap` | `0x4328`, `0x4694`, `0x820` | The last block of track numbers is written too, so libraries of over 2,048 songs sort correctly |
 | `playlist.ap` | `0x4254`-`0x426c`, `0x41b6`, `0x46b0`, `0x820` | The lists show [up to 27 letters](#text-limits) of an artist, album or genre |
+| `playlist.ap` | `0x5020`, `0x5128`, `0x526c`, `0x55e0`, `0x838` | The lists keep [similar names](#similar-names) apart |
 | `playlist.ap` | `0x41aa` | The scan reads the tags of WAV files |
 | all four | `0x154e0`, `0x380e0`, `0x1c0e0`, `0x238e0` | [Tags of WAV files, M4A genres as text, and accents in Ogg and APE](#wav-m4a-ogg-and-ape) (496 bytes) |
 | all four | `0x211c`, `0x2110`, `0x2068`, `0x2188` | The size of the bank with that code |
@@ -238,12 +239,30 @@ freeze the stock reader in the emulator. The texts found so far stay, and the fi
 
 **Confirmed** (`fat16n.drv`, `fat32n.drv`, `exfatn.drv`): a seek past the end of a file fails and leaves the position as it is. The emulator does the same.
 
-### Possible improvement
+### Similar names
 
-**Confirmed** (prototype in the emulator, not in the patch): similar names can be kept apart, with no merged and no divided album in random libraries of up to
-2,060 songs. It needs about 700 bytes in `playlist.ap` and up to one more read per song in groups of similar names. Accented names in UTF-16 are still
-compared by 12 letters, and an album tagged `[Disc 1]` and `[Disc 2]` splits in two. The artist must not become part of the comparison, because
-that would divide compilations.
+Stock sorts and groups each list by a key of 8 letters. `similar` in [`playlist.s`](../../patches/player_tags/playlist.s) runs after the sorts by album, artist and
+genre. For songs with the same key, it reads the whole name back from the library file, sorts them by it, and gives each name its own key.
+The next stock step only checks whether two keys are equal.
+
+- The library file is open for reading and writing at that point. **Confirmed** (code read): stock reads, seeks and writes with the same open mode (`0x180e12ec`).
+- Going back to the end of the written part is a seek inside the file. **Confirmed** (code read): stock creates it with 3,000 sectors before the scan (`0x180e1130`), and its own
+  scan of M3U playlists also reads back, seeks forward and goes on writing (bank `0x188a1800`).
+- The 8 KB at `0x126000` are free then, because the next step (`0x1c4021f8`) fills them with its result. **Confirmed** (emulator): random bytes there change nothing.
+- Case is ignored, as in stock. The key and the names go through the same conversion to the menu's code page.
+- Up to 250 names can share 8 letters. The names after those share one entry.
+- An album stays one entry if its artists differ, so compilations stay whole. Two albums with the same name by different artists are one entry too.
+- An album whose name ends in `[Disc 1]` and `[Disc 2]` is two entries. The disc tag keeps the discs in one.
+- An album is divided if some of its files store an accented name of over 12 letters in UTF-16 and others in one-byte text, because the [lengths](#text-limits) differ.
+
+**Confirmed** (emulator): in six random libraries of 40 to 1,100 songs in five tag formats, and in one of 2,060 songs, each name has one entry, tracks are in order, and
+the song records are the same as without this change.
+
+**Confirmed** (spare unit, 2026-12-31, human test): 13 test songs whose album, artist and genre names mostly start with the same 8 letters are listed as six albums, in track order.
+The artist and genre lists are right too. The headphone jack, the built-in speaker and Bluetooth song info still work.
+
+**Not measured:** the exact scan time. The scan reads one more sector for each song in a group of similar names, in each of the three lists. On the spare unit, the
+difference was not noticeable (human test). A library with thousands of similar names is untested.
 
 ## Text limits
 

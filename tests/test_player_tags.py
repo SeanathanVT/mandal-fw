@@ -174,6 +174,7 @@ class Player:
 
     def __init__(self, app, image):
         self.app, self.image, self.name, self.data, self.pos = app, image, "", b"", 0
+        self.code_page = "cp1252"
         self.hooks, self.loaded = {}, {}
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         code, code_len, code_at, data, data_len, data_at = struct.unpack_from("<6I", image, 8)
@@ -241,10 +242,10 @@ class Player:
             self._file_system(struct.unpack("<I", uc.mem_read(uc.reg_read(UC_ARM_REG_SP), 4))[0], b, c)
         elif number == 6 and d == 0x1A:  # UTF-16 to the code page of the menu language
             text = bytes(uc.mem_read(a, b // 2 * 2)).decode("utf-16-le", "replace").split("\0")[0]
-            uc.mem_write(a, text.encode("cp1252", "replace") + b"\0")
+            uc.mem_write(a, text.encode(self.code_page, "replace") + b"\0")
             self.ret(1)
         elif number == 6 and d == 0x1B:  # and back
-            uc.mem_write(a, bytes(uc.mem_read(b, c)).split(b"\0")[0].decode("cp1252").encode("utf-16-le"))
+            uc.mem_write(a, bytes(uc.mem_read(b, c)).split(b"\0")[0].decode(self.code_page).encode("utf-16-le"))
             self.ret(1)
         elif number == 0x10 and d == 0xB:  # debug print
             self.ret()
@@ -274,7 +275,7 @@ class Player:
             self.pos = target
         elif function == 0xD:  # a read stops at the end of the file and leaves the rest of the buffer
             chunk = self.data[self.pos:self.pos + c]
-            self.uc.mem_write(b, chunk)
+            self.uc.mem_write(b, bytes(chunk))
             self.pos += len(chunk)
             self.ret(len(chunk))
             return
@@ -292,7 +293,9 @@ class Player:
 
     def scan(self, files):
         """(records, album order, album number per song) for (name, extension, data) files."""
-        library, queue = bytearray(), iter(files)
+        library, queue = bytearray(512), iter(files)  # the header comes first
+        self.uc.mem_write(0x200092, struct.pack("<H", 1))
+        self.uc.mem_write(0x2000A0, struct.pack("<H", 1))
 
         def next_file():
             entry = next(queue, None)
@@ -305,7 +308,10 @@ class Player:
         def write_sectors():
             address, length, *_ = self.args()
             count = (length + 511) // 512
+            assert self.data is not library or self.pos == len(library), "the library is written at %#x" % self.pos
             library.extend(self.uc.mem_read(address, count * 512))
+            if self.data is library:
+                self.pos = len(library)
             self.uc.mem_write(0x200092, struct.pack("<H", self.u16(0x200092) + count))
             self.ret(1)
 
@@ -316,14 +322,18 @@ class Player:
 
         self.hooks = {0x110220: self.ret, 0x110628: next_file, 0x1102AC: write_sectors,
                       0x110720: copy_sectors, 0x110740: copy_sectors}
-        for step in (0x18021398, 0x18021400, 0x18041234, 0x180813D4):  # clear, set up, read files, sort
+        for step in (0x18021398, 0x18021400, 0x18041234):  # clear, set up, read files
             self.call(step)
+        self.data, self.pos = library, len(library)
+        self.call(0x180813D4)  # sort
 
         def index(table):
-            return struct.unpack_from("<%dH" % len(files), library, 512 * self.u16(table + 2))
+            return struct.unpack_from("<%dH" % len(files), library, 512 * self.u16(table))
 
-        records = [bytes(library[256 * i:256 * i + 256]) for i in range(len(files))]
-        return records, index(0x200260), index(0x200278)
+        # Song order and group number of each song, by album, artist and genre
+        self.lists = {field: (index(0x200260 + at), index(0x200278 + at)) for field, at in (("album", 2), ("artist", 4), ("genre", 6))}
+        records = [bytes(library[512 + 256 * i:768 + 256 * i]) for i in range(len(files))]
+        return records, *self.lists["album"]
 
 
 @unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
@@ -617,26 +627,99 @@ class TestLibrary(unittest.TestCase):
                     for i in range(60)]
             files = [("x", extension, make(t)) for t in tags]
             with self.subTest(extension=extension):
-                long, short = Player("playlist.ap", PATCHED_APPS["playlist.ap"]), Player("playlist.ap", self.without_long_names())
+                long, short = (Player("playlist.ap", self.stock_parts(*parts)) for parts in ((self.SIMILAR,), (self.SIMILAR, self.LONG)))
                 (a, *orders), (b, *stock_orders) = long.scan(files), short.scan(files)
                 self.assertEqual(orders, stock_orders)
                 self.assertEqual([r[:0x38] + r[0x8C:] for r in a], [r[:0x38] + r[0x8C:] for r in b])
                 self.assertNotEqual(a, b)
 
+    LONG = (0x4254, 0x4270), (0x41B6, 0x41BA)  # the sizes of the fields, and the call to names in playlist.s
+    SIMILAR = (0x5020, 0x5024), (0x5128, 0x512C), (0x526C, 0x5270)  # the calls to similar in playlist.s
+
     @staticmethod
-    def without_long_names():
-        """The patched app with the stock field sizes and without the call to names in playlist.s."""
+    def stock_parts(*parts):
+        """The patched app with some places as in stock."""
         image = bytearray(PATCHED_APPS["playlist.ap"])
-        for start, end in ((0x4254, 0x4270), (0x41B6, 0x41BA)):
+        for start, end in (span for part in parts for span in part):
             image[start:end] = STOCK_APPS["playlist.ap"][start:end]
         return bytes(image)
+
+    def lists(self, names, make=lambda t: id3(3, 0, t), extension="MP3", image=None):
+        """{field: (song order, group of each song)} for songs whose album, artist and genre have the same name."""
+        player = Player("playlist.ap", image or PATCHED_APPS["playlist.ap"])
+        player.scan([("x", extension, make({"title": "T%03d" % i, "track": str(i % 99 + 1), "artist": n, "album": n, "genre": n}))
+                     for i, n in enumerate(names)])
+        return player.lists
+
+    def test_similar_names_stay_apart(self):
+        names = ["Greatest Hits 1990", "Greatest Hits 1980", "GREATEST HITS 1990", "Greatest", "Great", "Greatest Hits 1980", "Greatest Love",
+                 "Greatest Hits 1990", "Great", "Zed", "Abba"]
+        for make, extension in self.WIDE + self.NARROW:
+            with self.subTest(extension=extension):
+                lists = self.lists(names, make, extension)
+                for field in ("album", "artist", "genre")[:2 if make is wma else 3]:
+                    order, groups = lists[field]
+                    self.assertEqual(order[:2] + order[-1:], (10, 4, 9))
+                    self.assertEqual([names[i].upper() for i in order], sorted(n.upper() for n in names))
+                    self.assertEqual(groups, tuple(sorted({n.upper() for n in names}).index(n.upper()) for n in names))
+                    if field == "album":
+                        self.assertEqual(order, (10, 4, 8, 3, 1, 5, 0, 2, 7, 6, 9))
+        self.assertEqual(len(set(self.lists(names, image=STOCK_APPS["playlist.ap"])["album"][1])), 4)
+
+    def test_similar_accented_names_stay_apart(self):
+        names = ["Motörhead 1", "Motörhead 2", "Motörhead 1", "Кино и ты 1", "Кино и ты 2"]
+        for encoding in (0, 1):
+            files = names[:3] if encoding == 0 else names
+            groups = self.lists(files, lambda t: id3(3 + (encoding == 0), encoding, t))["album"][1]
+            self.assertEqual(groups[0], groups[2])
+            self.assertNotEqual(groups[0], groups[1])
+
+    def test_similar_names_in_other_menu_languages(self):
+        for code_page, first, second in (("gbk", "周杰伦的精选二一", "周杰伦的精选一二"), ("shift_jis", "宇多田ヒカル一", "宇多田ヒカル二"),
+                                         ("cp949", "방탄소년단나하", "방탄소년단하나"), ("cp1251", "Кинопесни б", "Кинопесни в")):
+            for apps, groups in ((STOCK_APPS, (0, 0, 0)), (PATCHED_APPS, (0, 1, 0))):
+                with self.subTest(code_page, patched=apps is PATCHED_APPS):
+                    player = Player("playlist.ap", apps["playlist.ap"])
+                    player.code_page = code_page
+                    player.scan([("x", "MP3", id3(3, 1, {"title": "T%d" % i, "album": name})) for i, name in enumerate((first, second, first))])
+                    self.assertEqual(player.lists["album"][1], groups)
+
+    def test_random_libraries_with_similar_names(self):
+        """Each name is one group, in track order. A library without similar names stays as it was."""
+        rng = random.Random(2)
+        words = ["Greatest Hits", "The Best Of", "The Beatles", "Symphony No.", "A", "Greatest"]
+        kinds = [self.NARROW[0], self.NARROW[2], *self.WIDE[:3]]  # those with a track number
+        for _ in range(3):
+            names = [" ".join((rng.choice(words), rng.choice(["", "1", "2", "12", "B"]))).strip() for _ in range(150)]
+            player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
+            files = []
+            for i, name in enumerate(names):
+                make, extension = rng.choice(kinds)
+                files.append(("%03d" % i, extension, make(dict(TAGS, title="T%03d" % i, album=name, artist=name, track=str(i % 20 + 1)))))
+            player.scan(files)
+            for field in ("album", "artist"):
+                order, groups = player.lists[field]
+                self.assertEqual(sorted(order), list(range(150)))
+                self.assertEqual(groups, tuple(sorted({n.upper() for n in names}).index(n.upper()) for n in names))
+            order = player.lists["album"][0]
+            self.assertEqual(order, tuple(sorted(range(150), key=lambda i: (names[i].upper(), i % 20, i))))
+        names = [rng.choice(["Abba", "Harvest Moon", "Zed", "Blue", "Unplugged in New York"]) for _ in range(60)]
+        self.assertEqual(self.lists(names), self.lists(names, image=self.stock_parts(self.SIMILAR)))
+
+    def test_too_many_similar_names(self):
+        """The names after the first 250 share the last group."""
+        names = ["Symphony %03d" % (i * 7 % 260) for i in range(260)]
+        order, groups = self.lists(names)["album"]
+        self.assertEqual([len(set(groups[:250])), len(set(groups[250:])), len(set(groups))], [250, 1, 251])
+        self.assertEqual([names[i] for i in order[:250]], sorted(names[:250]))
 
     def test_track_order_in_a_large_library(self):
         """The track numbers are stored in blocks of 2,048 songs."""
         def misplaced(apps):
-            files = [("%04d" % i, "MP3", id3(3, 0, {"title": "T%04d" % i, "artist": "Q", "album": "A%05d" % (i // 10), "track": str(10 - i % 10)}))
-                     for i in range(2060)]
-            order = self.scan(files, apps)[1]
+            files = [("%04d" % i, "MP3", id3(3, 0, {"title": "T%04d" % i, "artist": "Q", "album": ("A%05d" if i < 2000 else "Greatest %d") % (i // 10),
+                                                    "track": str(10 - i % 10)})) for i in range(2060)]
+            _, order, albums = self.scan(files, apps)
+            self.assertEqual(albums, tuple(i // 10 for i in range(2060)))
             return {a // 10 for a, b in zip(order, order[1:]) if a // 10 == b // 10 and a < b}
 
         self.assertEqual(misplaced(PATCHED_APPS), set())

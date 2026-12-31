@@ -30,7 +30,7 @@ These work on the test unit. The full list, compared with stock, and what is sti
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
-- Albums with similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990", are listed as one album, as in stock.
+- Albums with the same name by different artists are listed as one album, as in stock.
 
 ## Install
 
