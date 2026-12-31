@@ -140,6 +140,9 @@ flush:
 @ The reader has more room for the artist, album and genre than the record: at ARTIST, and in the part of the record that is
 @ filled in after the reader returns. Shorten them into the record. r0: the result of the reader
 	.equ ARTIST, 0x38
+	.equ OWNER_TEXT, 0x72		@ free until the genre is stored, see guard.s
+	.equ OWNER_SIZE, 26
+	.equ OWNER, 0xfc		@ a number for the album artist, or 0. The library gets the first three bytes
 	.equ ALBUM_TEXT, 0x94		@ 58 bytes
 	.equ GENRE_TEXT, 0xce		@ 38 bytes
 	.equ NAME_LEN, 28
@@ -150,6 +153,27 @@ names:
 	push	{r0, r4, r5, r6, r7, lr}
 	ldr	r4, =RECORD_PTR
 	ldr	r4, [r4]
+	@ A number for the album artist, whose text gives way to the genre. UTF-16 has room for 11 letters, so take no more
+	movs	r7, #0
+	cbz	r0, 3f
+	add	r1, r4, #OWNER_TEXT
+	movs	r3, #11
+	movs	r5, #1
+	ldrh	r0, [r1]
+	movw	r6, #0xfeff
+	cmp	r0, r6
+	itt	eq
+	addeq	r1, #2
+	moveq	r5, #2
+2:	ldrb	r0, [r1]
+	cbz	r0, 3f
+	bic	r0, #0x20		@ small letters are capitals
+	add	r7, r7, r7, lsl #5
+	eors	r7, r0
+	add	r1, r5
+	subs	r3, #1
+	bne	2b
+3:	str	r7, [r4, #OWNER]
 	add	r0, r4, #ARTIST
 	mov	r1, r0
 	bl	name
@@ -209,8 +233,39 @@ copy:
 	bx	lr
 	.pool
 
+@ Copy the album artist from a comment of an Ogg or FLAC file. guard.s calls it. r0: the track text, r1: the comment, r2: its size
+	.org	0xc0
+comment:
+	push	{r4, lr}
+	adr	r4, comment_name
+1:	subs	r2, #1
+	bls	3f
+	ldrb	r3, [r1], #1
+	ands	r3, #~0x20		@ a space or a small letter
+	beq	1b
+	ldrb	ip, [r4], #1
+	cmp	r3, ip
+	bne	3f
+	cmp	r3, #'=' & ~0x20
+	bne	1b
+	subs	r0, #TRACK_TEXT - OWNER_TEXT
+	cmp	r2, #OWNER_SIZE - 1
+	it	hi
+	movhi	r2, #OWNER_SIZE - 1
+2:	ldrb	r3, [r1], #1
+	strb	r3, [r0], #1
+	subs	r2, #1
+	bne	2b
+	strb	r2, [r0]
+3:	pop	{r4, pc}
+	.balign	4
+comment_name:
+	.ascii	"ALBUMARTIST"
+	.byte	'=' & ~0x20
+
 @ Stock sorts and groups albums, artists and genres by the first 8 letters. After each of these sorts, sort the songs with the
-@ same 8 letters by the whole name, and give them new keys. The code after the call only checks whether two keys are equal.
+@ same 8 letters by the whole name, and albums with one name by the number of the album artist. Give them new keys. The code
+@ after the call only checks whether two keys are equal.
 @ r4: address of the keys, 8 bytes for each song
 	.equ STATE, 0x200090		@ and the offsets of the scan's variables
 	.equ CODE_PAGE, 0x01
@@ -222,12 +277,14 @@ copy:
 	.equ ORDER, 0x5c		@ points to the sorted song numbers
 	.equ SECTOR, 0x126000		@ 8 KB for the result of the next step, unused until then
 	.equ NAMES, 512			@ from SECTOR
-	@ shortcut: 250 names with the same 8 letters, and the others share one entry. More needs other memory
-	.equ MAX_NAMES, 250
+	.equ ENTRY, 32			@ a name, and the number of the album artist
+	@ shortcut: 239 names with the same 8 letters, and the others share one entry. More needs other memory
+	.equ MAX_NAMES, 239
+	.equ ALBUM, 0x54
 	.section .p180815e0, "ax"
 	.balign	4
 similar:
-	movs	r2, #0x54		@ album
+	movs	r2, #ALBUM
 	b	1f
 	movs	r2, #ARTIST
 	b	1f
@@ -265,8 +322,10 @@ group:
 	ldrh	r0, [r4, r6, lsl #1]
 	add	r0, r5, r0, lsl #3
 	ldrb	r0, [r0, #7]
-	cmp	r0, #0			@ the key holds the whole name
-	beq	group
+	cbnz	r0, 1f
+	cmp	r10, #ALBUM
+	bne	group			@ the key holds the whole name
+1:
 
 	mov	r9, #0
 	mov	r8, r6
@@ -286,11 +345,16 @@ read:
 	and	r1, r3, #1
 	add	r1, r10, r1, lsl #8
 	add	r1, r11
-	movs	r3, #NAME_LEN
-	mla	r0, r9, r3, r11
+	add	r0, r11, r9, lsl #5
 	add	r0, r0, #NAMES
 	str	r0, [sp, #8]
-	subs	r3, #1
+	ldr	r3, [r1, #OWNER - ALBUM]
+	lsls	r3, r3, #8
+	cmp	r10, #ALBUM
+	it	ne
+	movne	r3, #0
+	str	r3, [r0, #NAME_LEN]
+	movs	r3, #NAME_LEN - 1
 	ldr	r2, =STATE
 	ldrb	r2, [r2, #CODE_PAGE]
 	ldr	r12, =0x1880190d
@@ -318,7 +382,20 @@ read:
 	mov	r1, r9
 	bl	compare
 	beq	3f
-	add	r12, #1
+	@ Only the album artists differ if the comparison got that far. A song without one joins the first album of its name
+	subs	r0, #1
+	and	r2, r0, #NAME_LEN
+	cmp	r2, #NAME_LEN
+	bne	4f
+	bic	r0, #3
+	ldr	r2, [r0]
+	ldr	r3, [sp, #8]
+	ldr	r3, [r3, #NAME_LEN]
+	cbz	r3, 3f
+	cbnz	r2, 4f
+	str	r3, [r0]
+	b	3f
+4:	add	r12, #1
 	b	1b
 2:	cmp	r9, #MAX_NAMES
 	it	lo
@@ -343,7 +420,7 @@ read:
 
 	@ Replace the number of the name by its place in the alphabet, in two digits
 	movs	r0, #0xff
-	movw	r1, #NAMES + NAME_LEN * MAX_NAMES
+	movw	r1, #NAMES + ENTRY * MAX_NAMES
 	strb	r0, [r11, r1]		@ the names without a number come last
 	mov	r8, r6
 place:
@@ -400,18 +477,17 @@ file:
 	ldr	r12, =0x11043f		@ the file system call
 	bx	r12
 
-@ Compare names number r0 and r1. Keeps r4 to r12
+@ Compare entries number r0 and r1. Returns r0: behind the last byte compared. Keeps r4 to r12
 compare:
-	movs	r2, #NAME_LEN
-	mla	r0, r0, r2, r11
-	mla	r1, r1, r2, r11
+	add	r0, r11, r0, lsl #5
+	add	r1, r11, r1, lsl #5
 	add	r0, r0, #NAMES
 	add	r1, r1, #NAMES
 1:	ldrb	r2, [r0], #1
 	ldrb	r3, [r1], #1
 	cmp	r2, r3
 	bne	2f
-	cmp	r2, #0
+	tst	r0, #ENTRY - 1		@ keeps the carry flag
 	bne	1b
 2:	bx	lr
 	.pool

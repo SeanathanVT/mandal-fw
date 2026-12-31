@@ -64,7 +64,7 @@ def synchsafe(n):
 
 
 def id3(version, encoding, tags):
-    ids = {"title": "TT2 TIT2", "artist": "TP1 TPE1", "album": "TAL TALB", "track": "TRK TRCK", "disc": "TPA TPOS", "genre": "TCO TCON"}
+    ids = {"title": "TT2 TIT2", "artist": "TP1 TPE1", "album": "TAL TALB", "track": "TRK TRCK", "disc": "TPA TPOS", "genre": "TCO TCON", "owner": "TP2 TPE2"}
     codec = ("latin1", "utf-16", "utf-16-be", "utf-8")[encoding]
     body = b""
     for key, text in tags.items():
@@ -82,7 +82,7 @@ def id3v1(tags):
 
 
 def comments(tags):
-    names = {"track": "TRACKNUMBER", "disc": "DISCNUMBER"}
+    names = {"track": "TRACKNUMBER", "disc": "DISCNUMBER", "owner": "ALBUMARTIST"}
     lines = [("%s=%s" % (names.get(k, k), v.split("/")[0])).encode() for k, v in tags.items()]
     return struct.pack("<I4sI", 4, b"test", len(lines)) + b"".join(struct.pack("<I", len(x)) + x for x in lines)
 
@@ -113,7 +113,7 @@ def mp4(tags):
     def atom(name, data):
         return struct.pack(">I", len(data) + 8) + name + data
 
-    names = {"title": b"\xa9nam", "artist": b"\xa9ART", "album": b"\xa9alb"}
+    names = {"title": b"\xa9nam", "artist": b"\xa9ART", "album": b"\xa9alb", "owner": b"aART"}
     items = b"".join(atom(names[k], atom(b"data", struct.pack(">II", 1, 0) + v.encode())) for k, v in tags.items() if k in names)
     if "track" in tags:
         number = int(tags["track"].split("/")[0])
@@ -707,11 +707,81 @@ class TestLibrary(unittest.TestCase):
         self.assertEqual(self.lists(names), self.lists(names, image=self.stock_parts(self.SIMILAR)))
 
     def test_too_many_similar_names(self):
-        """The names after the first 250 share the last group."""
+        """The names after the first 239 share the last group."""
         names = ["Symphony %03d" % (i * 7 % 260) for i in range(260)]
         order, groups = self.lists(names)["album"]
-        self.assertEqual([len(set(groups[:250])), len(set(groups[250:])), len(set(groups))], [250, 1, 251])
-        self.assertEqual([names[i] for i in order[:250]], sorted(names[:250]))
+        self.assertEqual([len(set(groups[:239])), len(set(groups[239:])), len(set(groups))], [239, 1, 240])
+        self.assertEqual([names[i] for i in order[:239]], sorted(names[:239]))
+
+    OWNED = [(lambda t: id3(2, 0, t), "MP3"), (lambda t: id3(3, 0, t), "MP3"), (lambda t: id3(3, 1, t), "MP3"), (lambda t: id3(4, 3, t), "MP3"),
+             (flac, "FLA"), (ogg, "OGG"), (mp4, "M4A"), (lambda t: riff(WAV_FORMAT, WAV_AUDIO, id3_chunk(3, 0, t)), "WAV")]
+
+    def albums(self, songs, make=lambda t: id3(3, 0, t), extension="MP3", first=()):
+        """The songs of each album in the list, for (album, album artist or "") songs. The tags in first come before the others."""
+        files = []
+        for i, (album, owner) in enumerate(songs):
+            tags = {"title": "T%03d" % i, "artist": "Singer %d" % i, "album": album, "genre": "Rock", "track": str(i + 1), "disc": "1", "owner": owner}
+            tags = {k: tags[k] for k in (*first, *(k for k in tags if k not in first)) if tags[k]}
+            files.append(("x", extension, make(tags)))
+        _, order, groups = self.scan(files)
+        return [tuple(i for i in order if groups[i] == n) for n in sorted(set(groups))]
+
+    def test_albums_with_one_name_by_different_artists(self):
+        for make, extension in self.OWNED:
+            for name in ("Greatest Hits", "Live"):
+                for first in ((), ("owner",), ("disc", "owner")):
+                    with self.subTest(extension=extension, name=name, first=first):
+                        albums = self.albums([(name, "Queen"), (name, "Abba"), (name, "Queen"), (name, "Abba"), ("Zed", "Abba")], make, extension, first)
+                        self.assertEqual(sorted(albums), [(0, 2), (1, 3), (4,)])
+
+    def test_a_compilation_is_one_album(self):
+        self.assertEqual(self.albums([("Party Mix", "Various Artists")] * 4), [(0, 1, 2, 3)])
+
+    def test_albums_without_an_album_artist(self):
+        """Songs without one join the album with their name, as in stock."""
+        for owners in (("", "", ""), ("", "Abba", "Abba"), ("Abba", "", "ABBA"), ("Abba", "Abba", "")):
+            with self.subTest(owners=owners):
+                self.assertEqual(self.albums([("Gold", owner) for owner in owners]), [(0, 1, 2)])
+        self.assertEqual(sorted(self.albums([("Gold", owner) for owner in ("", "Abba", "Queen", "")])), [(0, 1, 3), (2,)])
+
+    def test_album_artist_in_different_encodings(self):
+        """One-byte text, UTF-16 and FLAC tags of the same artist give one album."""
+        makes = [(lambda t: id3(3, 0, t), "MP3"), (lambda t: id3(3, 1, t), "MP3"), (flac, "FLA"), (mp4, "M4A")]
+        for owner in ("Earth, Wind & Fire and Friends", "Abba"):
+            tags = {"title": "T", "album": "Gold", "owner": owner}
+            _, _, groups = self.scan([("x", extension, make(tags)) for make, extension in makes])
+            self.assertEqual(set(groups), {0})
+
+    def test_album_artist_with_a_space_or_in_small_letters(self):
+        for name in (b"ALBUM ARTIST", b"Album Artist", b"albumartist"):
+            def make(tags):
+                data = comments(tags)
+                line = b"ALBUMARTIST=" + tags["owner"].encode()
+                new = name + line[11:]
+                data = data.replace(struct.pack("<I", len(line)) + line, struct.pack("<I", len(new)) + new)
+                return b"fLaC\0\0\0\x22" + bytes(34) + b"\x84" + struct.pack(">I", len(data))[1:] + data + bytes(2000)
+            with self.subTest(name=name):
+                self.assertEqual(sorted(self.albums([("Live", "Queen"), ("Live", "Abba"), ("Live", "Queen")], make, "FLA")), [(0, 2), (1,)])
+
+    def test_the_album_artist_changes_no_other_field(self):
+        for make, extension in self.OWNED:
+            for disc in ("1", "2"):
+                tags = {"title": "Song", "artist": "Singer", "album": "Gold", "genre": "Rock", "track": "4", "disc": disc}
+                plain, owned = (self.scan([("x", extension, make(t))])[0][0] for t in (tags, dict(tags, owner="Abba")))
+                with self.subTest(extension=extension, disc=disc):
+                    self.assertEqual(plain[:0x9C] + plain[0xF4:0xFC], owned[:0x9C] + owned[0xF4:0xFC])
+                    self.assertEqual(plain[0xFC:0xFF], bytes(3))
+                    self.assertNotEqual(owned[0xFC:0xFF], bytes(3))
+
+    def test_a_song_does_not_keep_the_album_artist_of_the_one_before(self):
+        songs = [{"title": "A", "album": "Gold", "owner": "Abba", "disc": "2", "track": "3"}, {"title": "B", "album": "Gold", "track": "1"}]
+        for make, extension in self.OWNED:
+            with self.subTest(extension=extension):
+                records = self.scan([("x", extension, make(t)) for t in songs])[0]
+                self.assertEqual(records[1][0xF4:0xF6] + records[1][0xFC:0xFF], bytes(5))
+                self.assertEqual(records[1][0x9A], 255 if make is ogg else 1)  # stock reads no track number from an Ogg file
+        records = self.scan([("x", "MP3", id3(3, 0, songs[0])), ("Song", "XYZ", b"")])[0]
+        self.assertEqual(records[1][0xFC:0xFF], bytes(3))
 
     def test_track_order_in_a_large_library(self):
         """The track numbers are stored in blocks of 2,048 songs."""

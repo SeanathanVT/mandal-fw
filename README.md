@@ -30,7 +30,7 @@ These work on the test unit. The full list, compared with stock, and what is sti
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
-- Albums with the same name by different artists are listed as one album, as in stock.
+- Two albums with the same name are listed as one if their songs have no album artist tag. In WMA and APE files the player does not read that tag.
 
 ## Install
 

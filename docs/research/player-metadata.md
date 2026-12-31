@@ -78,6 +78,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x40a4` | New sort number: track number, plus 36 for each disc after the first |
 | `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
 | `playlist.ap` | `0x4328`, `0x4694`, `0x820` | The last block of track numbers is written too, so libraries of over 2,048 songs sort correctly |
+| `playlist.ap` | `0x18198`, `0x4770`, `0x453c`, `0x1b1d0`, `0x1b4ec` | The scan reads the [album artist](#album-artist) and stores a number for it in the library |
 | `playlist.ap` | `0x4254`-`0x426c`, `0x41b6`, `0x46b0`, `0x820` | The lists show [up to 27 letters](#text-limits) of an artist, album or genre |
 | `playlist.ap` | `0x5020`, `0x5128`, `0x526c`, `0x55e0`, `0x838` | The lists keep [similar names](#similar-names) apart |
 | `playlist.ap` | `0x41aa` | The scan reads the tags of WAV files |
@@ -86,7 +87,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | all four | `0x150da`, `0x37cda`, `0x1bcda`, `0x234da` | The MP4 parser looks up tag names through that code |
 | all four | `0xbca6`, `0x2a4a6`, `0x17cf2`, `0x16ca6` | The reader no longer skips WAV and unknown files |
 | all four | `0xbccc`, `0x2a4cc`, `0x17d18`, `0x16ccc` and `0xbea4`, `0x2a6a4`, `0x17ef0`, `0x16ea4` | The reader calls that code through the next one, and it picks the parser |
-| all four | `0xc198`, `0x2a998`, `0x18198`, `0x17198` | [A parser that would never return is ended](#damaged-files) (140 bytes) |
+| all four | `0xc198`, `0x2a998`, `0x18198`, `0x17198` | [A parser that would never return is ended](#damaged-files) (140 bytes, 348 in `playlist.ap` with the [album artist](#album-artist)) |
 | all four | `0x1838`, `0x185c`, `0x1814`, `0x1868` | The size of the bank with that code |
 | all four | `0xbd1a`, `0x2a51a`, `0x17d66`, `0x16d1a` | Every read of a parser goes through that code |
 | `btengine.ap` | `0x3314` | A receiver that is [turned down to zero](avrcp-gaps.md#volume-turned-to-zero) stays there |
@@ -234,8 +235,8 @@ during the library scan. The patched engine reads them at every song start, so w
 [`guard.s`](../../patches/player_tags/guard.s) counts the reads of a parser. It ends the parser at the first read past the end of the file, or
 after 16,384 reads. **Confirmed** (spare unit, 2026-12-30): the library scan and playback get past both kinds of file, and both
 freeze the stock reader in the emulator. The texts found so far stay, and the file name replaces a missing title. The code sits at the end of the reader's bank, whose size grows from
-`0x598` to `0x624`. **Confirmed** (bank tables): other banks in the same memory reach `0x6e0` in `mengine.ap` and `0x714` in `music.ap` and
-`mainmenu.AP`. `playlist.ap` has no larger one, and no address in that app points behind the bank.
+`0x598` to `0x624`, and to `0x6f4` in `playlist.ap`. **Confirmed** (bank tables): other banks in the same memory reach `0x6e0` in `mengine.ap` and `0x714` in `music.ap` and
+`mainmenu.AP`. `playlist.ap` has no larger one. Its bank is at the same address as those of `music.ap` and `mainmenu.AP`, and no address in that app points behind it.
 
 **Confirmed** (`fat16n.drv`, `fat32n.drv`, `exfatn.drv`): a seek past the end of a file fails and leaves the position as it is. The emulator does the same.
 
@@ -250,8 +251,8 @@ The next stock step only checks whether two keys are equal.
   scan of M3U playlists also reads back, seeks forward and goes on writing (bank `0x188a1800`).
 - The 8 KB at `0x126000` are free then, because the next step (`0x1c4021f8`) fills them with its result. **Confirmed** (emulator): random bytes there change nothing.
 - Case is ignored, as in stock. The key and the names go through the same conversion to the menu's code page.
-- Up to 250 names can share 8 letters. The names after those share one entry.
-- An album stays one entry if its artists differ, so compilations stay whole. Two albums with the same name by different artists are one entry too.
+- Up to 239 names can share 8 letters. The names after those share one entry.
+- An album stays one entry if its artists differ, so compilations stay whole. Albums with the same name are kept apart by their [album artist](#album-artist).
 - An album whose name ends in `[Disc 1]` and `[Disc 2]` is two entries. The disc tag keeps the discs in one.
 - An album is divided if some of its files store an accented name of over 12 letters in UTF-16 and others in one-byte text, because the [lengths](#text-limits) differ.
 
@@ -263,6 +264,27 @@ The artist and genre lists are right too. The headphone jack, the built-in speak
 
 **Not measured:** the exact scan time. The scan reads one more sector for each song in a group of similar names, in each of the three lists. On the spare unit, the
 difference was not noticeable (human test). A library with thousands of similar names is untested.
+
+### Album artist
+
+Stock does not read this tag, so it lists two albums called `Greatest Hits` as one. The patch keeps them apart in three steps:
+
+1. **Read.** Each parser gets its bytes through one function, which [`guard.s`](../../patches/player_tags/guard.s) already replaces. When it returns the name `TPE2`, `TP2` or `aART`,
+   `album_artist` changes that to the name of the disc number and points the field to 26 free bytes of the record. For Ogg and FLAC, `comment` in
+   [`playlist.s`](../../patches/player_tags/playlist.s) copies the text of `ALBUMARTIST` or `ALBUM ARTIST`.
+2. **Store.** `names` turns the text into a number of three bytes in the record, and the patch makes stock copy 255 bytes of the record to the library, not 244.
+3. **Sort.** `similar` compares the number after the name. For albums it no longer skips names that fit in the 8 letters, such as `Live`.
+
+- Songs without an album artist join the first album of their name. Without any such tag, the list is as before.
+- The number covers the first 11 letters, because UTF-16 leaves room for no more. Two artists with the same first 11 letters count as one.
+- Small letters count as capitals. An album that mixes FLAC and MP3 files is divided if the album artist's name has accents, because the two store it differently.
+- Albums with the same name are in no particular order, and the list shows only the name. The covers tell them apart.
+- Not read in WMA and APE files.
+
+**Confirmed** (emulator): with ID3v2.2 to v2.4, FLAC, Ogg, M4A and WAV files, each album artist gets one entry in track order, wherever the tag is in the file, and the other fields of the record are
+the same as without the tag.
+
+**Hypothesis:** the album, artist and song screens accept two albums with the same full name. They use the group numbers of the library for names that differ. A test on a player would confirm it.
 
 ## Text limits
 
@@ -306,7 +328,7 @@ song (at most 4,000), and sorted index tables.
 | `0x8c` | Track number text, 8 bytes |
 | `0x9a` | Sort number, u16 |
 | `0x9c`, `0xa8` | File position |
-| `0xf4` | Unused, 12 bytes. The patch stores the disc number text in the first 8 |
+| `0xf4` | 12 bytes that stock does not copy to the library. The patch stores the disc number text in the first 8, and the number of the [album artist](#album-artist) from `0xfc` |
 
 ## What Bluetooth still lacks
 
