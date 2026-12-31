@@ -3,7 +3,7 @@
 
 Format and cipher: docs/research/bt-upgrade-format.md. Patch design:
 docs/research/avrcp-module-patch.md. Talks to no device. Needs the
-mips64-linux-gnu toolchain for the dump and avrcp images.
+mips64-linux-gnu toolchain for the dump and avrcp images. Debian calls it mips64-linux-gnuabi64.
 
 Usage: module_patch.py {stock,dump,avrcp} OUT [--debug] [--version-code 0x70701]
   stock  the vendor image with only its version code raised
@@ -24,6 +24,7 @@ import collections
 import hashlib
 import json
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -89,6 +90,7 @@ BROWSING_CALLS = {0xBF04C864: (0xBF0455D8, "register_channels"), 0xBF044B9A: (0x
 L2CAP_FEATURES, CONFIGURATION_REQUEST = 0xBF044EE4, 0xBF0451B4
 OLD_LENGTH_CHECK = bytes.fromhex("045a0760b2b240a2bff50922c7b5c8b48115")
 BSS_END_LITERAL, BSS_END = 0xBF073E14, 0xBFC2B53C
+TOOLCHAIN = "mips64-linux-gnuabi64-" if shutil.which("mips64-linux-gnuabi64-gcc") else "mips64-linux-gnu-"
 GCC = ("-std=gnu17 -mabi=32 -EL -march=mips32r2 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
        "-fno-jump-tables -fno-builtin -fno-tree-loop-distribute-patterns -Os -Wall -Werror").split()
 
@@ -218,7 +220,7 @@ def compile_patch(source, address=CODE, entry="vendor", flags=("-mips16",)):
         obj, elf, binary = (str(Path(tmp) / n) for n in ("p.o", "p.elf", "p.bin"))
 
         def run(tool, *args):
-            return subprocess.run(["mips64-linux-gnu-" + tool, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+            return subprocess.run([TOOLCHAIN + tool, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
 
         run("gcc", *GCC, *flags, "-c", str(SOURCES / source), "-o", obj)
         run("ld", "--no-warn-mismatch", "-m", "elf32ltsmip", "-Ttext=%#x" % address, "-e", entry, obj, "-o", elf)

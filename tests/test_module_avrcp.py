@@ -51,7 +51,7 @@ try:
 except ImportError:
     Uc = None
 
-READY = Uc and shutil.which("mips64-linux-gnu-gcc") and mp.STOCK.exists() and mp.MATRIX.exists()
+READY = Uc and shutil.which(mp.TOOLCHAIN + "gcc") and mp.STOCK.exists() and mp.MATRIX.exists()
 SESSION, RING, STOP = 0xBFC40000, 0xBFC50000, 0xBFC7F800
 WORK_QUEUE = 0xBFC293F8
 TIMEOUTS = 0xBFC292C4  # the system timer's list
@@ -1131,6 +1131,18 @@ class TestMetadata(unittest.TestCase):
         self.m.write(SESSION, p32(0))
         self.assertEqual(self.m.wait(4010), [], "disconnected")
 
+    def test_a_pause_sends_the_position_to_each_receiver(self):
+        other = SESSION + 0x200
+        self.m.track(b"One", seconds=100)
+        self.m.work()
+        for label, session in ((1, SESSION), (2, other)):
+            self.m.play_state(7, session)
+            self.ask_position(10, label, session)
+        self.m.work()
+        self.m.clock(3000)
+        for label, session in ((1, SESSION), (2, other)):
+            self.assertEqual(self.notices(self.m.play_state(9, session)), [(label, 3000)])
+
     def volume_callbacks(self):
         self.m.write(0xBFC28718, [1])  # transmitter mode
         self.m.write(0xBFC7E700, p32(0xBFC7E301) * 7)
@@ -1340,6 +1352,7 @@ class TestMetadata(unittest.TestCase):
                 self.m.settings(shuffle, repeat, at=RING_SIZE - 5)
                 self.assertEqual(self.current(), {2: value, 3: shuffle + 1})
         self.assertEqual(self.m.avrcp(0x13, b"\1\3"), [(5, 12, 0x13, b"\1\3\2")])
+        self.assertEqual(self.m.avrcp(0x13, b"\2\3\2"), [(5, 12, 0x13, b"\2\3\2\2\1")])
         for params in (b"", b"\0", b"\1", b"\2\2", b"\1\1", b"\2\2\4", b"\3\2\3\2", b"\xff" + b"\2" * 40):
             self.assertEqual(self.m.avrcp(0x13, params), [(5, 10, 0x13, b"\1")], params)
 
@@ -1382,6 +1395,11 @@ class TestMetadata(unittest.TestCase):
         self.m.settings()
         self.m.seconds(0xFEFF)
         self.assertEqual((self.current(), self.m.play_status()[1]), ({2: 3, 3: 1}, 0xFEFF * 1000))
+
+    def test_song_info_without_a_song(self):
+        self.m.settings()
+        self.assertEqual(self.m.attributes(), {1: b""})
+        self.assertEqual(self.m.attributes(1, 2, 7), {1: b"", 2: b"", 7: b""})
 
     def test_battery_status(self):
         """0 normal, 1 warning, 2 critical, 3 external power, 4 full. Each change is announced once per registration."""
@@ -2016,6 +2034,23 @@ class TestPlayerList(unittest.TestCase):
             link.ask(avctp(0x75, b"\0"))
             self.assertEqual(link.later(60000), [("ready", 1, 0, 1)] * polls + [("signal", 6)])
 
+    def test_a_timer_that_ends_too_late_does_nothing(self):
+        """It can already be queued when the acknowledgement arrives or the channel closes."""
+        link = self.link().open()
+        link.ask(avctp(0x75, b"\0"))
+        link.answered = 1
+        disconnect = struct.pack("<HH", link.ours, link.THEIRS)
+        for step in (link.acknowledge, lambda: link.signal(6, 7, disconnect)):
+            step()
+            link.call(link.symbols["expired"] | 1, 0)
+            self.assertEqual((link.take(), link.later(60000)), ([], []))
+        self.assertIsNone(link.state())
+
+    def test_no_limit_of_transmissions(self):
+        link = self.link().open(transmit=0)
+        link.ask(avctp(0x75, b"\0"))
+        self.assertEqual((link.later(60000), link.state()), ([("ready", 1, 0, 1)] * 5, 3))
+
     def test_each_answer_has_its_own_polls(self):
         link = self.link().open(transmit=1)
         for _ in range(3):
@@ -2226,6 +2261,14 @@ class TestPairing(unittest.TestCase):
         self.assertEqual(self.m.pairing_event(0x31, ADDRESS), self.COMPARES)
         self.m.wait(1100)
         self.assertEqual(self.m.pairing_event(0x31, ADDRESS), self.AS_STOCK)
+
+    def test_a_cancelled_question(self):
+        """The Bluetooth host calls the fourth callback, whose stock version only prints a message."""
+        self.player(self.CAN_ASK)
+        self.confirm()
+        self.m.uart = []
+        self.m.call(self.m.word(self.m.word(0xBFC28F08) + 12), 0xBFC70200)
+        self.assertEqual(self.m.uart, [])
 
     def test_an_answer_without_a_question_does_nothing(self):
         self.assertIsNone(self.player(self.YES))

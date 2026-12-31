@@ -50,33 +50,30 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 
 ## 2. Build the images
 
-On Fedora:
-
-```bash
-sudo dnf install gcc-mips64-linux-gnu binutils-mips64-linux-gnu python3-unicorn bsdtar
-```
+Install [Podman](https://podman.io/docs/installation). [`container.sh`](../tools/container.sh) uses it to run each command below in a
+Rocky Linux 10 container that has the right compiler, so your own Linux distribution does not matter. The first run takes a few minutes.
 
 Download the stock files into `firmware/`: the player's firmware, `btupg.hex` from the A09 Bluetooth package ([source](research/bt-upgrade-format.md)) and
 `actions-cipher-matrix.json`. The script checks each by its hash.
 
 ```bash
-bash tools/fetch_firmware.sh
+bash tools/container.sh bash tools/fetch_firmware.sh
 ```
 
 Test the images this compiler builds, in an emulator:
 
 ```bash
-python3 -m unittest tests.test_module_avrcp tests.test_module_update
+bash tools/container.sh bash tools/run_tests.sh
 ```
 
-**Stop** unless it ends with a plain `OK`. `OK (skipped=...)` means that a package or a file in `firmware/`
-is missing and the images were not tested. Repeat this after any compiler update.
+**Stop** if any line starts with `FAIL` or `never ran`. The last line must be `coverage:` with the same number twice: every
+instruction of the patches ran in the tests. That does not test every possible input, or the radio.
 
 Build `dump`:
 
 ```bash
 mkdir -p work/module
-python3 tools/module_patch.py dump work/module/dump.hex --version-code 0x70701
+bash tools/container.sh python3 tools/module_patch.py dump work/module/dump.hex --version-code 0x70701
 sha256sum work/module/dump.hex
 ```
 
@@ -86,18 +83,12 @@ The tool refuses any other vendor image. Its `status` line compares the build wi
 |---|---|
 | `known build, has run on a player` | The same code has run on a player. |
 | `known build, passes the emulator tests, but not on a player yet` | The same code has passed the tests above, but nobody has flashed it. |
-| `unknown build` | Another compiler version or a changed patch gave different code. **Do not flash it unless the tests above pass on the same computer.** |
-
-Compilers differ: GCC 14.1.1 and 16.2.1 give different code for `avrcp`. To get a known build on any computer with
-Podman, let Rocky Linux 10 build it:
-
-```bash
-podman run --rm --security-opt label=disable -v "$PWD":/mandal -w /mandal docker.io/rockylinux/rockylinux:10 bash -c '
-  dnf -y -q install epel-release && dnf -y -q install gcc-mips64-linux-gnu binutils-mips64-linux-gnu python3 &&
-  python3 tools/module_patch.py dump work/module/dump.hex --version-code 0x70701'
-```
+| `unknown build` | Another compiler version or a changed patch gave different code. **Do not flash it unless the tests above pass with the same compiler.** |
 
 The hash of the whole file also depends on the version code. The `zephyr` line does not.
+
+You can build without the container too. The packages are in [`tools/containers/`](../tools/containers/). Debian 13 also gives the known builds.
+Fedora 45 has a newer compiler and gives an `unknown build`. Ubuntu 26.04 and Alpine 3.25 have no package for the compiler.
 
 Compare it with the backup read [through the board](research/module-recovery.md#order-on-the-spare-unit):
 
