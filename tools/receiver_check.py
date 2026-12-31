@@ -24,13 +24,14 @@ END, START, POSITION, BATTERY, TRACK, STATUS, NOW, VOLUME = 3, 4, 5, 6, 2, 1, 9,
 STATES = {0: "stopped", 1: "playing", 2: "paused"}
 LEVELS = {0: "normal", 1: "low", 2: "critical", 3: "charging", 4: "full"}
 LONG = " 1234567890" * 9
-# Title, artist, album, genre, seconds. All albums start with the same letters, so the player lists them as one.
+ALBUM = "7 Netbook " + "й" * 60
+# Title, artist, album, genre, seconds. One album, so that the player plays them in this order.
 SONGS = [
-    ("Long title" + LONG, "Long artist" + LONG, "7 Netbook long" + LONG, "Long genre" + LONG, 15),
-    ("Кино " + "日本語" * 20, "Группа " + "ж" * 60, "7 Netbook " + "й" * 60, "Рок " + "ю" * 40, 15),
-    ("No genre here", "Mandal Test", "7 Netbook", None, 15),
-    ("Long song", "Mandal Test", "7 Netbook", "Tango", 900),
-    ("After reconnect", "Mandal Test", "7 Netbook", "Tango", 120),
+    ("Long title" + LONG, "Long artist" + LONG, ALBUM, "Long genre" + LONG, 15),
+    ("Кино " + "日本語" * 20, "Группа " + "ж" * 60, ALBUM, "Рок " + "ю" * 40, 15),
+    ("No genre here", "Mandal Test", ALBUM, None, 15),
+    ("Long song", "Mandal Test", ALBUM, "Tango", 900),
+    ("After reconnect", "Mandal Test", ALBUM, "Tango", 120),
 ]
 
 

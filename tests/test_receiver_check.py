@@ -269,6 +269,16 @@ class TestReceiverCheck(unittest.TestCase):
         for number, (title, artist, album, genre, track, tracks) in enumerate(SONGS):
             self.assertEqual({1: title, 2: artist, 3: album, 4: str(track), 5: str(tracks), 6: genre}, rc.expected(number))
 
+    def test_the_player_lists_one_album(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            rc.write_songs(Path(tmp) / "songs")
+            files = [(p.stem, "MP3", p.read_bytes()) for p in sorted((Path(tmp) / "songs").iterdir())]
+        library = player.Player("playlist.ap", player.PATCHED_APPS["playlist.ap"])
+        library.scan(files)
+        order, groups = library.lists["album"]
+        self.assertEqual(len(set(groups)), 1)
+        self.assertEqual([files[i][0] for i in order], list("cadbe"))
+
     def test_patched_images_pass(self):
         results, out = check()
         self.assertEqual([name for name, ok in results.items() if not ok], [], out)
