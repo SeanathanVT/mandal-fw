@@ -1,7 +1,7 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE only pass their emulator tests.
+**It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE, and the [album artist](#album-artist), only pass their emulator tests.
 
 **Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
 tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
@@ -210,6 +210,8 @@ image needs its own approval.
 
 ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropped. Of several artists, the first is kept.
 
+**Confirmed** (emulator, stock and patched): a single FLAC or Ogg comment of over about 900 bytes, such as lyrics, hides every tag after it. Ten comments of 300 bytes do not.
+
 ### WAV, M4A, Ogg and APE
 
 [`formats.s`](../../patches/player_tags/formats.s) adds these to each copy of the reader. It sits in the unused end of the MP4 parser's bank,
@@ -262,8 +264,9 @@ the song records are the same as without this change.
 **Confirmed** (spare unit, 2026-12-31, human test): 13 test songs whose album, artist and genre names mostly start with the same 8 letters are listed as six albums, in track order.
 The artist and genre lists are right too. The headphone jack, the built-in speaker and Bluetooth song info still work.
 
-**Not measured:** the exact scan time. The scan reads one more sector for each song in a group of similar names, in each of the three lists. On the spare unit, the
-difference was not noticeable (human test). A library with thousands of similar names is untested.
+**Not measured:** the exact scan time. The scan reads one more sector for each song in a group of similar names, in each of the three lists.
+On the spare unit, the difference was not noticeable (human test, before the [album artist](#album-artist)). With the album artist, the album list also needs this for names that fit in the 8 letters:
+in the emulator, 400 songs in 40 such albums take 800 reads instead of 400. A library with thousands of similar names is untested.
 
 ### Album artist
 
@@ -277,14 +280,14 @@ Stock does not read this tag, so it lists two albums called `Greatest Hits` as o
 
 - Songs without an album artist join the first album of their name. Without any such tag, the list is as before.
 - The number covers the first 11 letters, because UTF-16 leaves room for no more. Two artists with the same first 11 letters count as one.
-- Small letters count as capitals. An album that mixes FLAC and MP3 files is divided if the album artist's name has accents, because the two store it differently.
+- Small letters count as capitals. An album that mixes FLAC or Ogg files with MP3 or M4A files is divided if the album artist's name has accents, because they store it differently.
 - Albums with the same name are in no particular order, and the list shows only the name. The covers tell them apart.
 - Not read in WMA and APE files, which is possible but deferred. **Confirmed** (emulator): the WMA parser reads the tag's name through the shared function and skips its text, so the patch would have to
   fetch the text and restore the position in the file. The reads of the APE parser do not go through that function, so it needs its own hook. The reader's bank has 32 bytes left below `0x714`, and the
   scan's bank 76.
 
 **Confirmed** (emulator): with ID3v2.2 to v2.4, FLAC, Ogg, M4A and WAV files, each album artist gets one entry in track order, wherever the tag is in the file, and the other fields of the record are
-the same as without the tag.
+the same as without the tag. The exception is a tag behind a [long comment](#formats).
 
 **Hypothesis:** the album, artist and song screens accept two albums with the same full name. They use the group numbers of the library for names that differ. A test on a player would confirm it.
 

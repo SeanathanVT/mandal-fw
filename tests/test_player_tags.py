@@ -83,7 +83,7 @@ def id3v1(tags):
 
 def comments(tags):
     names = {"track": "TRACKNUMBER", "disc": "DISCNUMBER", "owner": "ALBUMARTIST"}
-    lines = [("%s=%s" % (names.get(k, k), v.split("/")[0])).encode() for k, v in tags.items()]
+    lines = [("%s=%s" % (names.get(k, k), v.split("/")[0] if k in ("track", "disc") else v)).encode() for k, v in tags.items()]
     return struct.pack("<I4sI", 4, b"test", len(lines)) + b"".join(struct.pack("<I", len(x)) + x for x in lines)
 
 
@@ -747,7 +747,7 @@ class TestLibrary(unittest.TestCase):
     def test_album_artist_in_different_encodings(self):
         """One-byte text, UTF-16 and FLAC tags of the same artist give one album."""
         makes = [(lambda t: id3(3, 0, t), "MP3"), (lambda t: id3(3, 1, t), "MP3"), (flac, "FLA"), (mp4, "M4A")]
-        for owner in ("Earth, Wind & Fire and Friends", "Abba"):
+        for owner in ("Earth, Wind & Fire and Friends", "Abba", "AC/DC"):
             tags = {"title": "T", "album": "Gold", "owner": owner}
             _, _, groups = self.scan([("x", extension, make(tags)) for make, extension in makes])
             self.assertEqual(set(groups), {0})

@@ -105,6 +105,8 @@ mandal/
 │   ├── koensayr-notes.md
 │   ├── firmware-manifest.md  # stock versions + hashes + sources
 │   ├── recovery.md
+│   ├── module-flash.md       # flashing the Bluetooth module
+│   ├── INVESTIGATION.md      # decryption and repack log
 │   ├── install.md
 │   └── research/             # platform.md, strategy.md, per-topic notes
 ├── work/                     # git-ignored scratch / extraction
