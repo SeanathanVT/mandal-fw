@@ -52,6 +52,7 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Muting your device | It stays muted. The stock player may turn it back up, once per connection | Verified on device with a laptop |
 | Position after a new connection | The first song starts at 0, and a song that was cut off keeps its place | Verified on device with a laptop |
 | Shuffle and repeat | Can be shown and changed from the device, if it has buttons for them. The player's own screen follows. A change starts with the next song | Verified on device |
+| Player list | A device that asks which players there are gets `AGPTEK M3PL`. Your songs cannot be browsed from the device | Verified on device with a laptop |
 | Battery | Normal, low, almost empty, charging or full, for devices that show it. Not a percentage | Verified on device with a laptop for normal, charging and full. Low and almost empty: emulator only |
 
 Details and limits: [player](research/player-metadata.md) and [Bluetooth](research/avrcp-module-patch.md).

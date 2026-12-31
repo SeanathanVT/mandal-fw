@@ -234,7 +234,8 @@ Remove `no-policy.conf` before step 9.
 ## 9. Log what a receiver asks
 
 The `avrcp-debug` image is `avrcp` built with `--debug`, which adds a log in the module's memory. It shows which track info and volume
-messages a receiver and the module exchange.
+messages a receiver and the module exchange, and whether the receiver opens the browsing channel and asks for the
+[player list](research/avrcp-module-patch.md#player-list).
 
 1. Build it with a version code above the installed one, then repeat step 3 with `avrcp-debug.hex`:
 

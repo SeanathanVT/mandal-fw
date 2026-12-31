@@ -20,7 +20,7 @@
 #define PAGE 15 /* keeps the reply within the size of a dump.c reply */
 struct entry { u32 ms; u8 kind, count, data[10]; };
 struct trace { u32 total, reading; struct entry e[ENTRIES]; };
-enum { COMMAND_IN, RESPONSE_IN, OUT, VOLUME_GET, VOLUME_SET, VOLUME_EVENT, TAGS, PLAY_STATE, PAIRING };
+enum { COMMAND_IN, RESPONSE_IN, OUT, VOLUME_GET, VOLUME_SET, VOLUME_EVENT, TAGS, PLAY_STATE, PAIRING, BROWSING };
 
 /* A polling receiver repeats the same few messages, so repeats raise a counter, but never across
  * a new song, a play state or a volume command, whose order in the log matters. */
@@ -111,6 +111,15 @@ u8 *trace_hci(u8 **s, int n)
 	for (i = 0; at && i < (code == 0x32 ? 3 : 1) && at + i < p[1] + 2; i++) data[1 + i] = p[at + i];
 	add(get_trace(), PAIRING, data);
 	return pull(s, n);
+}
+
+/* The steps of browse.c, each with the first bytes that belong to it. */
+void log_browsing(int step, const u8 *p, int n)
+{
+	u8 data[10]; int i;
+	data[0] = step;
+	for (i = 0; i < 9; i++) data[1 + i] = i < n ? p[i] : 0;
+	add(get_trace(), BROWSING, data);
 }
 
 static NOINLINE void send_page(void *sess, u32 from)

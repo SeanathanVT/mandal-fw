@@ -18,8 +18,8 @@ import module_dump
 
 MAGIC, ENTRIES, ENTRY = b"MNDT", 96, struct.Struct("<IBB10s")
 KINDS = ("receiver asks", "receiver answers", "module sends", "player reads volume", "player sets volume",
-         "volume to player", "new song tags", "play state", "pairing")
-OUT, PAIRING = 2, 8
+         "volume to player", "new song tags", "play state", "pairing", "browsing")
+OUT, PAIRING, BROWSING = 2, 8, 9
 STEPS = {3: "connection", 5: "disconnected, reason 0x%02x", 6: "authentication", 8: "encryption", 0x16: "PIN wanted",
          0x17: "stored key wanted", 0x18: "new key, type %d", 0x31: "asked what the player can do", 0x33: "code to compare",
          0x36: "pairing ended", 0x3B: "code to type on the receiver", 0xF0: "player says no", 0xF1: "player says yes",
@@ -32,6 +32,9 @@ PDUS = {0x10: "GetCapabilities", 0x11: "ListPlayerApplicationSettingAttributes",
         0x17: "InformDisplayableCharacterSet", 0x18: "InformBatteryStatus", 0x20: "GetElementAttributes", 0x30: "GetPlayStatus",
         0x31: "RegisterNotification", 0x40: "RequestContinuingResponse", 0x41: "AbortContinuingResponse", 0x50: "SetAbsoluteVolume",
         0x60: "SetAddressedPlayer"}
+BROWSING_STEPS = {0: "receiver wants the channel", 2: "opened", 3: "closed"}
+BROWSING_PDUS = {0x70: "SetBrowsedPlayer", 0x71: "GetFolderItems", 0x72: "ChangePath", 0x73: "GetItemAttributes",
+                 0x75: "GetTotalNumberOfItems", 0x80: "Search", 0xA0: "GeneralReject"}
 EVENTS = {1: "playback status", 2: "track", 3: "track end", 4: "track start", 5: "position", 6: "battery", 7: "system status",
           8: "settings", 9: "now playing", 10: "available players", 11: "addressed player", 13: "volume"}
 
@@ -84,7 +87,19 @@ def describe_step(data):
     return text
 
 
+def describe_browsing(data):
+    step, first = data[:2]
+    if step == 1:
+        return "channel mode %d %s" % (data[2], "refused" if first else "agreed") + ("" if data[3] else " on another channel")
+    if step in BROWSING_STEPS:
+        return BROWSING_STEPS[step]
+    text = "%s %s" % ("receiver asks" if step == 4 else "module sends", BROWSING_PDUS.get(first, "PDU %#x" % first))
+    return text if step == 4 else text + ", status %d" % data[4]
+
+
 def describe(kind, data):
+    if kind == BROWSING:
+        return describe_browsing(data)
     if kind == PAIRING:
         return describe_step(data)
     if kind > OUT:

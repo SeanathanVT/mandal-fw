@@ -120,7 +120,13 @@ class Player:
         self.inbox.clear()
         self.after(0.1, lambda: self.command(0, 0x50, bytes([self.level])))
         self.after(0.3, lambda: self.command(3, 0x31, b"\x0d" + bytes(4)))
+        self.after(1.9, lambda session=self.session: self.stream(session))
         return self
+
+    def stream(self, session):
+        """The module opens its audio stream after connecting, whether or not a song plays."""
+        if session == self.session:
+            self.forward(self.m.play_state(7, session))
 
     def close(self):
         """The firmware's disconnect handler."""
@@ -268,6 +274,16 @@ class TestReceiverCheck(unittest.TestCase):
     def test_the_engine_sends_the_expected_texts(self):
         for number, (title, artist, album, genre, track, tracks) in enumerate(SONGS):
             self.assertEqual({1: title, 2: artist, 3: album, 4: str(track), 5: str(tracks), 6: genre}, rc.expected(number))
+
+    def test_the_player_lists_one_album(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            rc.write_songs(Path(tmp) / "songs")
+            files = [(p.stem, "MP3", p.read_bytes()) for p in sorted((Path(tmp) / "songs").iterdir())]
+        library = player.Player("playlist.ap", player.PATCHED_APPS["playlist.ap"])
+        library.scan(files)
+        order, groups = library.lists["album"]
+        self.assertEqual(len(set(groups)), 1)
+        self.assertEqual([files[i][0] for i in order], list("cadbe"))
 
     def test_patched_images_pass(self):
         results, out = check()

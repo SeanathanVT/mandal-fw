@@ -6,12 +6,13 @@
 /* Inlined into vendor(), these would add their stack frames to every request passed on. */
 #define NOINLINE __attribute__((noinline))
 #define WORK_Q ((void *)0xbfc293f8)
+#define find_session FN(u8*,0xbf04cc58,void*)
 struct reg { u32 *sess; u32 conn, due; u8 tid; };
 struct tags { u16 secs; u8 title[73], artist[53], album[53], genre[53], track, tracks; };
 /* The player fills one tags entry while replies use the other, so they never mix two tracks. */
 struct meta {
 	u32 work[10], tick[10]; struct reg track[2], status[2], position[2], settings[2], battery[2], end[2], start[2], list[2]; u32 pos, since;
-	u8 playing, known, cur, filling, mode, want, changed, charge, ended; struct tags tags[2];
+	u8 playing, paused, known, cur, filling, mode, want, changed, charge, ended; struct tags tags[2];
 	u32 ask; u8 asked, peer[6];
 #ifdef TRACE
 	struct trace *trace;
@@ -71,18 +72,23 @@ int get_setting(const char *key, char *out, int size)
 	return sizeof(name);
 }
 
-/* The AVRCP Target service record, with the stock image's five attributes and three more: 5, 0x100 and 0x102. */
+/* The AVRCP Target service record, with the stock image's five attributes and four more: 5, 13, 0x100 and 0x102. */
 struct element { u8 type; u32 size, total; const void *data; };
 enum { UINT16 = 0x09, UINT32 = 0x0a, UUID16 = 0x19, TEXT = 0x25, SEQUENCE = 0x35 };
 static const u16 public_browse_root = 0x1002;
 static const struct element browse_group = { UUID16, 2, 3, &public_browse_root };
 #define TEXT_ELEMENT(s) { TEXT, sizeof(s) - 1, sizeof(s) + 1, s }
+static const u16 browsing_psm = 0x1b;
+static const struct element browsing_l2cap[] = { { UUID16, 2, 3, (void *)0xbf0b014c }, { UINT16, 2, 3, &browsing_psm } };
+static const struct element browsing_layers[] = { { SEQUENCE, 6, 8, browsing_l2cap }, { SEQUENCE, 6, 8, (void *)0xbf0b0100 } };
+static const struct element browsing_channel = { SEQUENCE, 16, 18, browsing_layers };
 const struct { u16 id; struct element value; } target_record[] = {
 	{ 0x000, { UINT32, 4, 5, (void *)0xbfc27474 } },     /* record handle */
 	{ 0x001, { SEQUENCE, 3, 5, (void *)0xbf0b0150 } },   /* service class */
 	{ 0x004, { SEQUENCE, 16, 18, (void *)0xbf0b00e0 } }, /* protocols */
 	{ 0x005, { SEQUENCE, 3, 5, &browse_group } },
 	{ 0x009, { SEQUENCE, 8, 10, (void *)0xbf0b00a8 } },  /* profile version */
+	{ 0x00d, { SEQUENCE, 18, 20, &browsing_channel } },  /* additional protocols */
 	{ 0x100, TEXT_ELEMENT("AV Remote Control Target") }, /* service name */
 	{ 0x102, TEXT_ELEMENT("AGPTEK") },                   /* provider name */
 	{ 0x311, { UINT16, 2, 3, (void *)0xbf0b00a4 } },     /* supported features */
@@ -91,13 +97,18 @@ const struct { u16 id; struct element value; } target_record[] = {
 /* The value of an AVRCP setting: 1 is off, repeat has 2 for one song and 3 for all, shuffle has 2 for on. */
 static u8 setting(u8 mode, u32 id) { return 1 + (id == REPEAT_ATTRIBUTE ? mode & REPEAT : mode / SHUFFLE); }
 
-/* A connection starts as stopped, also if it opens after the sound has started. With a song loaded and no sound, it is paused. */
+/* A connection starts as stopped, also if it opens after the sound has started. With a song loaded and no sound, it is paused.
+ * The player's report of a pause counts more than the audio stream, which opens 2 seconds after connecting and carries silence. */
 static u8 play_status(u8 *sess)
 {
 	struct meta *m = META;
+	if (m && m->known && m->paused) return PAUSED;
 	if (m && m->known && m->playing) return PLAYING;
 	return sess[148] == STOPPED && m && m->known ? PAUSED : sess[148];
 }
+
+/* For the player list, whose channel knows only the link. */
+int player_state(void *conn) { u8 *sess = find_session(conn); return sess ? play_status(sess) : STOPPED; }
 
 static void run_clock(struct meta *m, int on)
 {
@@ -307,7 +318,9 @@ static NOINLINE void settings_rx(struct meta *m, u8 v)
 {
 	u8 mode = v & (SHUFFLE | REPEAT), charge = BATTERY(v);
 	if (v & IS_PAUSED || !m->playing) m->changed |= 8;
-	run_clock(m, !(v & IS_PAUSED));
+	if (m->paused != (v & IS_PAUSED)) m->position[0].due = m->position[1].due = uptime();
+	m->paused = v & IS_PAUSED;
+	run_clock(m, !m->paused);
 	/* AVRCP has no value for the player's repeat 3, which plays the start of each song. */
 	if ((v & REPEAT) == REPEAT) mode = v & SHUFFLE;
 	m->want = 0;
@@ -355,7 +368,7 @@ int play_state(u8 *sess, int state)
 {
 	struct meta *m = get_meta(); u8 status;
 	if (!m) return old_play_state(sess, state);
-	status = state == 7 ? PLAYING : state == 9 || m->known ? PAUSED : STOPPED;
+	status = state == 7 && !m->paused ? PLAYING : state == 9 || m->known ? PAUSED : STOPPED;
 	run_clock(m, status == PLAYING);
 	if (sess[148] == status) return 0;
 	sess[148] = status;

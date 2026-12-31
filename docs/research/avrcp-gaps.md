@@ -1,7 +1,7 @@
 # Remaining AVRCP gaps
 
 What the [module patch](avrcp-module-patch.md) and the [player patch](player-metadata.md) do not do yet, and whether they can.
-This is a code reading. Four gaps found are built since: the play status after connecting while paused,
+This is a code reading. Five gaps found are built since: the [player list](#player-list-on-a-browsing-channel), the play status after connecting while paused,
 [shuffle and repeat](avrcp-module-patch.md#shuffle-and-repeat), the [battery status](avrcp-module-patch.md#battery-status),
 and the [notices for the start and end of a song, the system status and the song list](avrcp-module-patch.md#notices-at-a-new-song).
 
@@ -17,13 +17,13 @@ Requirements are from AVRCP 1.6.3, Table 4.5 and chapters 8 and 9.
 
 | Gap | Specification | Possible | Work | Plan |
 |---|---|---|---|---|
-| Player list on a browsing channel | **Mandatory** | Yes | Large, module only | Build |
+| Player list on a browsing channel | **Mandatory** | Yes | Large, module only | Built, works on the spare unit |
 | Next and previous album | Optional | Probably | Medium, module and player | On request |
 | Now-playing list, play item | Mandatory only with folder browsing | Partly | Large, module and player | Leave out |
 | Folder browsing, search | Optional | Not shown | Very large | Leave out |
 | Cover art | Optional | Not in practice | Very large | Leave out |
 
-The module patch has 1,512 of its 6,532 bytes free, `avrcp-debug` has 344.
+The module patch has 1,336 of its 6,532 bytes free, `avrcp-debug` has 120. The [player list's](#player-list-on-a-browsing-channel) own 2,548 bytes have 520 and 392 free.
 
 ## Faults in what is served
 
@@ -43,7 +43,7 @@ Two more, the [pairing code](#pairing-code) and the [lost volume presses](#lost-
 |---|---|---|---|
 | The module announces itself as a VCR | Stock | A wrong icon, for example | [Portable audio player](avrcp-module-patch.md#device-type) |
 | The Controller record declares category 1, not 2 | Stock | BlueZ refuses the player's volume | `0xbf0b05a0`: `0x0001` to `0x0002` |
-| The Target record declares category 2 | Stock | Volume buttons are mandatory for it, and the player has none | `0xbf0b00a4`: `0x0002` to `0x0011` (category 1 and player settings); requests for the player's own volume are rejected |
+| The Target record declares category 2 | Stock | Volume buttons are mandatory for it, and the player has none | `0xbf0b00a4`: `0x0002` to `0x0051` (category 1, player settings and browsing); requests for the player's own volume are rejected |
 | The module acts as a phone, a headset and a Bluetooth speaker | Stock | A car may list the player as a phone | [Not announced and not connected](#phone-headset-and-bluetooth-speaker-roles) |
 | Every button is accepted | Stock | A receiver is told that rewind or mute worked | Not implemented, for all but the five that work |
 | Commands of other companies are answered as AVRCP | Stock and patch | Wrong answer to a vendor's own command | Not implemented |
@@ -281,29 +281,14 @@ A car that accepts the volume can jump to the player's level at each connection.
 
 ## Player list on a browsing channel
 
-The only mandatory feature still missing. It needs a second L2CAP channel in Enhanced Retransmission Mode (9.3.4).
-
-**Confirmed** (code read, and captures of the spare unit): the module cannot do this today.
+Built, and [works on the spare unit](avrcp-module-patch.md#player-list). **Confirmed** (code read, and captures of the spare unit): the stock module has no part of it.
 
 - It answers the feature request with 0 (`0xbf044ee4`). In two `btmon` captures (2026-12-29) the reply reads `Enhanced Retransmission Mode: 0`.
 - Its configuration handler reads the MTU option and ignores the retransmission option, yet answers "success" (`0xbf04520c`-`0xbf045364`).
 - Data goes straight to the channel's handler, without sequence numbers or checksums (`0xbf0459de`-`0xbf045a14`).
 
-**Confirmed** (code read): nothing prevents adding it.
-
-- Services register at run time for any PSM (`0xbf0455d8`). AVRCP does so at one call (`0xbf04c864`), which can register PSM `0x1b` as well.
-- Each channel has its own table of handlers, so the browsing channel stays apart from the control channel.
-- The Target's service record is a [table in the patch](avrcp-module-patch.md#service-record), which can take the required
-  Additional Protocol Descriptor List.
-- Timers and spare memory are already in use by the patch.
-
-Work: the feature reply, channel configuration, one frame in flight with checksum, acknowledgement and resend, then GetFolderItems for the
-player list, GetTotalNumberOfItems and General Reject. A compiled draft of all this has 2,296 bytes. That is 784 bytes too many for
-`avrcp` and 1,952 for `avrcp-debug`. The draft has not run, and fixes usually add code, so the
-finished code probably needs more room (**Hypothesis**). The draft carries its own copy of the service record, which the patch already has.
-
-Risk: once the module announces the mode, a receiver may ask for it on another channel, where the stock code would accept and then fail. The
-patch must refuse it there. This touches the code that sets up every Bluetooth connection, so it belongs in its own image and its own flash.
+Risk: the patch touches the code that sets up every Bluetooth channel, and announces a mode that a receiver may then ask for elsewhere. The emulator tests cover both.
+A laptop, a car and a Bluetooth speaker connect and play as before (spare unit, 2026-12-30).
 
 ## Next and previous album
 
@@ -316,19 +301,19 @@ Work: read the group command in the module, and step through the list in the pla
 
 ## Now-playing list, folder browsing and search
 
-These need the player list's channel first. The list length and "play item N" could come from the engine, as above. The names are the problem:
+These would use the player list's channel. The list length and "play item N" could come from the engine, as above. The names are the problem:
 
 - They are in `MUSIC.LIB`, up to 4,000 records of 256 bytes. The engine opens that file only to change songs (`0x1d051f62`), because it shares its
   file access with the decoder. **Hypothesis:** a second, independent access works while a song plays. The player's own list screens suggest it, but they are separate apps.
 - Every page of a list becomes a request to the player, an answer over the UART in several packets, and a wait in the module. No such request and answer exists.
-- The code does not fit beside the player list, so more of the module's own code would have to be shown unused and replaced.
+- The code does not fit in the space left, so more of the module's own code would have to be shown unused and replaced.
 
 ## Cover art
 
 It needs all of the following, and none exists:
 
 - An image server (OBEX, Basic Imaging) in the module. The image has OBEX code for its phone book and message clients only. It also needs
-  Enhanced Retransmission Mode.
+  Enhanced Retransmission Mode, which the patch has for the player list's channel only.
 - A 200 x 200 JPEG thumbnail (5.14.2.2.1). Pictures in songs have any size. The tag readers know the picture tags, but no JPEG encoder was found in the player's files, so
   it cannot make the thumbnail.
 - The picture during playback, from the file the decoder is using.
@@ -337,6 +322,4 @@ It needs all of the following, and none exists:
 
 ## Order
 
-Next is the player list, alone, with the previous module image ready as the way back.
-
-After the player list, every mandatory item for a category 1 Target is served. In the logs so far, the Bluetooth speaker does not ask for it. A laptop with BlueZ can test it.
+The player list was the last mandatory item. Of the rest, only the next and previous album is practical, if a receiver turns out to ask for it.
