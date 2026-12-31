@@ -11,16 +11,18 @@ cd "$(dirname "$0")/.."
 system=${MANDAL_SYSTEM:-debian}
 if command -v podman >/dev/null; then
     engine=podman
-    progress=(--quiet)
     options=(--rm --security-opt label=disable)  # else SELinux hides the repo from the container
 elif command -v container >/dev/null; then
     engine=container
-    progress=(--progress plain)  # --quiet hangs in version 1.8.0, https://github.com/apple/container/issues/2387
     options=(--rm --memory 4g)  # the default of 1 GB can be too little for the tests
 else
     echo "error: install podman, or Apple's container on a Mac" >&2
     exit 1
 fi
-echo "preparing the $system container with $engine, which takes a few minutes the first time" >&2
-"$engine" build "${progress[@]}" --tag "mandal-$system" --file "tools/containers/$system.Containerfile" tools/containers >&2
+echo "Installing dependencies in the $system container (a few minutes the first time)..." >&2
+# Not with --quiet, which hangs in container 1.8.0: https://github.com/apple/container/issues/2387
+if ! log=$("$engine" build --tag "mandal-$system" --file "tools/containers/$system.Containerfile" tools/containers 2>&1); then
+    printf '%s\n' "$log" >&2
+    exit 1
+fi
 exec "$engine" run "${options[@]}" --volume "$PWD":/mandal --workdir /mandal "mandal-$system" "$@"
