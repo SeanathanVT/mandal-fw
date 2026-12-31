@@ -17,15 +17,14 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # The distribution whose cross compiler builds the released module images.
-    container: rockylinux/rockylinux:10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Debian is the default of container.sh. Debian and Rocky give the module builds listed in tools/module_patch.py, Fedora has a newer compiler.
+        system: [debian, rocky, fedora]
+    env:
+      MANDAL_SYSTEM: ${{ matrix.system }}
     steps:
-      - name: Install the tools
-        run: |
-          dnf -y install epel-release
-          dnf -y install arm-none-eabi-binutils-cs binutils-mips64-linux-gnu bsdtar findutils gcc-mips64-linux-gnu git python3-pip tar
-          python3 -m pip install unicorn==2.1.4
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The vendor has removed packages before. The cache also spares its server.
@@ -35,16 +34,17 @@ jobs:
           key: firmware-${{ hashFiles('tools/fetch_firmware.sh') }}
 
       - name: Fetch the stock firmware
-        run: bash tools/fetch_firmware.sh
+        run: bash tools/container.sh bash tools/fetch_firmware.sh
 
       - name: Build the images
         run: |
           mkdir -p work
-          python3 tools/repack.py firmware/m3pl-20250704.fw work/stock
-          python3 tools/player_patch.py firmware/m3pl-20250704.fw work/player --from-device work/stock/FWIMAGE.FW
-          python3 tools/module_patch.py avrcp work/avrcp.hex
-          python3 tools/module_patch.py avrcp work/avrcp-debug.hex --debug
+          run() { bash tools/container.sh python3 "$@"; }
+          run tools/repack.py firmware/m3pl-20250704.fw work/stock
+          run tools/player_patch.py firmware/m3pl-20250704.fw work/player --from-device work/stock/FWIMAGE.FW
+          run tools/module_patch.py avrcp work/avrcp.hex
+          run tools/module_patch.py avrcp work/avrcp-debug.hex --debug
 
       # Vendor code stays on the runner: nothing from firmware/ or work/ is uploaded.
       - name: Run the tests in the emulators
-        run: bash tools/run_tests.sh
+        run: bash tools/container.sh bash tools/run_tests.sh

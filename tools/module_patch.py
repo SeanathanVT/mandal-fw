@@ -3,7 +3,7 @@
 
 Format and cipher: docs/research/bt-upgrade-format.md. Patch design:
 docs/research/avrcp-module-patch.md. Talks to no device. Needs the
-mips64-linux-gnu toolchain for the dump and avrcp images.
+mips64-linux-gnu toolchain for the dump and avrcp images. Debian calls it mips64-linux-gnuabi64.
 
 Usage: module_patch.py {stock,dump,avrcp} OUT [--debug] [--version-code 0x70701]
   stock  the vendor image with only its version code raised
@@ -24,6 +24,7 @@ import collections
 import hashlib
 import json
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -38,6 +39,12 @@ MATRIX = ROOT / "firmware" / "actions-cipher-matrix.json"
 
 KNOWN_IMAGES = {
     "83518a9a62d272e880b3371ff5377e9b7ea1a8ae53ee644ad3d690380413bb6f": "A09/A16 7.7.0_2211110908",
+}
+# SHA-256 of zephyr.bin as Debian 13 and Rocky Linux 10 build it, the same for every version code: (image, whether it has run on a player).
+KNOWN_BUILDS = {
+    "93865c7ca7d501935a19db3af6e780f05cbae6521eec423685316de71bfe6cbf": ("dump", True),
+    "b6dbe051977faa61245d9b39f9b674a0a7bae86b6bcae773b469dc5f9b736e10": ("avrcp", False),
+    "cd885ac68373283f2183f65d7de485d2d147a09b8ca581a5d4c1bd243ca4eb0b": ("avrcp-debug", True),
 }
 # Update file layout. The updater refuses an ota.xml of 1,536 bytes or more (0xbf032128).
 DATA_START, ALIGN, XML_LIMIT = 0x400, 0x200, 1536
@@ -83,6 +90,7 @@ BROWSING_CALLS = {0xBF04C864: (0xBF0455D8, "register_channels"), 0xBF044B9A: (0x
 L2CAP_FEATURES, CONFIGURATION_REQUEST = 0xBF044EE4, 0xBF0451B4
 OLD_LENGTH_CHECK = bytes.fromhex("045a0760b2b240a2bff50922c7b5c8b48115")
 BSS_END_LITERAL, BSS_END = 0xBF073E14, 0xBFC2B53C
+TOOLCHAIN = "mips64-linux-gnuabi64-" if shutil.which("mips64-linux-gnuabi64-gcc") else "mips64-linux-gnu-"
 GCC = ("-std=gnu17 -mabi=32 -EL -march=mips32r2 -msoft-float -ffreestanding -fno-pic -mno-abicalls -G0 "
        "-fno-jump-tables -fno-builtin -fno-tree-loop-distribute-patterns -Os -Wall -Werror").split()
 
@@ -212,7 +220,7 @@ def compile_patch(source, address=CODE, entry="vendor", flags=("-mips16",)):
         obj, elf, binary = (str(Path(tmp) / n) for n in ("p.o", "p.elf", "p.bin"))
 
         def run(tool, *args):
-            return subprocess.run(["mips64-linux-gnu-" + tool, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+            return subprocess.run([TOOLCHAIN + tool, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
 
         run("gcc", *GCC, *flags, "-c", str(SOURCES / source), "-o", obj)
         run("ld", "--no-warn-mismatch", "-m", "elf32ltsmip", "-Ttext=%#x" % address, "-e", entry, obj, "-o", elf)
@@ -309,6 +317,15 @@ def build(raw, matrix, image, code):
     return out, zephyr, symbols
 
 
+def verdict(image, digest):
+    if image == "stock":
+        return "the vendor's code, unchanged"
+    name, on_player = KNOWN_BUILDS.get(digest, (None, False))
+    if name != image:
+        return "unknown build: another compiler or a changed patch. Run tools/run_tests.sh before you flash it"
+    return "known build, has run on a player" if on_player else "known build, passes the emulator tests, but not on a player yet"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("image", choices=("stock", "dump", "avrcp"))
@@ -331,7 +348,9 @@ def main():
     args.out.write_bytes(out)
     print("stock       %s  %s" % (digest, KNOWN_IMAGES[digest]))
     print("%-11s %s  %d bytes, version %#x" % (image, hashlib.sha256(out).hexdigest(), len(out), args.version_code))
-    print("zephyr      %s" % hashlib.sha256(zephyr).hexdigest())
+    digest = hashlib.sha256(zephyr).hexdigest()
+    print("zephyr      %s" % digest)
+    print("%-11s %s" % ("status", verdict(image, digest)))
 
 
 if __name__ == "__main__":

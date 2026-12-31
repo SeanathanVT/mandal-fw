@@ -388,6 +388,7 @@ class TestRecoveryMode(unittest.TestCase):
         got = self.link.chip.device
         for hook in got[10:12]:
             self.assertIn(hook, range(module_adfu.PROGRAM, module_adfu.REQUEST))
+            self.link.chip.call(hook)
         got[10:12] = want[10:12]
         self.assertEqual(got, want)
 

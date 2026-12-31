@@ -36,11 +36,10 @@ These work on the test unit. The full list, compared with stock, and what is sti
 
 There is no release yet. You build both parts yourself on Linux and write them to the player, at your own risk. Do not use a player you need. The guides cover the test unit's stock version, 20250704.
 
-1. **Download the stock files**, checked by hash. On Fedora:
+1. **Download the stock files**, checked by hash. This needs [Podman](https://podman.io/docs/installation), which works on any Linux distribution. [Mac and Windows](docs/module-flash.md#2-build-the-images):
 
    ```bash
-   sudo dnf install curl bsdtar
-   bash tools/fetch_firmware.sh
+   bash tools/container.sh bash tools/fetch_firmware.sh
    ```
 
 2. **Back up the player.** This only reads: [backup guide](docs/backup.md).
@@ -48,7 +47,7 @@ There is no release yet. You build both parts yourself on Linux and write them t
 3. **Build and write the player part.** Follow steps 2 to 5 of the [player guide](docs/recovery.md#5-stock-reflash-test). Its step 2 builds the stock image, which you keep to undo the patch. Then build the patched image from your own backup:
 
    ```bash
-   python3 tools/player_patch.py firmware/m3pl-20250704.fw work/player --from-device work/<session>/lfi_full.bin
+   bash tools/container.sh python3 tools/player_patch.py firmware/m3pl-20250704.fw work/player --from-device work/<session>/lfi_full.bin
    ```
 
    In step 4, write `work/player/FWIMAGE.FW` instead of `work/reflash/FWIMAGE.FW`. In step 5, the backup hashes differ, because the player now has the patch.
@@ -70,10 +69,10 @@ All tools: [tools/README.md](tools/README.md). How the firmware works: [docs/res
 
 Questions, bug reports and test results from other players or cars are welcome as [issues](https://github.com/SeanathanVT/mandal-fw/issues). Give the version from System Info and the device you connected.
 
-For code, run the tests before you open a pull request. They run the patched firmware in emulators, and need the packages from [step 2 of the module guide](docs/module-flash.md#2-build-the-images) and `arm-none-eabi-binutils-cs`:
+For code, run the tests before you open a pull request. They run the patched firmware in emulators, and fail if any instruction of a patch was never run:
 
 ```bash
-bash tools/run_tests.sh
+bash tools/container.sh bash tools/run_tests.sh
 ```
 
 Never commit vendor files. `firmware/` and `work/` are ignored by git for that reason.
