@@ -54,6 +54,13 @@ FORMATS = {
     "mainmenu.AP": (0x16C00, 0x1C102000, 0, 0x23400, 0x1CC10E00, 0x2188),
 }
 GUARD = {"mengine.ap": 0x1838, "music.ap": 0x185C, "playlist.ap": 0x1814, "mainmenu.AP": 0x1868}  # file offset of the size of the reader's bank
+# {app: (file offset, address)} of the bank with the Ogg parser
+OGG = {"mengine.ap": (0x14800, 0x1DAB6500), "music.ap": (0x37400, 0x1CA90E00), "playlist.ap": (0x1B400, 0x1C8D0E00), "mainmenu.AP": (0x22C00, 0x1CBD0E00)}
+OGG_LEN = 0x270
+# {app: (file offsets of the ID3v1 and the ID3v2 parser's bank, file offset of the size of the second)}
+ID3 = {"mengine.ap": (0x12400, 0x12C00, 0x20D4), "music.ap": (0x35000, 0x35800, 0x20C8), "playlist.ap": (0x19000, 0x19800, 0x2020), "mainmenu.AP": (0x20800, 0x21000, 0x2140)}
+ID3_LEN = 0x53C
+ID3_ENTRIES = (0, 0x44, 0xB0, 0x178)  # of tag, frame, utf16 and skip in id3.s
 READER_LEN = 0x598
 READER_MAX = {"mengine.ap": 0x6E0, "music.ap": 0x714, "playlist.ap": 0x714, "mainmenu.AP": 0x714}  # as PARSER_MAX, for the reader's bank
 # {app: (file offset and address of the volume button code, address of the function that sets the volume, file offset of the slider's call)}
@@ -98,8 +105,6 @@ def branch(start, end, link=False):
 DATA = {
     "mengine.ap": {
         0xC731: (b"Unknown Genre", b"Unknown".ljust(13, b"\0")),
-        # ID3v1 fields have 30 bytes. Stock copies as much as fits, so a full title runs on into the artist.
-        **dict.fromkeys((0x124DA, 0x1250E, 0x12542), (b"\x8a\x1e", b"\x1e\x22")),
     },
     # The genre packet grows from 20 to 52 bytes of text, and the artist packet moves up behind it.
     # A key number without a meaning goes to the playback engine (REQUEST in mengine.s). Stock drops it.
@@ -135,9 +140,8 @@ DATA = {
         0x1AC6F: (b"\x05", b"\x04"),
         0x1B322: (bytes(12), b"DISCNUMBER=\0"),
         0x1B340: (b"\0", b"\x0b"),
-        # The parsers of FLAC and Ogg files stop once they have every field. Read on for the album artist: cmp r6 with one more.
+        # The parser of FLAC files stops once it has every field. Read on for the album artist: cmp r6 with one more.
         0x1B1D0: (b"\x06\x2e", b"\x07\x2e"),
-        0x1B4EC: (b"\x04\x2e", b"\x05\x2e"),
         # Compare the one-byte sort keys as unsigned: ldrsb to ldrb.
         0x9C14: (b"\x76\x56", b"\x76\x5c"),
         0x9C1A: (b"\xbf\x56", b"\xbf\x5c"),
@@ -190,6 +194,45 @@ def format_edits(name):
         reader + shift + 0x2A4: (struct.pack("<I", reader_address + 0x314), struct.pack("<I", entry | 1)),
         # A count that nothing reads follows the reader's 64-byte line buffer. Kept at 0, it ends a longer line there.
         **dict.fromkeys((reader + shift + at for at in (0x50, 0x84, 0x9A)), (b"\x40\x1c", b"\x00\x1c")),
+        # The FLAC parser looks for the comments in the first 256 MB, not 2 MB: cmp.w r0, #0x200000 to #0x10000000
+        OGG[name][0] - 0x400 + 0x134: (bytes.fromhex("b0f5001f"), bytes.fromhex("b0f1805f")),
+    }
+
+
+def id3_edits(name, stock):
+    """{file offset: (stock bytes, new bytes)} that add id3v1.s and id3.s to the ID3 parsers."""
+    _, reader_address, shift, _, parser_address, _ = FORMATS[name]
+    v1, v2, size = ID3[name]
+    texts = assemble("id3v1.s", READER=reader_address)[".text"]
+    code = assemble("id3.s", READER=reader_address, SHIFT=shift, ID3=parser_address - 0xC0000)[".text"]
+    require(ID3_LEN + len(code) <= PARSER_MAX, "id3.s is too large")
+    tag, frame, utf16, skip = (ID3_LEN + at for at in ID3_ENTRIES)
+    calls = {
+        0x1E2: branch(0x1E2, frame, link=True) + bytes.fromhex("1de0"),  # and b to 0x224
+        0x268: bytes.fromhex("2e46"),  # the size of a text is not one byte: uxtb r6, r5 to mov
+        # ldrb r0, [r4, #10]; subs r0, #1; cmp r0, #1; bhi to 0x2f2; bl utf16; b to 0x3b4
+        0x29C: bytes.fromhex("a07a0138012826d8") + branch(0x2A4, utf16, link=True) + bytes.fromhex("84e0"),
+        **{at: branch(at, skip, link=True) for at in (0x31A, 0x3A4, 0x3AE)},
+        0x4DA: branch(0x4DA, tag, link=True),
+    }
+    return {
+        v1 + 0xCC: (stock[v1 + 0xCC:v1 + 0x168], texts),
+        v1 + 0x17E: (bytes.fromhex("094890f87e00"), bytes.fromhex("204600bf00bf")),  # mov r0, r4
+        size: (struct.pack("<I", ID3_LEN), struct.pack("<I", ID3_LEN + len(code))),
+        v2 + ID3_LEN: (bytes(len(code)), code),
+        **{v2 + at: (stock[v2 + at:v2 + at + len(new)], new) for at, new in calls.items()},
+    }
+
+
+def ogg_edits(name, stock):
+    """{file offset: (stock bytes, new bytes)} that replace the Ogg parser with ogg.s."""
+    reader, reader_address, shift = FORMATS[name][:3]
+    offset, address = OGG[name]
+    code = assemble("ogg.s", READER=reader_address, SHIFT=shift, OGG=address)[".text"]
+    require(len(code) <= OGG_LEN, "ogg.s is too large")
+    return {
+        offset: (stock[offset:offset + OGG_LEN], code.ljust(OGG_LEN, b"\0")),
+        reader + 0x314 + 6 * 4: (struct.pack("<I", address + 0x19C | 1), struct.pack("<I", address | 1)),
     }
 
 
@@ -223,7 +266,7 @@ def patch(name, stock):
         put(title, assemble("title.s")[".text"], TITLE_LEN)
         replace(utf8, *UTF8_BRANCH)
         replace(genre, b"XXX", b"TCO")
-        for offset, (old, new) in format_edits(name).items():
+        for offset, (old, new) in {**format_edits(name), **ogg_edits(name, stock), **id3_edits(name, stock)}.items():
             replace(offset, old, new)
     if name in VOLUME:
         for offset, (old, new) in volume_edits(name).items():

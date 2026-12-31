@@ -19,7 +19,7 @@
 	.equ FIND_NAME, genre + 0x1e - 0x4e0
 	.equ FROM_UTF8, genre + 0x400f2 - 0x4e0	@ r0: {size, destination}, r1: length, r2: text
 	.equ ID3_V2_2, genre - 0xc0000 + 0x66 - 0x4e0	@ r0: end
-	.equ ID3_V2_3, genre - 0xc0000 + 0x1ce - 0x4e0	@ r0: end, r1: version
+	.equ ID3_V2_3, genre - 0xc0000 + 0x53c - 0x4e0	@ tag in id3.s. r0: end, r1: version
 	.equ ID3_GENRE, genre - 0xc0000 + 0x3d6 - 0x4e0
 	.equ APE, 3
 	.equ OGG, 6

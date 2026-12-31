@@ -1,7 +1,8 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE, the [album artist](#album-artist) and tags after [long comments](#formats) only pass their emulator tests.
+**It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE, the [album artist](#album-artist), tags after [long comments](#formats), and the [ID3](#id3) and
+[Ogg](#ogg-pages) fixes only pass their emulator tests.
 
 **Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
 tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
@@ -78,7 +79,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x40a4` | New sort number: track number, plus 36 for each disc after the first |
 | `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
 | `playlist.ap` | `0x4328`, `0x4694`, `0x820` | The last block of track numbers is written too, so libraries of over 2,048 songs sort correctly |
-| `playlist.ap` | `0x18198`, `0x4770`, `0x453c`, `0x1b1d0`, `0x1b4ec` | The scan reads the [album artist](#album-artist) and stores a number for it in the library |
+| `playlist.ap` | `0x18198`, `0x4770`, `0x453c`, `0x1b1d0` | The scan reads the [album artist](#album-artist) and stores a number for it in the library |
 | `playlist.ap` | `0x4254`-`0x426c`, `0x41b6`, `0x46b0`, `0x820` | The lists show [up to 27 letters](#text-limits) of an artist, album or genre |
 | `playlist.ap` | `0x5020`, `0x5128`, `0x526c`, `0x55e0`, `0x838` | The lists keep [similar names](#similar-names) apart |
 | `playlist.ap` | `0x41aa` | The scan reads the tags of WAV files |
@@ -97,7 +98,13 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `mengine.ap` | `0x7800` | New sender: tags, track number, number of tracks, play position, the shuffle and repeat settings, and the battery status |
 | `mengine.ap` | `0x7aa0` | New text converter with [higher limits](#text-limits), which sends only whole characters, and the code that takes over a receiver's shuffle and repeat choice |
 | `mengine.ap` | `0xbd26` | The reader copies more than 64 bytes into the sender's buffers |
-| `mengine.ap` | `0x124da`, `0x1250e`, `0x12542` | A full ID3v1 field (30 characters) no longer runs on into the next one |
+| all four | `0x124cc`, `0x350cc`, `0x190cc`, `0x208cc` and `0x1257e`, `0x3517e`, `0x1917e`, `0x2097e` | [ID3v1 texts](#id3) end at their last letter, and a long comment is no track number |
+| all four | `0x1313c`, `0x35d3c`, `0x19d3c`, `0x2153c` | More [forms of ID3v2](#id3) (448 bytes) |
+| all four | `0x20d4`, `0x20c8`, `0x2020`, `0x2140` | The size of the bank with that code |
+| all four | `0x12de2`, `0x359e2`, `0x199e2`, `0x211e2` and six more in each | The ID3v2 parser calls that code |
+| all four | `0x14800`, `0x37400`, `0x1b400`, `0x22c00` | A new [Ogg parser](#ogg-pages) in place of the stock one |
+| all four | `0xbf2c`, `0x2a72c`, `0x17f2c`, `0x16f2c` | The address of that parser |
+| all four | `0x14534`, `0x37134`, `0x1b134`, `0x22934` | The FLAC parser looks for the comments in the first 256 MB of the file, not 2 MB, so a large cover before them does not hide them |
 | `btengine.ap` | `0x7392`, `0x7444` | The genre packet holds 52 bytes, not 20, and the artist packet moves up behind it |
 | `btengine.ap` | `0x2e5c` | A key number without a meaning goes to the unused byte `0x10e527` for `mengine.ap`. Stock drops it |
 | `btengine.ap` | `0x2de0`, `0x6848`, `0x5800`, `0x6996` | A [pairing code](avrcp-gaps.md#pairing-code) from the module is stored, and the user's answer goes back |
@@ -198,20 +205,22 @@ image needs its own approval.
 |---|---|---|---|
 | MP3, ID3v2.3 and v2.4 | Yes | Yes; a bare number such as `17` stays a number | Yes |
 | MP3, ID3v2.2 | Yes | No, the table has `XXX` in place of `TCO`. Fixed by the patch | Yes |
-| MP3, ID3v1 | Yes | Yes | Yes |
+| MP3, ID3v1 | Yes, with the spaces that fill a field, and full fields run on. Fixed by the patch | Yes | Yes, but also a letter of a long comment. Fixed by the patch |
 | MP3, APEv2 tag only | No | No | No |
 | FLAC | Yes | Yes | Yes |
-| Ogg Vorbis | Yes, but non-ASCII text is garbled. Fixed by the patch | Yes | No |
+| Ogg Vorbis | Yes, but non-ASCII text is garbled. Fixed by the patch | Yes | No. Fixed by the patch |
 | Ogg Opus | Not playable: the player has no decoder and no entry for the file type | - | - |
 | APE | Yes, but non-ASCII text is garbled. Fixed by the patch | Yes | Yes |
 | M4A, AAC | Yes | Only as a number (`gnre`), not as text (`©gen`). Fixed by the patch | Yes |
 | WMA | Yes | Yes | Yes |
 | WAV | No, never opened for tags. Fixed by the patch | No. Fixed by the patch | No. Fixed by the patch |
 
-ID3 text in UTF-16 without a byte-order mark, or with a big-endian one, is dropped. Of several artists, the first is kept.
+ID3 text in UTF-16 without a byte-order mark is dropped, and so are some [other forms](#id3) in stock. Of several artists, the first is kept.
 
 **Confirmed** (emulator): in stock, a FLAC or Ogg comment of over 512 bytes, such as lyrics, can hide every tag after it, depending on its position in the file. The reader keeps 512 bytes of the file in memory
 and loads only the next 512 after a read, but a longer comment can end behind those. The patch loads the right ones. A title, artist, album or genre of over about 500 bytes in an APE file still hides the fields after it.
+
+**Confirmed** (emulator, stock and patched): an M4A file whose sound comes before the tags and has a 64-bit size shows no tags. In an APE file with an ID3v1 tag as well, that tag wins, so texts end after 30 characters.
 
 ### WAV, M4A, Ogg and APE
 
@@ -228,6 +237,25 @@ and the bank's size in the table grows from `0x4e0` to `0x6d0`. The largest stoc
 - **Ogg and APE:** a field with a non-ASCII character is converted from UTF-8.
 
 **Not measured:** the time at the start of a big WAV file with its tags after the sound. The reader jumps there, and how fast the player does that is unknown.
+
+### ID3
+
+**Confirmed** (emulator): stock finds no text in ID3v2 tags of these forms. [`id3.s`](../../patches/player_tags/id3.s) adds them to the parser of v2.3 and v2.4, which also reads the `id3` chunk of WAV files:
+
+- Big-endian UTF-16, with a byte-order mark or as encoding 2.
+- Unsynchronised UTF-16, where a zero follows some `ff` bytes. In v2.3 the sizes do not count those zeros, so the patch also counts them when it skips a frame, such as a cover.
+- v2.4 with an extended header, and v2.4 frames that start with a length or a group.
+
+Stock also keeps only the low byte of a text's size, so 256 bytes read as empty. The patch reads such texts up to the size of the field.
+In ID3v2.2, big-endian and unsynchronised texts are still dropped. Frames of v2.4 with sizes in the form of v2.3, which some programs write, can still hide the tags after them.
+
+[`id3v1.s`](../../patches/player_tags/id3v1.s) copies the ID3v1 texts. A comment of 29 or 30 characters leaves no room for a track number, and stock takes its last but one letter for it.
+
+### Ogg pages
+
+**Confirmed** (emulator): stock looks for the start of the comments without reading the pages of the file. It misses the start if the size of the comments leaves 3 when divided by 255,
+and takes the page headers inside long comments, such as a cover before the other tags, for text. Then all tags or the rest of them are lost. It also knows no track number.
+[`ogg.s`](../../patches/player_tags/ogg.s) replaces that parser. It reads the page headers, the track number and, in `playlist.ap`, the disc number.
 
 ### Damaged files
 
@@ -304,7 +332,7 @@ the same as without the tag.
 | Bluetooth, patched | 72 bytes of UTF-8 | 52 bytes of UTF-8 | 40 bytes of UTF-8 |
 
 UTF-16 text takes two bytes per character, plus four for the byte-order mark and the end. The stock reader also copies at most 64 bytes of
-an ID3 text, so a UTF-16 title ends after 31 characters. In UTF-8, Latin letters take one byte, accented and Cyrillic ones two, Chinese and
+an ID3 text, so a UTF-16 title ends after 31 characters. With the patch, one on the Now playing screen ends after 44. In UTF-8, Latin letters take one byte, accented and Cyrillic ones two, Chinese and
 Japanese ones three. With the patch, titles from UTF-8 ID3 tags, M4A and APE still end after 64 bytes, and from FLAC and Ogg after 58.
 
 In the library of the stock player, UTF-16 leaves 12 letters of an artist, album or genre. ID3v2.4 UTF-8, FLAC, M4A and WMA tags are

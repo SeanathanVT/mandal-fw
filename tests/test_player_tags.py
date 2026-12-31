@@ -6,6 +6,7 @@ and `pip install unicorn`; skipped without them.
 
 import itertools
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -76,6 +77,19 @@ def id3(version, encoding, tags):
     return b"ID3" + bytes([version, 0, 0]) + synchsafe(len(body)) + body + AUDIO * 20
 
 
+def id3_frames(version, tags, encode, flags=0, before=b"", extended=b"", tag_flags=0, whole=lambda data: data):
+    """An ID3v2.3 or v2.4 tag. encode: text to the content of a frame."""
+    ids = {"title": b"TIT2", "artist": b"TPE1", "album": b"TALB", "genre": b"TCON", "track": b"TRCK"}
+    frames = [(b"APIC", before)] * bool(before) + [(ids[k], encode(v)) for k, v in tags.items()]
+    size = synchsafe if version == 4 else struct.Struct(">I").pack
+    body = whole(extended + b"".join(name + size(len(data)) + bytes([0, flags]) + data for name, data in frames)) + bytes(64)
+    return b"ID3" + bytes([version, 0, tag_flags]) + synchsafe(len(body)) + body + AUDIO * 20
+
+
+def unsynchronise(data):
+    return re.sub(rb"\xff(?=[\0\xe0-\xff])", b"\xff\0", data)
+
+
 def id3v1(tags):
     text = b"".join(tags[k].encode("latin1")[:30].ljust(30, b"\0") for k in ("title", "artist", "album"))
     return AUDIO * 20 + b"TAG" + text + b"2010" + bytes(29) + bytes([int(tags["track"].split("/")[0]), 43])
@@ -92,12 +106,16 @@ def flac(tags):
     return b"fLaC\0\0\0\x22" + bytes(34) + b"\x84" + struct.pack(">I", len(c))[1:] + c + bytes(2000)
 
 
-def ogg(tags):
-    def page(data, number):
+def ogg(tags, segments=255):
+    """segments: in one page, 255 at most. Longer comments go on in the next page."""
+    def packet(data):
         lacing = bytes([255] * (len(data) // 255) + [len(data) % 255])
-        return b"OggS\0" + bytes([2 * (not number)]) + bytes(8) + struct.pack("<III", 1, number, 0) + bytes([len(lacing)]) + lacing + data
+        for at in range(0, len(lacing), segments):
+            part = lacing[at:at + segments]
+            head = struct.pack("<4sBBQIII", b"OggS", 0, at > 0, 0, 1, at, 0)
+            yield head + bytes([len(part)]) + part + data[at * 255:][:sum(part)]
 
-    return page(b"\x01vorbis" + bytes(22), 0) + page(b"\x03vorbis" + comments(tags) + b"\x01", 1) + page(bytes(200), 2)
+    return b"".join(part for data in (b"\x01vorbis" + bytes(23), b"\x03vorbis" + comments(tags) + b"\x01", bytes(200)) for part in packet(data))
 
 
 def ape(tags):
@@ -490,6 +508,119 @@ class TestFormats(unittest.TestCase):
                         song = make({"comment": "x" * pad, "lyrics": "x" * size, **self.TAGS})
                         self.assertEqual(self.read(song, kind)[:4], self.WANT)
 
+    def test_id3v1_fields_end_at_their_last_letter(self):
+        """Each field has 30 bytes, filled with zeros or spaces, and may have no end mark."""
+        for text, want in (("x" * 30, "x" * 30), ("a b".ljust(30), "a b"), ("a b\0" + " " * 26, "a b"), ("a b\0junk", "a b")):
+            fields = self.read(id3v1({**dict.fromkeys(("title", "artist", "album"), text), "track": "3"}), MP3)
+            self.assertEqual(fields[:3], [want] * 3)
+        self.assertEqual(self.read(id3v1({"title": " " * 30, "artist": "", "album": "", "track": "3"}), MP3)[0], "Song.wav")
+
+    def test_a_long_id3v1_comment_is_no_track_number(self):
+        song = id3v1({**dict.fromkeys(("title", "artist", "album"), "x"), "track": "3"})
+        for comment, track in ((b"c" * 30, 255), (b" " * 30, 255), (bytes(29) + b"\3", 3)):
+            records = Player("playlist.ap", PATCHED_APPS["playlist.ap"]).scan([("x", "MP3", song[:-31] + comment + song[-1:])])[0]
+            self.assertEqual(records[0][0x9A], track)
+
+    def test_other_forms_of_id3v2(self):
+        def text(encoding, codec, start=b"", change=lambda data: data, length=False):
+            def encode(value):
+                data = bytes([encoding]) + start + value.encode(codec)
+                return synchsafe(len(data)) * length + change(data)
+            return encode
+
+        def swapped(value):
+            return b"\1\xfe\xff" + value.encode("utf-16-be")
+
+        picture = b"\0image/jpeg\0\3\0" + b"\xff\xd8\xff\xe0\xff\0" * 500
+        plain, utf16 = text(0, "latin1"), text(1, "utf-16-le", b"\xff\xfe")
+        extended_3, extended_4 = struct.pack(">IHI", 6, 0, 0), synchsafe(6) + b"\1\0"
+        latin = {**self.TAGS, "track": "3"}
+        wide = {"title": "ÿ Ａ 日本 ÿÿ", "artist": "Кино", "album": "Ａÿ", "genre": "Trip Hop", "track": "3"}
+        for name, tags, song in (
+                ("big-endian", wide, (3, wide, swapped)),
+                ("UTF-16BE", wide, (4, wide, text(2, "utf-16-be"))),
+                ("extended header", latin, (3, latin, plain, 0, b"", extended_3, 0x40)),
+                ("extended header", latin, (4, latin, plain, 0, b"", extended_4, 0x40)),
+                ("length", latin, (4, latin, text(0, "latin1", length=True), 1)),
+                ("length", wide, (4, wide, text(3, "utf-8", length=True), 1)),
+                ("length and group", wide, (4, wide, lambda v: b"g" + text(1, "utf-16-le", b"\xff\xfe", length=True)(v), 0x41)),
+                ("unsynchronised", wide, (3, wide, utf16, 0, b"", b"", 0x80, unsynchronise)),
+                ("unsynchronised after a picture", wide, (3, wide, utf16, 0, picture, b"", 0x80, unsynchronise)),
+                ("unsynchronised", wide, (4, wide, text(1, "utf-16-le", b"\xff\xfe", unsynchronise, True), 3, b"", b"", 0x80)),
+                ("unsynchronised, only in the frames", wide, (4, wide, text(1, "utf-16-le", b"\xff\xfe", unsynchronise), 2)),
+                ("UTF-16", wide, (3, wide, utf16)), ("UTF-16", wide, (4, wide, utf16))):
+            data = id3_frames(*song)
+            for kind, song in ((MP3, data), (WAV, riff(WAV_FORMAT, (b"id3 ", data[:-len(AUDIO) * 20]), WAV_AUDIO))):
+                with self.subTest(name, version=data[3], kind=kind):
+                    fields = self.read(song, kind)
+                    self.assertEqual((fields[:4], fields[5][:1]), ([tags[k] for k in ("title", "artist", "album", "genre")], "3"))
+
+    def test_long_utf16_texts_fit_their_fields(self):
+        for encode in (lambda v: b"\2" + v.encode("utf-16-be"), lambda v: b"\1" + v.encode("utf-16")):
+            fields = self.read(id3_frames(4, dict.fromkeys(("title", "artist", "album"), "x" * 99), encode), MP3)
+            self.assertEqual([len(text) for text in fields[:3]], [44, 24, 24])
+
+    def test_id3v2_texts_of_over_255_bytes(self):
+        for encoding, version, codec in ((0, 3, "latin1"), (1, 3, "utf-16"), (3, 4, "utf-8")):
+            for size in (256, 300):
+                tags = {**self.TAGS, "artist": "x" * size}
+                fields = self.read(id3_frames(version, tags, lambda v: bytes([encoding]) + v.encode(codec)), MP3)
+                self.assertEqual((fields[0], set(fields[1]), fields[2]), (self.TAGS["title"], {"x"}, "Alcoholiday"), (encoding, size))
+                self.assertGreater(len(fields[1]), 23)
+
+    def test_damaged_id3v2_tags_end(self):
+        player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
+        whole = id3_frames(3, self.TAGS, lambda v: b"\1" + v.encode("utf-16"), tag_flags=0x80, whole=unsynchronise)
+        for size in range(10, whole.index(AUDIO), 5):
+            self.assertIn(player.read_tags("x", whole[:size], MP3)[1], [x[:n] for x in ("Unknown Artist", "Mi6") for n in range(1, 15)], size)
+        for data in (b"ID3\4\0\xff" + b"\x7f" * 4 + b"\xff" * 3000, b"ID3\3\0\xff" + b"\x7f" * 4 + b"\xff" * 3000,
+                     b"ID3\4\0\0" + b"\x7f" * 4 + (b"TPE1\0\0\0\2\0\x43xx" * 200)):
+            player.read_tags("x", data, MP3)
+
+    def test_flac_tags_after_a_large_picture(self):
+        song = flac(self.TAGS)
+        picture = song[:42] + b"\6" + struct.pack(">I", 3000000)[1:] + bytes(3000000) + song[42:]
+        self.assertEqual(self.read(picture, FLAC)[:4], self.WANT)
+
+    def test_ogg_comments_of_every_length(self):
+        """The page header ends with the length modulo 255, and 3 is also the first byte of the comments."""
+        player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
+        for size in range(255):
+            self.assertEqual(player.read_tags("x", ogg({**self.TAGS, "comment": "x" * size}), OGG)[:4], self.WANT, size)
+
+    def test_ogg_comments_over_several_pages(self):
+        """The header of the next page is inside a length, a name or a text."""
+        for app in ("playlist.ap", "mengine.ap"):
+            player = Player(app, PATCHED_APPS[app])
+            for size in range(255):
+                fields = player.read_tags("x", ogg({"comment": "x" * size, **self.TAGS}, 1), OGG)
+                self.assertEqual((fields[:4], fields[5][:1]), (self.WANT, "3"), (app, size))
+        for size in (70000, 200000):
+            self.assertEqual(self.read(ogg({"metadata_block_picture": "x" * size, **self.TAGS}), OGG)[:4], self.WANT)
+
+    def test_a_cover_at_the_end_of_ogg_comments_is_not_read(self):
+        """Its pages would each take a read from the card."""
+        player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
+        self.assertEqual(player.read_tags("x", ogg({**self.TAGS, "metadata_block_picture": "x" * 500000}, 17), OGG)[:4], self.WANT)
+        self.assertLess(player.pos, 5000)
+
+    def test_ogg_with_another_stream(self):
+        """Its first page comes before the comments."""
+        song = ogg(self.TAGS)
+        other = song[:27] + b"\xff" + b"fishead\0".ljust(255, b"\0")
+        first = song.index(b"OggS", 4)
+        self.assertEqual(self.read(song[:first] + other + song[first:], OGG)[:4], self.WANT)
+
+    def test_damaged_ogg_files_end(self):
+        song = ogg({"comment": "x" * 300, **self.TAGS}, 1)
+        size = song.index(b"\x03vorbis") + 7
+        blank = ["x", "Unknown Artist", "Unknown Album", "Unknown Genre"]
+        player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
+        for data in (song[:size], b"OggS", b"OggS" * 2000, song[:size] + b"\xff" * 3000, song[:26] + bytes(5000), song[:size - 7] + bytes(3000)):
+            self.assertEqual(player.read_tags("x", data, OGG)[:4], blank)
+        for cut in range(size, len(song), 7):
+            self.assertIn(player.read_tags("x", song[:cut], OGG)[1], ("Unknown Artist", "M", "Mi", "Mi6"), cut)
+
     def test_no_format_needs_more_stack_than_stock(self):
         def deepest(app, apps, files):
             used = []
@@ -501,10 +632,12 @@ class TestFormats(unittest.TestCase):
             return max(used)
 
         wav = [(riff(WAV_FORMAT, WAV_AUDIO, chunk), WAV) for chunk in (info_list(self.TAGS), id3_chunk(2, 0, self.TAGS), id3_chunk(4, 3, self.TAGS))]
-        accents = [(make(dict.fromkeys(TAGS, "é" * 28)), kind) for make, kind in ((ogg, OGG), (ape, APE))]
+        accents = [(make(dict.fromkeys(TAGS, "é" * 28)), kind) for make, kind in ((ogg, OGG), (lambda t: ogg(t, 1), OGG), (ape, APE))]
+        odd = [(id3_frames(3, self.TAGS, lambda v: b"\1" + v.encode("utf-16"), 0, bytes(300), struct.pack(">IHI", 6, 0, 0), 0xC0, unsynchronise), MP3),
+               (id3_frames(4, self.TAGS, lambda v: synchsafe(9) + b"\3" + v.encode(), 1, b"", synchsafe(6) + b"\1\0", 0x40), MP3)]
         for app in READERS:
             with self.subTest(app=app):
-                self.assertLessEqual(deepest(app, PATCHED_APPS, TestTitle.FILES + accents + wav), deepest(app, STOCK_APPS, TestTitle.FILES))
+                self.assertLessEqual(deepest(app, PATCHED_APPS, TestTitle.FILES + accents + odd + wav), deepest(app, STOCK_APPS, TestTitle.FILES))
 
     def test_m4a_genre(self):
         for genre, want in (("Trip Hop", "Trip Hop"), (18, "Rock")):
@@ -543,7 +676,7 @@ class TestLibrary(unittest.TestCase):
 
     FORMATS = [
         (lambda t: id3(2, 0, t), "MP3"), (lambda t: id3(3, 0, t), "MP3"), (lambda t: id3(3, 1, t), "MP3"),
-        (lambda t: id3(4, 3, t), "MP3"), (flac, "FLA"), (ape, "APE"),
+        (lambda t: id3(4, 3, t), "MP3"), (flac, "FLA"), (ogg, "OGG"), (ape, "APE"),
     ]
 
     def test_stock_uses_file_names_and_ignores_utf16_track_numbers(self):
@@ -572,7 +705,7 @@ class TestLibrary(unittest.TestCase):
                 self.assertEqual(self.scan(files)[1], (3, 2, 1, 0))
 
     def test_the_file_name_orders_songs_without_a_track_tag(self):
-        self.assertEqual(self.scan(self.album(ogg, "OGG", prefix="%02d - "))[1], (0, 1, 2, 3))
+        self.assertEqual(self.scan(self.album(ogg, "OGG", None, prefix="%02d - "))[1], (0, 1, 2, 3))
         self.assertEqual(self.scan(self.album(flac, "FLA", None, prefix="10%d - "))[1], (0, 1, 2, 3))
 
     def test_no_number_at_all_sorts_last_by_title(self):
@@ -794,7 +927,7 @@ class TestLibrary(unittest.TestCase):
             with self.subTest(extension=extension):
                 records = self.scan([("x", extension, make(t)) for t in songs])[0]
                 self.assertEqual(records[1][0xF4:0xF6] + records[1][0xFC:0xFF], bytes(5))
-                self.assertEqual(records[1][0x9A], 255 if make is ogg else 1)  # stock reads no track number from an Ogg file
+                self.assertEqual(records[1][0x9A], 1)
         records = self.scan([("x", "MP3", id3(3, 0, songs[0])), ("Song", "XYZ", b"")])[0]
         self.assertEqual(records[1][0xFC:0xFF], bytes(3))
 
@@ -1149,7 +1282,7 @@ class TestBluetooth(unittest.TestCase):
         for data, extension, title, genre, numbers in (
                 (id3(2, 1, self.LONG), "MP3", 72, 40, (100, 120)), (id3(3, 0, self.LONG), "MP3", 72, 40, (100, 120)),
                 (id3(3, 1, self.LONG), "MP3", 72, 40, (100, 120)), (id3(4, 3, self.LONG), "MP3", 64, 40, (100, 120)),
-                (flac(self.LONG), "FLA", 58, 40, (100, 0)), (ogg(self.LONG), "OGG", 58, 40, (0, 0)),
+                (flac(self.LONG), "FLA", 58, 40, (100, 0)), (ogg(self.LONG), "OGG", 58, 40, (100, 0)),
                 (ape(self.LONG), "APE", 64, 40, (100, 120)), (mp4(self.LONG), "M4A", 64, 40, (100, 0)), (wma(self.LONG), "WMA", 72, 0, (100, 0))):
             with self.subTest(extension=extension, head=data[:4]):
                 want = (self.LONG["title"][:title], self.LONG["artist"][:52], self.LONG["album"][:52], self.LONG["genre"][:genre] or "Unknown")
@@ -1474,7 +1607,7 @@ class TestPatch(unittest.TestCase):
         for name, stock in STOCK_APPS.items():
             spans = list(zip(pp.READERS.get(name, ()), (pp.TITLE_LEN, 2, 3)))
             spans += pp.CODE.get(name, ("", {}))[1].values()
-            spans += [(offset, len(old)) for offset, (old, _) in pp.format_edits(name).items()] if name in pp.READERS else []
+            spans += [(offset, len(old)) for offset, (old, _) in {**pp.format_edits(name), **pp.ogg_edits(name, stock), **pp.id3_edits(name, stock)}.items()] if name in pp.READERS else []
             spans += [(offset, len(old)) for offset, (old, _) in pp.volume_edits(name).items()] if name in pp.VOLUME else []
             spans += [(offset, len(old)) for offset, (old, _) in pp.DATA.get(name, {}).items()]
             changed = [i for i, (a, b) in enumerate(zip(stock, PATCHED_APPS[name])) if a != b]
