@@ -80,8 +80,24 @@ python3 tools/module_patch.py dump work/module/dump.hex --version-code 0x70701
 sha256sum work/module/dump.hex
 ```
 
-The tool refuses any other vendor image. A different compiler version gives a file with another hash: GCC 14.1.1 and 16.2.1 do for
-`avrcp`. **Do not flash a file from a compiler that has not passed the tests above.**
+The tool refuses any other vendor image. Its `status` line compares the build with a list of known ones:
+
+| `status` | Meaning |
+|---|---|
+| `known build, has run on a player` | The same code has run on a player. |
+| `known build, passes the emulator tests, but not on a player yet` | The same code has passed the tests above, but nobody has flashed it. |
+| `unknown build` | Another compiler version or a changed patch gave different code. **Do not flash it unless the tests above pass on the same computer.** |
+
+Compilers differ: GCC 14.1.1 and 16.2.1 give different code for `avrcp`. To get a known build on any computer with
+Podman, let Rocky Linux 10 build it:
+
+```bash
+podman run --rm --security-opt label=disable -v "$PWD":/mandal -w /mandal docker.io/rockylinux/rockylinux:10 bash -c '
+  dnf -y -q install epel-release && dnf -y -q install gcc-mips64-linux-gnu binutils-mips64-linux-gnu python3 &&
+  python3 tools/module_patch.py dump work/module/dump.hex --version-code 0x70701'
+```
+
+The hash of the whole file also depends on the version code. The `zephyr` line does not.
 
 Compare it with the backup read [through the board](research/module-recovery.md#order-on-the-spare-unit):
 

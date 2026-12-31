@@ -5,6 +5,7 @@ mips64-linux-gnu toolchain and `pip install unicorn`; skipped without them.
 """
 
 import contextlib
+import hashlib
 import io
 import itertools
 import json
@@ -551,6 +552,22 @@ class TestUpdateFiles(unittest.TestCase):
         self.assertEqual([built("avrcp"), built("avrcp", "--debug")], ["avrcp", "avrcp-debug"])
         self.assertEqual([built("stock", "--debug"), built("dump", "--debug"), built("avrcp-debug")], [None] * 3)
 
+    def test_rocky_linux_10_gives_the_listed_builds(self):
+        """After a change to the patch or its compiler, list the new checksums as not run on a player."""
+        built = {hashlib.sha256(mp.build(*stock_and_matrix(), image, 0x70701)[1]).hexdigest(): image for image in ("dump", "avrcp", "avrcp-debug")}
+        if "platform:el10" in Path("/etc/os-release").read_text():
+            self.assertEqual(built, {digest: image for digest, (image, _) in mp.KNOWN_BUILDS.items()})
+
+    def test_the_tool_says_whether_a_build_is_known(self):
+        digest = next(iter(mp.KNOWN_BUILDS))
+        with mock.patch.dict(mp.KNOWN_BUILDS, {digest: ("avrcp", True)}):
+            self.assertIn("has run on a player", mp.verdict("avrcp", digest))
+            self.assertIn("unknown build", mp.verdict("dump", digest))
+            self.assertIn("unknown build", mp.verdict("avrcp", "0" * 64))
+        with mock.patch.dict(mp.KNOWN_BUILDS, {digest: ("avrcp", False)}):
+            self.assertIn("not on a player", mp.verdict("avrcp", digest))
+        self.assertIn("vendor", mp.verdict("stock", "0" * 64))
+
     def test_ota_xml_describes_every_partition(self):
         for image in ("stock", "dump", "avrcp", "avrcp-debug"):
             files = mp.parse_aota(mp.build(*stock_and_matrix(), image, 0x70701)[0])
@@ -678,9 +695,11 @@ class TestAppSwitch(unittest.TestCase):
 
 @unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")
 class TestMetadata(unittest.TestCase):
+    image = "avrcp"
+
     @classmethod
     def setUpClass(cls):
-        _, cls.zephyr, cls.symbols = mp.build(*stock_and_matrix(), "avrcp", 0x70701)
+        _, cls.zephyr, cls.symbols = mp.build(*stock_and_matrix(), cls.image, 0x70701)
 
     def setUp(self):
         self.m = Module(self.zephyr)
@@ -936,7 +955,7 @@ class TestMetadata(unittest.TestCase):
             self.assertEqual((self.m.run_work(), self.m.attributes(1), self.m.live), ([], {1: b""}, 0))
         self.m.free_pages(2)
         self.m.track(b"Two")
-        self.assertEqual((self.m.attributes(1), self.m.live), ({1: b"Two"}, 1))
+        self.assertEqual((self.m.attributes(1), self.m.live), ({1: b"Two"}, 1 + (self.image == "avrcp-debug")))  # and the log
 
     def test_no_reply_buffer(self):
         self.m.track(b"One")
@@ -1548,6 +1567,11 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(self.m.read(mp.BSS_END - 4, 24), bytes(8) + b"\xa5" * 16)
 
 
+class TestMetadataDebug(TestMetadata):
+    """The compiler arranges the shared code differently in this image."""
+    image = "avrcp-debug"
+
+
 class FakeLink:
     """A Bluetooth socket to a module: can lose the first replies, or change a byte in the second pass."""
 
@@ -1845,6 +1869,7 @@ class Link(Module):
 
 @unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")
 class TestPlayerList(unittest.TestCase):
+    image = "avrcp"
     LIST = b"\0" + struct.pack(">II", 0, 9) + b"\0"  # the scope, first and last item, no attributes
 
     @classmethod
@@ -1852,8 +1877,8 @@ class TestPlayerList(unittest.TestCase):
         cls.stock = mp.build(*stock_and_matrix(), "stock", 0x70701)[1]
         cls.images = {image: mp.build(*stock_and_matrix(), image, 0x70701)[1:] for image in ("avrcp", "avrcp-debug")}
 
-    def link(self, image="avrcp", **args):
-        zephyr, symbols = self.images[image]
+    def link(self, image=None, **args):
+        zephyr, symbols = self.images[image or self.image]
         link = Link(zephyr, **args)
         link.symbols = symbols
         self.addCleanup(lambda: [self.assertEqual(link.read(g, 16), b"\xee" * 16, "wrote past an allocation") for g in link.guards])
@@ -2070,7 +2095,7 @@ class TestPlayerList(unittest.TestCase):
                 ids = struct.pack("<HH", link.ours, link.THEIRS)
                 self.assertEqual(link.signal(6, 30, ids), [(7, 30, ids)])
             self.assertEqual((link.state(), link.later(60000)), (None, []))
-        self.assertEqual(link.live, 1)
+        self.assertEqual(link.live, 1 + 2 * (self.image == "avrcp-debug"))  # and the log with what it belongs to
 
     def test_a_second_receiver_is_refused(self):
         link = self.link().open()
@@ -2126,6 +2151,10 @@ class TestPlayerList(unittest.TestCase):
             "receiver asks PDU 0x20", "module sends GeneralReject, status 0", "closed")])
 
 
+class TestPlayerListDebug(TestPlayerList):
+    image = "avrcp-debug"
+
+
 @unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")
 class TestPairing(unittest.TestCase):
     """The player asks the user to compare a code, but only while it connects to a receiver itself."""
@@ -2134,9 +2163,11 @@ class TestPairing(unittest.TestCase):
     AS_STOCK, COMPARES = (0x42B, ADDRESS + bytes([3, 0, 4])), (0x42B, ADDRESS + bytes([1, 0, 5]))
     ACCEPT, REJECT = 0x42C, 0x42D
 
+    image = "avrcp"
+
     @classmethod
     def setUpClass(cls):
-        _, cls.zephyr, _ = mp.build(*stock_and_matrix(), "avrcp", 0x70701)
+        _, cls.zephyr, _ = mp.build(*stock_and_matrix(), cls.image, 0x70701)
 
     def setUp(self):
         self.m = Module(self.zephyr)
@@ -2212,6 +2243,10 @@ class TestPairing(unittest.TestCase):
                 m.call(0xBF0799E4, state, opcode)
                 ends.append((m.word(state + 104) - 1000) / 3200)
         self.assertEqual(ends, [5, 0.64, 21.04, 0.64])
+
+
+class TestPairingDebug(TestPairing):
+    image = "avrcp-debug"
 
 
 @unittest.skipUnless(READY, "needs firmware/ inputs, the MIPS toolchain and unicorn")

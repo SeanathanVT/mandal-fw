@@ -39,6 +39,12 @@ MATRIX = ROOT / "firmware" / "actions-cipher-matrix.json"
 KNOWN_IMAGES = {
     "83518a9a62d272e880b3371ff5377e9b7ea1a8ae53ee644ad3d690380413bb6f": "A09/A16 7.7.0_2211110908",
 }
+# SHA-256 of zephyr.bin as Rocky Linux 10 builds it, the same for every version code: (image, whether it has run on a player).
+KNOWN_BUILDS = {
+    "93865c7ca7d501935a19db3af6e780f05cbae6521eec423685316de71bfe6cbf": ("dump", True),
+    "b6dbe051977faa61245d9b39f9b674a0a7bae86b6bcae773b469dc5f9b736e10": ("avrcp", False),
+    "cd885ac68373283f2183f65d7de485d2d147a09b8ca581a5d4c1bd243ca4eb0b": ("avrcp-debug", True),
+}
 # Update file layout. The updater refuses an ota.xml of 1,536 bytes or more (0xbf032128).
 DATA_START, ALIGN, XML_LIMIT = 0x400, 0x200, 1536
 BASE = 0xBF000000
@@ -309,6 +315,15 @@ def build(raw, matrix, image, code):
     return out, zephyr, symbols
 
 
+def verdict(image, digest):
+    if image == "stock":
+        return "the vendor's code, unchanged"
+    name, on_player = KNOWN_BUILDS.get(digest, (None, False))
+    if name != image:
+        return "unknown build: another compiler or a changed patch. Run tools/run_tests.sh before you flash it"
+    return "known build, has run on a player" if on_player else "known build, passes the emulator tests, but not on a player yet"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("image", choices=("stock", "dump", "avrcp"))
@@ -331,7 +346,9 @@ def main():
     args.out.write_bytes(out)
     print("stock       %s  %s" % (digest, KNOWN_IMAGES[digest]))
     print("%-11s %s  %d bytes, version %#x" % (image, hashlib.sha256(out).hexdigest(), len(out), args.version_code))
-    print("zephyr      %s" % hashlib.sha256(zephyr).hexdigest())
+    digest = hashlib.sha256(zephyr).hexdigest()
+    print("zephyr      %s" % digest)
+    print("%-11s %s" % ("status", verdict(image, digest)))
 
 
 if __name__ == "__main__":

@@ -17,14 +17,22 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # The distribution whose cross compiler builds the released module images.
-    container: rockylinux/rockylinux:10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Builds the module images listed in tools/module_patch.py.
+          - container: rockylinux/rockylinux:10
+            setup: dnf -y install epel-release python3-pip && python3 -m pip install unicorn==2.1.4
+          # A newer compiler, whose images have other checksums.
+          - container: fedora:44
+            setup: dnf -y install python3-unicorn
+    container: ${{ matrix.container }}
     steps:
       - name: Install the tools
         run: |
-          dnf -y install epel-release
-          dnf -y install arm-none-eabi-binutils-cs binutils-mips64-linux-gnu bsdtar findutils gcc-mips64-linux-gnu git python3-pip tar
-          python3 -m pip install unicorn==2.1.4
+          ${{ matrix.setup }}
+          dnf -y install arm-none-eabi-binutils-cs binutils-mips64-linux-gnu bsdtar findutils gcc-mips64-linux-gnu git tar
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
