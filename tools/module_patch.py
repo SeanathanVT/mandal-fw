@@ -40,7 +40,7 @@ MATRIX = ROOT / "firmware" / "actions-cipher-matrix.json"
 KNOWN_IMAGES = {
     "83518a9a62d272e880b3371ff5377e9b7ea1a8ae53ee644ad3d690380413bb6f": "A09/A16 7.7.0_2211110908",
 }
-# SHA-256 of zephyr.bin as Rocky Linux 10 builds it, the same for every version code: (image, whether it has run on a player).
+# SHA-256 of zephyr.bin as Debian 13 and Rocky Linux 10 build it, the same for every version code: (image, whether it has run on a player).
 KNOWN_BUILDS = {
     "93865c7ca7d501935a19db3af6e780f05cbae6521eec423685316de71bfe6cbf": ("dump", True),
     "b6dbe051977faa61245d9b39f9b674a0a7bae86b6bcae773b469dc5f9b736e10": ("avrcp", False),

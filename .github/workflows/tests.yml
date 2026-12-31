@@ -20,8 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Rocky gives the module builds listed in tools/module_patch.py, Fedora has a newer compiler.
-        system: [rocky, debian, fedora]
+        # Debian is the default of container.sh. Debian and Rocky give the module builds listed in tools/module_patch.py, Fedora has a newer compiler.
+        system: [debian, rocky, fedora]
     env:
       MANDAL_SYSTEM: ${{ matrix.system }}
     steps:

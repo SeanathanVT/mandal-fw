@@ -552,10 +552,11 @@ class TestUpdateFiles(unittest.TestCase):
         self.assertEqual([built("avrcp"), built("avrcp", "--debug")], ["avrcp", "avrcp-debug"])
         self.assertEqual([built("stock", "--debug"), built("dump", "--debug"), built("avrcp-debug")], [None] * 3)
 
-    def test_rocky_linux_10_gives_the_listed_builds(self):
+    def test_debian_13_and_rocky_linux_10_give_the_listed_builds(self):
         """After a change to the patch or its compiler, list the new checksums as not run on a player."""
         built = {hashlib.sha256(mp.build(*stock_and_matrix(), image, 0x70701)[1]).hexdigest(): image for image in ("dump", "avrcp", "avrcp-debug")}
-        if "platform:el10" in Path("/etc/os-release").read_text():
+        system = Path("/etc/os-release").read_text()
+        if "platform:el10" in system or "(trixie)" in system:
             self.assertEqual(built, {digest: image for digest, (image, _) in mp.KNOWN_BUILDS.items()})
 
     def test_the_tool_says_whether_a_build_is_known(self):

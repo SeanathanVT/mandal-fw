@@ -51,7 +51,7 @@ audio, volume or pairing may break even if the flash works. Do not use a unit yo
 ## 2. Build the images
 
 Install [Podman](https://podman.io/docs/installation). [`container.sh`](../tools/container.sh) uses it to run each command below in a
-Rocky Linux 10 container that has the right compiler, so your own Linux distribution does not matter. The first run takes a few minutes.
+Debian 13 container that has the right compiler, so your own Linux distribution does not matter. The first run takes a few minutes.
 
 Download the stock files into `firmware/`: the player's firmware, `btupg.hex` from the A09 Bluetooth package ([source](research/bt-upgrade-format.md)) and
 `actions-cipher-matrix.json`. The script checks each by its hash.
@@ -87,7 +87,7 @@ The tool refuses any other vendor image. Its `status` line compares the build wi
 
 The hash of the whole file also depends on the version code. The `zephyr` line does not.
 
-You can build without the container too. The packages are in [`tools/containers/`](../tools/containers/). Debian 13 also gives the known builds.
+You can build without the container too. The packages are in [`tools/containers/`](../tools/containers/). Debian 13 and Rocky Linux 10 give the known builds.
 Fedora 45 has a newer compiler and gives an `unknown build`. Ubuntu 26.04 and Alpine 3.25 have no package for the compiler.
 
 Compare it with the backup read [through the board](research/module-recovery.md#order-on-the-spare-unit):
