@@ -86,8 +86,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | App | File offset | Change |
 |---|---|---|
 | all four | `0xc5d4`, `0x2add4`, `0x185d4`, `0x175d4` | The file name is used only when the title is empty |
-| all four | `0xc420`, `0x2ac20`, `0x18420`, `0x17420` | [Spaces](#spaces) before a UTF-16 text no longer cut it |
-| all four | `0x15c00`, `0x38800`, `0x1c800`, `0x24000` | [One routine stores the texts of every format](#one-routine-for-every-text) (612 bytes, 624 in `playlist.ap`), in place of the stock UTF-8 converter and its fault 4 |
+| all four | `0x15c00`, `0x38800`, `0x1c800`, `0x24000` | [One routine stores the texts of every format](#one-routine-for-every-text) (624 bytes, 632 in `playlist.ap`), in place of the stock UTF-8 converter and its fault 4 |
 | all four | `0x2134`, `0x2128`, `0x2080`, `0x21a0` | The size of the bank with that code |
 | all four | `0x15132`, `0x37d32`, `0x1bd32`, `0x23532` | The MP4 parser calls it |
 | all four | `0x1356a`, `0x3616a`, `0x1a16a`, `0x2196a` and `0x136cc`, `0x362cc`, `0x1a2cc`, `0x21acc` | So does the WMA parser, which also reads [track numbers](#number-of-tracks) such as `3/12` |
@@ -108,17 +107,17 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x40a4` | New [sort number](#sort-numbers) from the disc and track numbers |
 | `playlist.ap` | `0x5436`, `0x9c00` | The sort within an album uses all of that number, in libraries of any size |
 | all four | `0x151f6`, `0x37df6`, `0x1bdf6`, `0x235f6` | Track numbers above 255 in M4A files. Stock drops the first of their two bytes |
-| `playlist.ap` | `0x18198`, `0x4770`, `0x453c` | The scan reads the [album artist](#album-artist) and stores a number for it in the library |
+| `playlist.ap` | `0x18198`, `0x453c` | The scan reads the [album artist](#album-artist) and stores a number for it in the library |
 | `playlist.ap` | `0x4254`-`0x426c`, `0x41b6`, `0x46b0`, `0x820` | The lists show [up to 27 letters](#text-limits) of an artist, album or genre |
 | `playlist.ap` | `0x5020`, `0x5128`, `0x526c`, `0x55e0`, `0x838` | The lists keep [similar names](#similar-names) apart |
 | `playlist.ap` | `0x41aa` | The scan reads the tags of WAV files |
-| all four | `0x154e0`, `0x380e0`, `0x1c0e0`, `0x238e0` | [Tags of WAV files and M4A genres as text](#wav-and-m4a) (496 bytes, 580 in `playlist.ap` with the disc number of M4A files) |
+| all four | `0x154e0`, `0x380e0`, `0x1c0e0`, `0x238e0` | [Tags of WAV files and M4A genres as text](#wav-and-m4a) (504 bytes, 592 in `playlist.ap` with the disc number of M4A files) |
 | all four | `0x211c`, `0x2110`, `0x2068`, `0x2188` | The size of the bank with that code |
 | all four | `0x150da`, `0x37cda`, `0x1bcda`, `0x234da` | The MP4 parser looks up tag names through that code |
 | all four | `0x15304`, `0x37f04`, `0x1bf04`, `0x23704` | It also gets the sizes of the file's atoms from there |
 | all four | `0xbe7c`, `0x2a67c`, `0x17ec8`, `0x16e7c` | MP3 files without ID3v2 texts go to the APE parser through that code |
 | all four | `0x13dd6`, `0x369d6`, `0x1a9d6`, `0x221d6` and `0x13fc8`, `0x36bc8`, `0x1abc8`, `0x223c8` | An [APE tag](#ape-tags) before an ID3v1 tag is found |
-| all four | `0x14080`, `0x36c80`, `0x1ac80`, `0x22480` | Whole names of APE items, and a check for UTF-8 (164 bytes, 280 in `playlist.ap` with the [album artist](#album-artist)) |
+| all four | `0x14080`, `0x36c80`, `0x1ac80`, `0x22480` | Whole names of APE items, and a check for UTF-8 (164 bytes, 272 in `playlist.ap` with the [album artist](#album-artist)) |
 | all four | `0x20ec`, `0x20e0`, `0x2038`, `0x2158` | The size of the bank with that code |
 | all four | `0x13ea8`, `0x36aa8`, `0x1aaa8`, `0x222a8`, and two more in each | The APE parser calls that code, finds what follows a long text, and reads to the last item |
 | `playlist.ap` | `0x1a5c0`, `0x1a0ee`, `0x1a594`, `0x202c` | The [album artist](#album-artist) and the disc number of WMA files |
@@ -270,16 +269,16 @@ and loads only the next 512 after a read, but a longer comment can end behind th
 ### WAV and M4A
 
 [`formats.s`](../../patches/player_tags/formats.s) adds these to each copy of the reader. It sits in the unused end of the MP4 parser's bank,
-and the bank's size in the table grows from `0x4e0` to `0x6d0`, and to `0x724` in `playlist.ap`. The largest stock bank in the same memory has `0x75c`.
+and the bank's size in the table grows from `0x4e0` to `0x6d8`, and to `0x730` in `playlist.ap`. The largest stock bank in the same memory has `0x75c`.
 
 **Confirmed** (emulator): in all four apps the deepest stack use of the reader is the 168 bytes of stock, for ID3v2.4. Texts of every length, and about 20,000 random and damaged files, need no more.
 
 - **WAV:** title, artist, album, genre and track number from `INFO` (`INAM`, `IART`, `IPRD`, `IGNR`, `ITRK` or `IPRT`) and `id3` chunks, before or
   after the sound. The first text found for a field stays. The search ends after 32 chunks.
-- **WAV texts** in `INFO` have no declared character set. Valid UTF-8 is read as such, and everything else in the code page of the menu language.
+- **WAV texts** in `INFO` have no declared character set. Valid UTF-8 is read as such, also if the field ends within its first accented letter, and everything else in the code page of the menu language.
 - **Unknown file types** are opened as well, and keep their file name.
 - **M4A:** `©gen` is read in the same way as `gnre`. The sound can have a 64-bit size, which hides tags after it in stock. An album artist before the artist is no longer taken for it.
-- **Disc numbers** of M4A and WMA files are read for the library.
+- **Disc numbers** of M4A and WMA files are read for the library. Those of M4A files above 99 count as 99, and the sort puts every disc from 64 on last.
 
 **Not measured:** the time at the start of a big WAV file with its tags after the sound. The reader jumps there, and how fast the player does that is unknown.
 
@@ -302,7 +301,14 @@ and the bank's size in the table grows from `0x4e0` to `0x6d0`, and to `0x724` i
 turns it into UTF-16, or ends it if more letters than UTF-16 has room for come before it. The [limits](#text-limits) are then the same for all of these formats.
 
 With the same long or short tags, missing tags and genre numbers, every format gives the same title, artist, album, genre, track number and number of tracks in the library, on the Now playing screen and over Bluetooth.
-Three differences come from the formats: ID3v1 has 30 letters and no number of tracks, accented Latin-1 texts in ID3v2 and WAV files take one byte for each letter and so get more of them, and WAV `INFO` has no disc number and no album artist.
+If a field has several values, the first one counts.
+
+These differences come from the formats:
+
+- ID3v1 has 30 letters, and no number of tracks, disc number or album artist.
+- Accented Latin-1 texts in ID3v2 and WAV files take one byte for each letter and so get more of them. They stay as they are, because the player reads them in the code page of the menu language, which is not always Latin-1.
+- WAV `INFO` has no disc number and no album artist.
+- ID3v2.3 has no separate values. Programs join several artists to one text, such as `First/Second`, which cannot be told apart from a name such as `AC/DC`.
 
 Stock reads tags from ID3v2 in UTF-16, WMA, Ogg and APE without a change of bank. With the patch, each of their texts takes two, as in FLAC and M4A. **Hypothesis:** the scan of a large library is not noticeably slower. Timing it on a player would confirm it.
 
@@ -320,7 +326,7 @@ Whether the player's font has a given letter is a separate question. A receiver 
 ### Spaces
 
 **Confirmed** (emulator): stock drops the spaces at both ends of each text. If a UTF-16 text starts with one, its byte-order mark goes too, and the text is then read as one letter: `Q` for ` Queen`.
-This affects ID3 tags in UTF-16, FLAC, M4A and WMA. [`trim.s`](../../patches/player_tags/trim.s) keeps the mark.
+This affects ID3 tags in UTF-16, FLAC, M4A and WMA. [`text.s`](#one-routine-for-every-text) drops the spaces before a text, so stock finds none there and they take no room in a field.
 
 ### ID3
 
@@ -403,14 +409,14 @@ in the emulator, 400 songs in 40 such albums take 800 reads instead of 400. A li
 Stock does not read this tag, so it lists two albums called `Greatest Hits` as one. The patch keeps them apart in three steps:
 
 1. **Read.** Each parser gets its bytes through one function, which [`guard.s`](../../patches/player_tags/guard.s) already replaces. When it returns the name `TPE2`, `TP2` or `aART`,
-   `album_artist` changes that to the name of the disc number and points the field to 26 free bytes of the record. For Ogg and FLAC, `comment` in
-   [`playlist.s`](../../patches/player_tags/playlist.s) copies the text of `ALBUMARTIST` or `ALBUM ARTIST`. For APE tags and WMA files, `owner` in
-   [`ape_name.s`](../../patches/player_tags/ape_name.s) and [`wma.s`](../../patches/player_tags/wma.s) reads that of `Album Artist` or `AlbumArtist`, and of `WM/AlbumArtist`.
+   `album_artist` changes that to the name of the disc number and points the field to 26 free bytes of the record. For the other formats, `owner` in
+   [`ogg.s`](../../patches/player_tags/ogg.s), [`ape_name.s`](../../patches/player_tags/ape_name.s) and [`wma.s`](../../patches/player_tags/wma.s) does this for `ALBUMARTIST` or `ALBUM ARTIST` (Ogg and FLAC), `Album Artist` or `AlbumArtist`
+   (APE tags) and `WM/AlbumArtist`. [`text.s`](#one-routine-for-every-text) stores the text in every format.
 2. **Store.** `names` turns the text into a number of three bytes in the record, and the patch makes stock copy 255 bytes of the record to the library, not 244.
 3. **Sort.** `similar` compares the number after the name. For albums it no longer skips names that fit in the 8 letters, such as `Live`.
 
 - Songs without an album artist join the first album of their name. Without any such tag, the list is as before.
-- The number covers the first 11 letters, because UTF-16 leaves room for no more. Of Chinese or Japanese letters, it covers 7. Two artists whose names start with the same letters up to there count as one.
+- The number covers the first 11 letters, because UTF-16 leaves room for no more. Two artists whose names start with the same letters up to there count as one.
 - Small letters count as capitals. The number is the same in every tag format, also for names with accents, so an album can mix them.
 - A blank tag counts as none, and spaces do not count.
 - Albums with the same name are in no particular order, and the list shows only the name. The covers tell them apart.

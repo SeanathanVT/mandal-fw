@@ -21,7 +21,8 @@
 	.equ SIZES, 0x18
 	.equ TRACK, 5
 	.equ TOTAL, 6			@ not a field of the reader
-	.equ COMMENT, 0x180417b4	@ comment in playlist.s
+	.equ OWNER, 6			@ the same, in playlist.ap
+	.equ OWNER_SIZE, 26		@ before the track text, as in guard.s
 	.equ LINE_SIZE, 64
 	.equ SEGMENTS, 26		@ in the page header: their number, then one byte with the size of each
 	.equ MAX_PAGES, 8		@ before the comments
@@ -86,17 +87,6 @@ next:
 	beq	done
 	movs	r0, #0
 	strb	r0, [r5, r9]
-	.if SHIFT
-	ldr	r0, [r5, #FIELDS]
-	ldrb	r1, [r0, #SIZES + 4]
-	cbz	r1, 1f
-	ldr	r0, [r0, #TRACK * 4]
-	mov	r1, r5
-	mov	r2, r9
-	ldr	r3, =COMMENT | 1
-	blx	r3
-1:
-	.endif
 	mov	r0, r5
 	movs	r1, #'='
 	bl	CAPITALS
@@ -120,6 +110,10 @@ next:
 	cmp	r2, #TOTAL
 	beq	total
 	.endif
+	.if SHIFT
+	cmp	r2, #OWNER
+	beq	owner
+	.endif
 	adds	r3, r5, r2
 	ldrb	ip, [r3, #WANTED]
 	cmp	ip, #1
@@ -132,6 +126,7 @@ next:
 	strb	r6, [r3, #WANTED]
 	movs	r6, #1
 	ldr	r0, [r0, r2, lsl #2]
+store:
 	strd	ip, r0, [sp]
 	subs	r1, r5
 	lsls	r2, r1, #START_SHIFT
@@ -161,6 +156,20 @@ skip:
 	cmp	r0, #0
 	bne	next
 	b	done
+
+	.if SHIFT
+owner:
+	ldrb	r3, [r0, #SIZES + 4]
+	cmp	r3, #0			@ the audiobook scan
+	beq	skip
+	mov	ip, #OWNER_SIZE
+	ldr	r0, [r0, #TRACK * 4]
+	subs	r0, #OWNER_SIZE
+	ldrb	r3, [r0]
+	cmp	r3, #0
+	bne	skip			@ the first one wins
+	b	store
+	.endif
 
 	.ifdef TRACKS
 total:
@@ -269,7 +278,7 @@ page:
 names:
 	.ascii	"\000TITLE=\001ARTIST=\002ALBUM=\003GENRE=\005TRACKNUMBER="
 	.if SHIFT
-	.ascii	"\004DISCNUMBER="
+	.ascii	"\004DISCNUMBER=\006ALBUMARTIST=\006ALBUM ARTIST="
 	.endif
 	.ifdef TRACKS
 	.ascii	"\006TRACKTOTAL=\006TOTALTRACKS="

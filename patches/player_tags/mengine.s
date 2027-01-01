@@ -288,6 +288,8 @@ read_tags:
 	movw	r2, #0xfffe
 	cmp	r1, r2
 	blo	3f
+	ldrb	r1, [sp]
+	cbz	r1, 3f			@ no text, or number 0 of an M4A file
 	movs	r7, #0
 	mov	r1, sp			@ "3" or "3/12", in one-byte text or UTF-16 with a byte-order mark
 	movs	r2, #1

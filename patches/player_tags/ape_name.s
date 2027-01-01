@@ -5,20 +5,20 @@
 	.cpu cortex-m3
 	.thumb
 
-	.equ HERE, APE + 0x480 + 0x78
-	.equ READ, name + READER + SHIFT + 0x11a - HERE	@ r0: buffer, r1: size
 	.equ FIND_NAME, name + 0x16e - 0x480 - 0x78	@ r0: LINE. Returns the number of the field, or -1
 	.equ WANTED, name + 0x3fc - 0x480 - 0x78	@ stock pointers: to a byte for each field, zero once it was found
 	.equ NAME_SIZES, name + 0x400 - 0x480 - 0x78
-	.equ ITEM_SIZE, name + 0x414 - 0x480 - 0x78
 	.equ FIELDS, READER + 0x590	@ as in formats.s
 	.equ TRACK_TEXT, 4 * 5
-	.equ SPARE_SIZE, 0x18 + 4
-	.equ OWNER, 26			@ before the track text, as in guard.s
+	.equ SPARE, 4
+	.equ SPARE_SIZE, 0x18 + SPARE
+	.equ TARGET, name + 0x40c - 0x480 - 0x78	@ as in id3.s
+	.equ OWNER, 26			@ before the track text, as in guard.s, and its size
 
 	.text
 	.balign	4
-@ For formats.s, whose bank is full. r2: a text. It can have another encoding: a cut letter alone does not count.
+@ For formats.s, whose bank is full. r2: a text. It can have another encoding: a cut letter alone counts only if
+@ r0, the number of bytes without room, is above 0.
 @ Returns r1: 0 if it is not UTF-8 or only ASCII. Keeps r0 and r2.
 is_utf8:
 	push	{r0, r4, lr}
@@ -35,7 +35,6 @@ is_utf8:
 	mov	r1, r2
 7:	movs	r3, #0			@ bytes left in the letter
 	movs	r4, #0
-	mov	ip, #0
 1:	ldrb	r0, [r1], #1
 	cbz	r0, 4f
 	cbz	r3, 2f
@@ -48,7 +47,6 @@ is_utf8:
 	b	1b
 2:	cmp	r0, #0x80
 	blo	1b
-	mov	ip, #1
 	sub	r3, r0, #0xc2
 	cmp	r3, #0xf4 - 0xc2
 	bhi	5f
@@ -60,7 +58,11 @@ is_utf8:
 	it	hs
 	addhs	r3, #1
 	b	1b
-4:	and	r1, r4, ip
+4:	ldr	r0, [sp]
+	cmp	r0, #0
+	it	gt
+	orrgt	r4, r3
+	mov	r1, r4
 	pop	{r0, r4, pc}
 5:	movs	r1, #0
 	pop	{r0, r4, pc}
@@ -91,7 +93,7 @@ find:
 1:	pop	{r4, r5, r6, pc}
 
 	.if SHIFT
-@ The album artist counts as an unknown field, whose rest the caller skips.
+@ The album artist is stored like a field, but not in the place of one.
 owner:
 	ldrd	r2, r3, [r4]
 	ldr	r1, ='A' | 'L' << 8 | 'B' << 16 | 'U' << 24
@@ -118,19 +120,16 @@ owner:
 	cbz	r0, 3f			@ the audiobook scan
 	ldr	r0, [r1, #TRACK_TEXT]
 	subs	r0, #OWNER
-	ldr	r2, ITEM_SIZE
-	ldr	r3, [r2]
-	mov	r1, r3
-	cmp	r1, #OWNER - 1
-	it	hi
-	movhi	r1, #OWNER - 1
-	subs	r3, r1
-	str	r3, [r2]
-	movs	r3, #0
-	strb	r3, [r0, r1]
-	cbz	r1, 3f
-	bl	READ
-	mov	r0, #-1
+	ldrb	r1, [r0]
+	cbnz	r1, 3f			@ the first one wins
+	movs	r1, #OWNER
+	ldr	r2, TARGET
+	ldr	r2, [r2]
+	strd	r1, r0, [r2]
+	ldr	r0, [sp, #8]		@ the caller's r6 counts the texts. Without another one, the ID3v1 tag is read
+	subs	r0, #1
+	str	r0, [sp, #8]
+	movs	r0, #SPARE
 	pop	{r4, r5, r6, pc}
 3:	b	find
 	.pool

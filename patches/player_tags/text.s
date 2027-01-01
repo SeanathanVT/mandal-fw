@@ -131,7 +131,10 @@ store:
 	movw	r1, #0xfeff
 	cmp	r0, r1
 	beq	next
-	lsrs	r2, r6, #1
+	cbnz	r7, 1f
+	cmp	r0, #' '		@ not in front of the text, where it takes room
+	beq	next
+1:	lsrs	r2, r6, #1
 	subs	r2, #2			@ letters of UTF-16 in the field
 	tst	r8, #WIDE
 	bne	3f

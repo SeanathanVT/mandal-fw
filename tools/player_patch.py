@@ -46,8 +46,6 @@ READERS = {
     "mainmenu.AP": (0x175D4, 0x2152C),
 }
 TITLE_LEN = 14
-TITLE_TO_TRIM = 0x1B4  # the loop that trim.s replaces is this far before that code
-TRIM_LEN = 0x26
 # {app: (file offset and address of the reader's bank, SHIFT in formats.s, the same two of the MP4 parser's bank, file offset of its size)}
 FORMATS = {
     "mengine.ap": (0xBC00, 0x1D091E00, 0, 0x15000, 0x1DAF6500, 0x211C),
@@ -142,8 +140,8 @@ DATA = {
         # The reader's artist, album and genre may be 58, 58 and 38 bytes long. Call names in playlist.s to shorten them.
         0x4254: (b"\x1c", b"\x3a"), 0x425C: (b"\x54", b"\x96"), 0x4260: (b"\x1c", b"\x3a"), 0x4268: (b"\x70", b"\xd0"), 0x426C: (b"\x1c", b"\x26"),
         0x41B6: (bytes.fromhex("a0b10120"), branch(0x41B6, 0x46B0, link=True)),
-        # Add names and comment in playlist.s to the size of their bank.
-        0x820: (struct.pack("<I", 0x694), struct.pack("<I", 0x7F8)),
+        # Add names in playlist.s to the size of its bank.
+        0x820: (struct.pack("<I", 0x694), struct.pack("<I", 0x780)),
         # Copy 255 bytes of the record to the library, not 244. The number of the album artist is in the spare bytes at its end.
         0x453C: (b"\xf4\x22", b"\xff\x22"),
         # Call similar in playlist.s after the sorts by album, artist and genre, and add it to the size of its bank.
@@ -357,8 +355,6 @@ def patch(name, stock):
     if name in READERS:
         title, genre = READERS[name]
         put(title, assemble("title.s")[".text"], TITLE_LEN)
-        trim = title - TITLE_TO_TRIM
-        replace(trim, stock[trim:trim + TRIM_LEN], assemble("trim.s")[".text"])
         replace(genre, b"XXX", b"TCO")
         for offset, (old, new) in {**format_edits(name), **ogg_edits(name, stock), **id3_edits(name, stock), **ape_edits(name, stock), **wma_edits(name, stock), **text_edits(name, stock)}.items():
             replace(offset, old, new)

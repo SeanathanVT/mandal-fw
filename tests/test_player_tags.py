@@ -1739,6 +1739,51 @@ class TestParity(unittest.TestCase):
             for data in (id3v1(TAGS)[:-1] + bytes([number]), id3(3, 0, dict(TAGS, genre="(%d)" % number))):
                 self.assertEqual(Player("music.ap", PATCHED_APPS["music.ap"]).read_tags("x", data, MP3)[3], name)
 
+    def test_album_artists(self):
+        """Every format gives the album artist the same number."""
+        makes = [(make, extension) for make, extension in self.WIDE + self.PLAIN[:2]]
+        for owner in ("  Abba and the others ", "Sigur R\xf3s og vinir", "  Sigur R\xf3s", "A" * 40, "A" * 10 + "\xe9" * 9):
+            numbers = {}
+            for make, extension in makes:
+                record = Player("playlist.ap", PATCHED_APPS["playlist.ap"]).scan([("x", extension, make(TAGS | {"owner": owner}))])[0][0]
+                numbers.setdefault(record[0xF4:0xF8], []).append((extension, make(TAGS)[:4]))
+            self.assertEqual(len(numbers), 1, (owner, numbers))
+            self.assertNotIn(bytes(4), numbers)
+
+    def test_the_first_11_letters_of_an_album_artist_count_in_every_script(self):
+        for start in ("ABCDEFGHIJ", "\xe0\xe8\xec\xf2\xf9\xe2\xea\xee\xf4\xfb", "\u6771\u4eac\u4e8b\u5909\u306e\u9577\u3044\u540d\u524d\u3067"):
+            for make, extension in self.WIDE:
+                record = [Player("playlist.ap", PATCHED_APPS["playlist.ap"]).scan([("x", extension, make(TAGS | {"owner": start + end}))])[0][0] for end in ("KL", "KM", "XL")]
+                first, same, other = (r[0xF4:0xF8] for r in record)
+                self.assertEqual(first, same)
+                self.assertNotEqual(first, other)
+
+    def test_the_first_of_several_album_artists_counts(self):
+        def number(data, extension):
+            return Player("playlist.ap", PATCHED_APPS["playlist.ap"]).scan([("x", extension, data)])[0][0][0xF4:0xF8]
+
+        for make, extension, name in ((flac, "FLA", "AlbumArtist"), (ogg, "OGG", "ALBUM ARTIST"), (ape, "APE", "Album Artist")):
+            self.assertEqual(number(make(TAGS | {"owner": "One", name: "Two"}), extension), number(make(TAGS | {"owner": "One"}), extension))
+
+    def test_numbers_out_of_range(self):
+        self.check(dict(TAGS, genre="Trip Hop", track="0/12"), [x for x in self.WIDE if x[1] != "M4A"] + self.PLAIN)
+        for disc in ("64", "99", "100", "255", "300"):
+            self.check(dict(TAGS, genre="Trip Hop", disc=disc), [x for x in self.WIDE if x[1] != "WAV"])
+
+    def test_library_names_end_with_a_whole_letter(self):
+        for make, extension in self.WIDE:
+            name = "12345678901\U0001f3b5 x"
+            record = Player("playlist.ap", PATCHED_APPS["playlist.ap"]).scan([("x", extension, make(dict.fromkeys(("title", "artist", "album", "genre"), name)))])[0][0]
+            self.assertEqual([decode(record[at:at + 28]) for at in (0x38, 0x54, 0x70)], [name[:11]] * 3)
+
+    def test_a_letter_cut_at_the_end_of_a_wav_text(self):
+        names = {"title": b"INAM", "artist": b"IART", "album": b"IPRD"}
+        for codec, letter in (("utf-8", "\xe9"), ("utf-8", "\u4e2d"), ("latin1", "\xe9")):
+            text = "x" * 50 + letter + "y" * 50
+            data = riff(WAV_FORMAT, (b"LIST", b"INFO" + riff(*((name, text.encode(codec) + b"\0") for name in names.values()))[12:]), WAV_AUDIO)
+            fields = Player("music.ap", PATCHED_APPS["music.ap"]).read_tags("x", data, WAV)
+            self.assertEqual(fields[1:3], ["x" * 50] * 2, codec)
+
     def test_missing_names(self):
         for key in ("title", "artist", "album", "genre", "track"):
             self.check({k: v for k, v in dict(TAGS, genre="Trip Hop").items() if k != key} | ({"title": ""} if key == "title" else {}), self.WIDE + self.PLAIN)
@@ -1981,7 +2026,6 @@ class TestPatch(unittest.TestCase):
     def test_only_the_listed_places_change(self):
         for name, stock in STOCK_APPS.items():
             spans = list(zip(pp.READERS.get(name, ()), (pp.TITLE_LEN, 3)))
-            spans += [(pp.READERS[name][0] - pp.TITLE_TO_TRIM, pp.TRIM_LEN)] if name in pp.READERS else []
             spans += pp.CODE.get(name, ("", {}))[1].values()
             spans += [(offset, len(old)) for offset, (old, _) in {**pp.format_edits(name), **pp.ogg_edits(name, stock), **pp.id3_edits(name, stock), **pp.ape_edits(name, stock), **pp.wma_edits(name, stock), **pp.text_edits(name, stock)}.items()] if name in pp.READERS else []
             spans += [(offset, len(old)) for offset, (old, _) in pp.volume_edits(name).items()] if name in pp.VOLUME else []

@@ -122,8 +122,7 @@ number:
 @ filled in after the reader returns. Shorten them into the record. r0: the result of the reader
 	.equ ARTIST, 0x38
 	.equ OWNER_TEXT, 0x72		@ free until the genre is stored, see guard.s
-	.equ OWNER_SIZE, 26
-	.equ OWNER_ROOM, 23		@ 11 letters, all that fit as UTF-16, or 7 of three bytes in UTF-8
+	.equ OWNER_LETTERS, 11		@ all that fit as UTF-16
 	.equ OWNER, 0xf4		@ a number for the album artist, or 0
 	.equ FREE, 0x94			@ up to OWNER
 	.equ ALBUM_TEXT, 0x96		@ 58 bytes
@@ -140,7 +139,7 @@ names:
 	movs	r7, #0
 	cbz	r0, 3f
 	add	r1, r4, #OWNER_TEXT
-	movs	r3, #OWNER_ROOM
+	movs	r3, #OWNER_LETTERS
 	movs	r5, #1
 	ldrh	r0, [r1]
 	movw	r6, #0xfeff
@@ -149,42 +148,18 @@ names:
 	addeq	r1, #2
 	moveq	r5, #2
 2:	ldrb	r0, [r1]
-	movs	r6, #1			@ bytes of the letter in UTF-8
 	cmp	r5, #2
 	it	eq
 	ldrheq	r0, [r1]
 	cbz	r0, 3f
-	beq	5f
-4:	ldrb	r2, [r1, #1]		@ of UTF-8, only the bits that UTF-16 has in its low byte count
-	lsr	ip, r2, #6
-	cmp	ip, #2
-	bne	6f
-	bfi	r2, r0, #6, #26
-	mov	r0, r2
-	adds	r1, #1
-	adds	r6, #1
-	b	4b
-5:	cmp	r0, #0x800
-	it	hs
-	movhs	r6, #3
-	lsrs	r2, r0, #10
-	cmp	r2, #0xd800 >> 10	@ the first half of a letter with two units: the second has its low byte
-	beq	7f
-	cmp	r2, #0xdc00 >> 10
-	it	eq
-	moveq	r6, #4
-6:	cmp	r6, #2
-	it	lo
-	movlo	r6, #2
-	subs	r3, r6
-	blo	3f
 	cmp	r0, #' '		@ only some parsers drop the spaces at the ends
 	beq	7f
-	and	r0, #0xdf		@ small letters are capitals
+	bic	r0, #0x20		@ small letters are capitals
 	add	r7, r7, r7, lsl #5
 	eors	r7, r0
 7:	add	r1, r5
-	b	2b
+	subs	r3, #1
+	bne	2b
 3:	mov	ip, r7
 	add	r0, r4, #ARTIST
 	mov	r1, r0
@@ -225,6 +200,11 @@ name:
 	cmp	r3, #WIDE_LETTERS
 	bhi	4f
 	movs	r6, #2 + 2 * WIDE_LETTERS
+	ldrh	r2, [r1, #2 * WIDE_LETTERS]
+	lsrs	r2, r2, #10
+	cmp	r2, #0xd800 >> 10	@ not only half of a letter
+	it	eq
+	moveq	r6, #2 * WIDE_LETTERS
 	b	copy
 4:	mov	r6, r3
 	movs	r5, #2
@@ -242,36 +222,6 @@ copy:
 	blo	1b
 	bx	lr
 	.pool
-
-@ Copy the album artist from a comment of an Ogg or FLAC file. guard.s calls it. r0: the track text, r1: the comment, r2: its size
-	.org	0x104
-comment:
-	push	{r4, lr}
-	adr	r4, comment_name
-1:	subs	r2, #1
-	bls	3f
-	ldrb	r3, [r1], #1
-	ands	r3, #~0x20		@ a space or a small letter
-	beq	1b
-	ldrb	ip, [r4], #1
-	cmp	r3, ip
-	bne	3f
-	cmp	r3, #'=' & ~0x20
-	bne	1b
-	subs	r0, #TRACK_TEXT - OWNER_TEXT
-	cmp	r2, #OWNER_SIZE - 1
-	it	hi
-	movhi	r2, #OWNER_SIZE - 1
-2:	ldrb	r3, [r1], #1
-	strb	r3, [r0], #1
-	subs	r2, #1
-	bne	2b
-	strb	r2, [r0]
-3:	pop	{r4, pc}
-	.balign	4
-comment_name:
-	.ascii	"ALBUMARTIST"
-	.byte	'=' & ~0x20
 
 @ Stock sorts and groups albums, artists and genres by the first 8 letters. After each of these sorts, sort the songs with the
 @ same 8 letters by the whole name, and albums with one name by the number of the album artist. Give them new keys. The code

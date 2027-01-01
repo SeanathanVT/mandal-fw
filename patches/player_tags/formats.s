@@ -167,6 +167,9 @@ text:
 	strb	r2, [r0, r1]
 	bl	READ
 	ldr	r2, [sp, #4]
+	ldr	r0, [sp, #8]
+	ldr	r1, [sp]
+	subs	r0, r1
 	bl	IS_UTF8
 	cbz	r1, 4f
 	movs	r0, #0
@@ -262,7 +265,11 @@ disc:
 	movs	r0, #0
 	mov	r1, r5
 	bl	SEEK
-	ldrb	r0, [r6, #19]
+	ldrh	r0, [r6, #18]
+	rev16	r0, r0
+	cmp	r0, #99
+	it	hi
+	movhi	r0, #99
 	movs	r2, #10
 	udiv	r1, r0, r2
 	mls	r0, r1, r2, r0

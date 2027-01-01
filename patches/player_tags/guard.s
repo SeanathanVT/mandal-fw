@@ -115,7 +115,7 @@ clear:
 	bx	r2
 
 @ After each read of a parser. The name of the album artist becomes that of the disc number, whose field then points to
-@ the text of the album artist. ogg.s does this for Ogg and FLAC files. r0: the result
+@ the text of the album artist. The other parsers do this on their own. r0: the result
 album_artist:
 	adr	r3, state
 	ldrd	r1, r2, [r3, #32]	@ the text and its size
