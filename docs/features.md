@@ -15,7 +15,7 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs | Often in the wrong order | By disc and track number, up to 64 discs with 1,023 tracks each | Emulator only |
 | Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Verified on device |
 | Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number, with accents and non-English letters | Verified on device |
-| Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters, or 17 of a genre. Names with letters that are not Western European can still end after 12 | Verified on device, except for the longer names with accents |
+| Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters, or 17 of a genre. Names with other letters than Western European ones, or with emoji, can still end after 12 | Verified on device, except for the longer names with accents or curly quotes |
 | Similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990" | One entry for all names with the same first 8 letters | One entry for each name | Verified on device |
 | Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Compilations stay whole | Verified on device |
 | Track and disc numbers in Ogg files | Not read | Read from the file | Verified on device |
@@ -37,7 +37,8 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Genres that start with a digit in APE tags | Another genre is shown, such as `Gothic` for `80s Pop` | Shown as written | Emulator only |
 | Genres stored as a number, such as `17` or `(17)` | The name is shown for a few files only | The name in every format, such as `Rock` | Emulator only |
 | Genre numbers from 127 to 147 | The name of another genre, or none | The right name | Emulator only |
-| Long titles | The file name is shown instead | Up to 55 letters in the lists and 91 on the Now playing screen, the same in every format. Titles with letters that are not Western European can end after 26 and 44 | Emulator only |
+| Curly quotes, dashes and `€` in tags | FLAC, M4A and newer MP3 files that were converted from older MP3 files can show a wrong character | The same character in every format | Emulator only |
+| Long titles | The file name is shown instead | Up to 55 letters in the lists and 91 on the Now playing screen, the same in every format. Titles with other letters than Western European ones, or with emoji, can end after 26 and 44 | Emulator only |
 | M4A files without an artist | Listed under `Unknown Author` | Listed under `Unknown Artist`, as in the other formats | Emulator only |
 | Genre in M4A files | Often missing | Read from the file | Verified on device |
 | Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device |

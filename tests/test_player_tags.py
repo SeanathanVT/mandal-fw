@@ -66,7 +66,7 @@ def synchsafe(n):
 
 def id3(version, encoding, tags):
     ids = {"title": "TT2 TIT2", "artist": "TP1 TPE1", "album": "TAL TALB", "track": "TRK TRCK", "disc": "TPA TPOS", "genre": "TCO TCON", "owner": "TP2 TPE2"}
-    codec = ("latin1", "utf-16", "utf-16-be", "utf-8")[encoding]
+    codec = ("cp1252", "utf-16", "utf-16-be", "utf-8")[encoding]  # Windows programs write that for Latin-1
     body = b""
     for key, text in tags.items():
         data = bytes([encoding]) + text.encode(codec)
@@ -157,7 +157,7 @@ WAV_AUDIO = (b"data", bytes(range(256)) * 40)
 
 def info_list(tags):
     names = {"title": b"INAM", "artist": b"IART", "album": b"IPRD", "genre": b"IGNR", "track": b"ITRK"}
-    texts = [(names[k], v.encode("latin1") + b"\0") for k, v in tags.items()]
+    texts = [(names[k], v.encode("cp1252") + b"\0") for k, v in tags.items()]
     return b"LIST", b"INFO" + riff(*texts)[12:]
 
 
@@ -187,7 +187,7 @@ def wma(tags, notice="", number=False):
 def decode(raw):
     if raw[:2] == b"\xff\xfe":
         return raw[2:len(raw) // 2 * 2].decode("utf-16-le").split("\0")[0]
-    return raw.split(b"\0")[0].decode("latin1")
+    return raw.split(b"\0")[0].decode("cp1252", "replace")
 
 
 # ---------------------------------------------------------------- emulator
@@ -724,7 +724,7 @@ class TestFormats(unittest.TestCase):
                     self.assertEqual(fields[:3], ["Song 🎵é", "𝄞", "日本🎶"])
 
     def test_latin1_where_utf8_belongs(self):
-        for text, want in ((b"Bj\xf6rk", "Björk"), (b"caf\xe9 x", "café x"), (b"\xe9t\xe9 x", "été x"), (b"a\x80\xffb", "a\x80ÿb"), (b"ab\xf0\x9f\x8e", "ab"), (b"ab\xc3", "ab")):
+        for text, want in ((b"Bj\xf6rk", "Björk"), (b"caf\xe9 x", "café x"), (b"\xe9t\xe9 x", "été x"), (b"a\x80\xffb", "a€ÿb"), (b"ab\xf0\x9f\x8e", "ab"), (b"ab\xc3", "ab")):
             body = b"TIT2" + synchsafe(len(text) + 1) + b"\0\0\3" + text + bytes(64)
             self.assertEqual(self.read(b"ID3\4\0\0" + synchsafe(len(body)) + body + AUDIO * 20, MP3)[0], want)
 
@@ -741,7 +741,7 @@ class TestFormats(unittest.TestCase):
             self.assertEqual(self.read(make({"title": "\ufeffJóga"}), kind)[0], "Jóga", kind)
         for raw in (b"\xc3", b"a\xe9\xa4b", b"\xa9 1999", b"\xc1\xa1", b"\xf5\x80\x80\x80"):
             fields = self.read(riff(WAV_FORMAT, (b"LIST", b"INFO" + riff((b"INAM", raw + b"\0"))[12:]), WAV_AUDIO), WAV)
-            self.assertEqual(fields[0], raw.decode("latin1"))
+            self.assertEqual(fields[0], raw.decode("cp1252"))
 
     def test_tags_behind_a_long_unsynchronised_text(self):
         """The size of the frame does not count the added zeros."""
@@ -854,9 +854,11 @@ class TestFormats(unittest.TestCase):
         frames = b"TP1\0\0\x09\1\xff\0\xfeM\0i\0006\0" + bytes(64)
         tail = ape(dict.fromkeys(TAGS, "é" * 28), AUDIO * 20)
         odd += [(b"ID3\2\0\x80" + synchsafe(len(frames)) + frames + AUDIO * 20, MP3), (tail, MP3), (tail, AAC), (tail + id3v1(TAGS)[-128:], MP3)]
+        aac = [(id3(3, 1, dict.fromkeys(TAGS, "é" * 90)), AAC), (id3(4, 3, dict.fromkeys(TAGS, "é" * 90)), AAC)]
         for app in READERS:
             with self.subTest(app=app):
                 self.assertLessEqual(deepest(app, PATCHED_APPS, TestTitle.FILES + accents + odd + wav), deepest(app, STOCK_APPS, TestTitle.FILES))
+                self.assertLessEqual(deepest(app, PATCHED_APPS, aac), deepest(app, STOCK_APPS, aac))
 
         full = dict.fromkeys(("title", "artist", "album", "genre"), "é" * 90) | {"track": "3", "disc": "2", "owner": "é" * 90}
         plain = b"".join(name + struct.pack(">IH", len(data), 0) + data for name, data in ((b"APIC", bytes(256)), (b"TPE2", b"\3Abba"), (b"TPOS", b"\0002")))
@@ -997,9 +999,9 @@ class TestLibrary(unittest.TestCase):
 
     def test_names_with_other_letters_keep_their_characters(self):
         for make, extension in self.WIDE:
-            for name in ("Ágætis byrjun í Reykjavík", "Motörhead"):
+            for name in ("Ágætis byrjun í Reykjavík", "Motörhead", "Motörhead’s"):
                 self.assertEqual([decode(x) for x in self.names(make, extension, artist=name, album=name)[:2]], [name] * 2)
-            for name in ("Ágætis Кино", "Кино и Группа крови", "宇多田ヒカル First Love Best", "Motörhead’s"):
+            for name in ("Ágætis Кино", "Кино и Группа крови", "宇多田ヒカル First Love Best"):
                 with self.subTest(extension=extension, name=name):
                     names = self.names(make, extension, artist=name, album=name)
                     self.assertEqual(names[:2], self.names(make, extension, STOCK_APPS, artist=name, album=name)[:2])
@@ -1730,14 +1732,18 @@ class TestParity(unittest.TestCase):
 
     def test_long_names_with_western_accents(self):
         """Each letter takes one byte, as in a Latin-1 tag."""
-        for start, letters in (("", "\xe9"), ("", "\xe9\xfc a"), ("The quick brown fox jum", "\xe9 and more "), ("A" * 50, "\xe9b"), ("", "\xa0\xff")):
+        for start, letters in (("", "\xe9"), ("", "\xe9\xfc a"), ("The quick brown fox jum", "\xe9 and more "), ("A" * 50, "\xe9b"), ("", "\xa0\xff"),
+                               ("Don\u2019t ", "\u201cstop\u201d \u2013 "), ("", "\u20ac\u0152\u017e\u0178\u2122"), ("A" * 50, "\u2026b")):
             text = (start + letters * 99)[:120]
             tags = dict.fromkeys(("title", "artist", "album", "genre"), text) | {"track": "7/12"}
             got = self.check(tags, self.WIDE + self.PLAIN)
             self.assertEqual([len(x) for x in got[1][1:]], [27] * 3)
 
     def test_a_long_accented_name_in_every_format_is_one_entry(self):
-        name = "The Quick Brown \xe9l\xe8ve"
+        for name in ("The Quick Brown \xe9l\xe8ve", "Don\u2019t Stop Me Now"):
+            self.one_entry(name)
+
+    def one_entry(self, name):
         tags = {"artist": name, "album": name, "genre": "Rock", "owner": name}
         files = [("x", extension, make(tags | {"title": "T%d" % i, "track": "%d/15" % (i + 1)})) for i, (make, extension) in enumerate(self.WIDE + self.PLAIN[:2])]
         player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
@@ -1748,12 +1754,23 @@ class TestParity(unittest.TestCase):
 
     def test_accents_in_other_menu_languages(self):
         """A letter takes one byte only if it means the same in the code page of the menu."""
-        for code_page, text, wide in (("cp1252", "\xe9\xfe", False), ("cp1254", "\xe9", False), ("cp1254", "\xe9\xfe", True), ("cp1251", "\xe9", True), ("gbk", "\xe9", True)):
+        for code_page, text, wide in (("cp1252", "\xe9\xfe", False), ("cp1254", "\xe9", False), ("cp1254", "\xe9\xfe", True), ("cp1251", "\xe9", True), ("gbk", "\xe9", True),
+                                      ("cp1252", "\u2019\u0160", False), ("cp1251", "\u2019", False), ("cp1251", "\u0160", True), ("gbk", "\u2019", True)):
             for make, extension in self.WIDE:
                 player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
                 player.code_page = code_page
                 title = player.scan([("x", extension, make(TAGS | {"title": text}))])[0][0][:56]
                 self.assertEqual((title[:2] == b"\xff\xfe", decode(title)), (wide, text), (code_page, extension))
+
+    def test_control_characters_in_place_of_windows_letters(self):
+        """A program that takes the Windows bytes in a Latin-1 tag for Latin-1 writes these to other formats."""
+        self.check(dict.fromkeys(("title", "artist", "album", "genre"), "Don\x92t \x93stop\x94"), self.WIDE, self.outputs(*self.WIDE[1], dict.fromkeys(("title", "artist", "album", "genre"), "Don\u2019t \u201cstop\u201d")))
+
+    def test_windows_letters_before_other_letters(self):
+        """The text becomes UTF-16 at the first letter that needs it."""
+        for name in ("Don\u2019t \u6771", "\u20ac\u017e\xe9\u6771", "\u201cA\u201d \u041a"):
+            got = self.check(dict.fromkeys(("title", "artist", "album", "genre"), name), self.WIDE)
+            self.assertEqual((got[0], got[1], got[3][:4]), ([name] * 3, [name] * 4, (name,) * 4))
 
     def test_genre_numbers(self):
         for genre, want in (("17", "Rock"), ("(17)", "Rock"), ("(17)Grunge", "Rock"), ("(4)(17)", "Disco"), ("0", "Blues"), ("147", "Synthpop"), ("148", "148"),

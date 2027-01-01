@@ -23,6 +23,7 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Tags are found in more files, such as those with long lyrics, large covers, less common tag versions, or APE tags in MP3 files
 - Names from old tags in MP3 and APE files no longer run into each other or end after 30 letters
 - Emoji and some accents no longer turn into repeated letters
+- Curly quotes, dashes and `€` look the same in every file format
 - Names that start with a space no longer shrink to one letter
 - The album artist is no longer shown as the album or artist in some APE and M4A files
 - System Info shows the Mandal version, so you can tell that it is installed

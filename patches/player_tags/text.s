@@ -142,18 +142,35 @@ store:
 	bne	3f
 	cmp	r0, #0x80
 	blo	5f
-	sub	r1, r0, #0xa0
-	cmp	r1, #0x60
-	bhs	1f
-	push	{r0, r1, r2, r3}
-	mov	r1, sp
-	add	r0, sp, #4
+	adr	ip, windows
+	sub	r1, r0, #0x80
+	cmp	r1, #0x20
+	it	lo			@ a program took such a byte for Latin-1
+	ldrhlo	r0, [ip, r1, lsl #1]
+	mov	r1, r0			@ its byte, if it has one
+	sub	lr, r0, #0xa0
+	cmp	lr, #0x60
+	blo	7f
+	movs	r1, #0x80
+6:	ldrh	lr, [ip], #2
+	cmp	lr, r0
+	beq	7f
+	adds	r1, #1
+	cmp	r1, #0xa0
+	blo	6b
+	b	1f
+7:	push	{r0, r1, r2, r3}
+	add	r1, sp, #4
+	add	r0, sp, #8
 	movs	r2, #1
 	movs	r3, #FROM_CODE_PAGE
 	bl	convert
 	pop	{r0, r1, r2, r3}
-	cmp	r1, r0
+	cmp	r2, r0
+	lsr	r2, r6, #1
+	sub	r2, #2
 	bne	1f
+	mov	r0, r1
 5:	adds	r1, r7, #1
 	cmp	r1, r6
 	bhs	end
@@ -169,12 +186,17 @@ store:
 	strh	r1, [ip, #2]
 	mov	r1, r7
 2:	subs	r1, #1
-	itttt	hs
-	ldrbhs	lr, [r4, r1]
-	addhs	ip, r4, r1, lsl #1
-	strhhs	lr, [ip, #2]
-	bhs	2b
-	movw	r1, #0xfeff
+	blo	4f
+	ldrb	lr, [r4, r1]
+	sub	ip, lr, #0x80
+	cmp	ip, #0x20
+	bhs	6f
+	adr	lr, windows
+	ldrh	lr, [lr, ip, lsl #1]
+6:	add	ip, r4, r1, lsl #1
+	strh	lr, [ip, #2]
+	b	2b
+4:	movw	r1, #0xfeff
 	strh	r1, [r4]
 	orr	r8, #WIDE
 3:	lsrs	r1, r0, #10
@@ -207,6 +229,12 @@ end:
 	ldr	r3, =SAVED
 	ldmia	r3, {r4, r5, r6, r7}
 	pop	{r8, r9, sl, pc}
+
+@ The letters of the bytes 80 to 9f in the Windows code page, which programs also write to Latin-1 tags
+	.balign	4
+windows:
+	.hword	0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x8d, 0x17d, 0x8f
+	.hword	0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178
 
 convert:
 	movw	ip, #:lower16:CONVERT
