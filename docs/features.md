@@ -12,8 +12,9 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Song titles | Always the file name | The title from the song's tags. The file name is used only if there is none | Verified on device |
 | Album order | Often alphabetical by file name | By track number | Verified on device |
 | Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Verified on device |
+| Albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs | Often in the wrong order | By disc and track number, up to 64 discs with 1,023 tracks each | Emulator only |
 | Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Verified on device |
-| Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Verified on device |
+| Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number, with accents and non-English letters | Verified on device |
 | Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters, or 17 of a genre. Names with accents or non-English letters can still end after 12 | Verified on device |
 | Similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990" | One entry for all names with the same first 8 letters | One entry for each name | Verified on device |
 | Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Compilations stay whole | Verified on device |

@@ -18,7 +18,7 @@
 	.equ SIZES, 0x18
 	.equ TRACK_TEXT, 4 * 5
 	.equ SPARE_SIZE, SIZES + 4
-	.equ DISC, 0x68			@ from the track text, as in guard.s
+	.equ DISC, 0x6c			@ from the track text, as in guard.s
 	.equ FIND_NAME, genre + 0x1e - 0x4e0
 	.equ ATOM_SIZE, genre - 0x4e0	@ returns the size at HEADER
 	.equ FROM_UTF8, genre + 0x400f2 - 0x4e0	@ r0: {size, destination}, r1: length, r2: text

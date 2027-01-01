@@ -95,9 +95,9 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x4004` | The same title rule in the scan |
 | `playlist.ap` | `0x4270`, `0x19d16`-`0x1b340` | The reader's spare field (`TENC`, `TEN`) reads the disc number: `TPOS`, `TPA`, `DISC`, `DISCNUMBER` |
 | `playlist.ap` | `0x1873f` | A blank tag in that field stays blank, without the text `Unknown Drm` |
-| `playlist.ap` | `0x40a4` | New sort number: track number, plus 36 for each disc after the first |
-| `playlist.ap` | `0x9c14`-`0x9c2e` | Sort numbers above 127 compare correctly |
-| `playlist.ap` | `0x4328`, `0x4694`, `0x820` | The last block of track numbers is written too, so libraries of over 2,048 songs sort correctly |
+| `playlist.ap` | `0x40a4` | New [sort number](#sort-numbers) from the disc and track numbers |
+| `playlist.ap` | `0x5436`, `0x9c00` | The sort within an album uses all of that number, in libraries of any size |
+| all four | `0x151f6`, `0x37df6`, `0x1bdf6`, `0x235f6` | Track numbers above 255 in M4A files. Stock drops the first of their two bytes |
 | `playlist.ap` | `0x18198`, `0x4770`, `0x453c`, `0x1b1d0` | The scan reads the [album artist](#album-artist) and stores a number for it in the library |
 | `playlist.ap` | `0x4254`-`0x426c`, `0x41b6`, `0x46b0`, `0x820` | The lists show [up to 27 letters](#text-limits) of an artist, album or genre |
 | `playlist.ap` | `0x5020`, `0x5128`, `0x526c`, `0x55e0`, `0x838` | The lists keep [similar names](#similar-names) apart |
@@ -148,10 +148,21 @@ Offsets are in the order `mengine.ap`, `music.ap`, `playlist.ap`, `mainmenu.AP`.
 text stays inside the 12 bytes of the old one, so it holds at most 11 characters. **Confirmed** (spare unit, 2026-12-29): the screen shows `MDL-dev`.
 
 - A song without a track number uses the digits that start its file name. Without those, it sorts after the others by title.
-- The sort number is one byte. Discs mix if one before the last has more than 36 tracks, and numbers above 254 count as 254.
 - The AVRCP specification asks a player without a title to identify the track in another way (1.6.3, Appendix E). The
   file name does that.
 - The lists change only after the player rebuilds its library.
+
+### Sort numbers
+
+Stock sorts the songs of an album by one byte for each song, and reads two digits of a UTF-16 track number, so track 103 counts as 10.
+
+With the patch, the record holds the disc number minus one in the upper 6 bits of the sort number and the track number in the lower 10, or `0xffff` for a song without a number.
+Before the sort by album, `keys` in [`playlist.s`](../../patches/player_tags/playlist.s) reads these numbers from the records in the library file, one sector for two songs, into memory that is free at that time (`0x128000`).
+The record has room for three digits of a track number in UTF-16. Tracks above 1,023 and discs above 64 count as these.
+
+**Confirmed** (emulator): with ID3v2.2 to v2.4, FLAC, Ogg, M4A, WMA, WAV and APE files, and APE tags in MP3 files, an album with tracks up to 999 and discs up to 12 is in order.
+So are albums with two discs of 125 tracks each in libraries of 2,048, 2,049 and 4,000 songs, the most that the player lists.
+**Hypothesis:** the additional reads take no noticeable time. A scan on a player would confirm it.
 
 ### Bluetooth messages
 
@@ -392,14 +403,13 @@ stored the same way. Tags in one-byte text get 27 letters.
 **Confirmed** (emulator and spare unit, 2026-12-30): with the patch, the scan stores these names as one-byte text, so 27 letters fit, or 17 of a genre from UTF-16.
 A letter that is not ASCII ends the name if more than 12 letters come before it. Otherwise the name stays in UTF-16, with 12 letters.
 With 2,240 random songs in ten tag formats, some of them damaged, the order, the groups and the rest of each record are the same as without this change.
-The reader writes the longer text to bytes `0x38` to `0xf4` of the record, which are filled in only later, so the scan needs no other memory.
+The reader writes the longer text to bytes `0x38` to `0xf6` of the record, which are filled in only later, so the scan needs no other memory.
 
 **Confirmed** (code read): the album screen (`music.ap` `0x18361000`) shows nine covers and the name of the selected album. It copies up to 28 bytes
 from the library (`0x1c9b0e9e`) into a 52-byte buffer. **Hypothesis:** a name that is too wide scrolls, because the result of the drawing call starts
 or stops a timer (`0x18361392`). A long album name on a player would confirm it.
 
-The track number field holds
-two UTF-16 digits in the library, so track 103 is read as 10. The Bluetooth sender has room for `100/120`.
+The track number field holds three UTF-16 digits during the scan ([sort numbers](#sort-numbers)). The Bluetooth sender has room for `100/120`, and sends no number above 255.
 
 ## Library file
 
@@ -411,9 +421,9 @@ song (at most 4,000), and sorted index tables.
 | `0x00` | Title, 56 bytes |
 | `0x38`, `0x54`, `0x70` | Artist, album, genre, 28 bytes each |
 | `0x8c` | Track number text, 8 bytes |
-| `0x9a` | Sort number, u16 |
+| `0x9a` | [Sort number](#sort-numbers), u16 |
 | `0x9c`, `0xa8` | File position |
-| `0xf4` | 12 bytes that stock does not copy to the library. The patch stores the disc number text in the first 8, and the number of the [album artist](#album-artist) from `0xfc` |
+| `0xf4` | 12 bytes that stock does not copy to the library. The patch stores the number of the [album artist](#album-artist) in the first 4, and the disc number text from `0xf8` |
 
 ## What Bluetooth still lacks
 

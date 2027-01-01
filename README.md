@@ -11,7 +11,7 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 **On the player**
 
 - Song titles from the tags instead of the file names
-- Albums in track order, including albums with several discs and large libraries
+- Albums in track order, including albums with several discs or over 100 tracks, and large libraries
 - Tags from WAV files, and genres from M4A and older MP3 files
 - Accents and non-English letters in Ogg and APE files are shown correctly
 - Damaged or half-downloaded songs no longer freeze the player
@@ -37,7 +37,7 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Pairing with a code, which some cars require
 - The player appears as `AGPTEK M3PL`, a portable audio player. Stock appears as `ZS285AH_TARNS`, a video recorder that is also a phone
 
-All of this works on the test unit. Only the low battery status is not tested yet. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
+All of this works on the test unit. Only the low battery status and the order of albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs are not tested there yet. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
 ## Known limitations
 

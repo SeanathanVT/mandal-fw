@@ -100,8 +100,8 @@ CODE = {
                                  ".p1d091f26": (0xBD26, 18)}),
     "music.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
     "setting.ap": ("settings.s", {".p180216c8": (0x3EC8, 0x138)}),
-    "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE), ".p18041694": (0x4694, 28),
-                                  ".p180416b0": (0x46B0, 0x150), ".p180815e0": (0x55E0, 0x218)}),
+    "playlist.ap": ("playlist.s", {".p18041004": (0x4004, 32), ".p18041270": (0x4270, 20), ".p180410a4": (0x40A4, 0xDE),
+                                  ".p180416b0": (0x46B0, 0x150), ".p18081436": (0x5436, 32), ".p180815e0": (0x55E0, 0x218), ".p1cc10e00": (0x9C00, 0x80)}),
     "btengine.ap": ("btengine.s", {".p0010f314": (0x3314, 32), ".p1e88fa00": (0x5800, 84), ".p1e8efb96": (0x6996, 22)}),
     "bt.ap": ("bt.s", {".p180a15ec": (0x59EC, 0x118)}),
 }
@@ -135,10 +135,9 @@ DATA = {
     "setting.ap": {0x395C: (bytes.fromhex("80f150d4"), bytes.fromhex("00f0b4fa")), 0x814: (struct.pack("<I", 0x61C), struct.pack("<I", 0x6F4))},
     "playlist.ap": {
         # The reader's artist, album and genre may be 58, 58 and 38 bytes long. Call names in playlist.s to shorten them.
-        0x4254: (b"\x1c", b"\x3a"), 0x425C: (b"\x54", b"\x94"), 0x4260: (b"\x1c", b"\x3a"), 0x4268: (b"\x70", b"\xce"), 0x426C: (b"\x1c", b"\x26"),
+        0x4254: (b"\x1c", b"\x3a"), 0x425C: (b"\x54", b"\x96"), 0x4260: (b"\x1c", b"\x3a"), 0x4268: (b"\x70", b"\xd0"), 0x426C: (b"\x1c", b"\x26"),
         0x41B6: (bytes.fromhex("a0b10120"), branch(0x41B6, 0x46B0, link=True)),
-        # Call flush in playlist.s, and add it, names and comment to the size of its bank.
-        0x4328: (bytes.fromhex("00f093f9"), bytes.fromhex("00f0b4f9")),
+        # Add names and comment in playlist.s to the size of their bank.
         0x820: (struct.pack("<I", 0x694), struct.pack("<I", 0x7F8)),
         # Copy 255 bytes of the record to the library, not 244. The number of the album artist is in the spare bytes at its end.
         0x453C: (b"\xf4\x22", b"\xff\x22"),
@@ -157,11 +156,6 @@ DATA = {
         0x1B340: (b"\0", b"\x0b"),
         # The parser of FLAC files stops once it has every field. Read on for the album artist: cmp r6 with one more.
         0x1B1D0: (b"\x06\x2e", b"\x07\x2e"),
-        # Compare the one-byte sort keys as unsigned: ldrsb to ldrb.
-        0x9C14: (b"\x76\x56", b"\x76\x5c"),
-        0x9C1A: (b"\xbf\x56", b"\xbf\x5c"),
-        0x9C28: (b"\x76\x56", b"\x76\x5c"),
-        0x9C2E: (b"\xbf\x56", b"\xbf\x5c"),
     },
 }
 
@@ -210,6 +204,8 @@ def format_edits(name):
         reader + shift + 0x2A4: (struct.pack("<I", reader_address + 0x314), struct.pack("<I", parse | 1)),
         reader + shift + 0x27C: (branch(last, parser_address - 0xE0000 + 0x5E, link=True), branch(last, mp3, link=True)),
         parser + 0x304: (branch(0x304, 0, link=True), branch(parser_address + 0x304, atom_size, link=True)),
+        # An M4A track number has two bytes. Stock reads the first with the two before it, and drops it: ldrh.w r0, [sp, #1]
+        parser + 0x1F6: (bytes.fromhex("81480068406800787e490968488400207d49096849680870"), bytes.fromhex("814909684968bdf801000a7810447c4a1268508400200870")),
         # A count that nothing reads follows the reader's 64-byte line buffer. Kept at 0, it ends a longer line there.
         **dict.fromkeys((reader + shift + at for at in (0x50, 0x84, 0x9A)), (b"\x40\x1c", b"\x00\x1c")),
         # The FLAC parser looks for the comments in the first 256 MB, not 2 MB: cmp.w r0, #0x200000 to #0x10000000

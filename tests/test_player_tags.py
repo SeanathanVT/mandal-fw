@@ -889,6 +889,14 @@ class TestLibrary(unittest.TestCase):
                 files = self.album(make, extension, ("2", "1", "2", "1"), ("2/2", "2/2", "1/2", "1/2"))
                 self.assertEqual(self.scan(files)[1], (3, 2, 1, 0))
 
+    def test_order_in_albums_with_many_tracks_or_discs(self):
+        songs = [(1, 1), (1, 2), (1, 10), (1, 40), (1, 99), (1, 100), (1, 103), (1, 120), (1, 255), (1, 300), (1, 999), (2, 1), (2, 4), (7, 30), (8, 1), (8, 3), (12, 110)]
+        shuffled = random.Random(3).sample(songs, len(songs))
+        for make, extension in self.OWNED:
+            with self.subTest(extension=extension):
+                files = [("x", extension, make(dict(TAGS, title="T", track="%d/999" % track, disc="%d/12" % disc))) for disc, track in shuffled]
+                self.assertEqual([shuffled[i] for i in self.scan(files)[1]], songs)
+
     def test_the_file_name_orders_songs_without_a_track_tag(self):
         self.assertEqual(self.scan(self.album(ogg, "OGG", None, prefix="%02d - "))[1], (0, 1, 2, 3))
         self.assertEqual(self.scan(self.album(flac, "FLA", None, prefix="10%d - "))[1], (0, 1, 2, 3))
@@ -900,7 +908,7 @@ class TestLibrary(unittest.TestCase):
     def test_large_and_odd_track_numbers(self):
         files = self.album(lambda t: id3(3, 0, t), "MP3", ("130", "9999", "A1", "127"))
         records, order, _ = self.scan(files)
-        self.assertEqual([r[0x9A] for r in records], [130, 254, 255, 127])
+        self.assertEqual([struct.unpack_from("<H", r, 0x9A)[0] for r in records], [130, 1023, 0xFFFF, 127])
         self.assertEqual(order, (3, 0, 1, 2))
 
     def test_wav_files_join_their_album(self):
@@ -934,7 +942,7 @@ class TestLibrary(unittest.TestCase):
         for make, extension in self.WIDE + self.NARROW:
             with self.subTest(extension=extension):
                 fields = 2 if make is wma else 3  # the WMA helper writes no genre
-                self.assertEqual(self.names(make, extension, **tags)[:fields], want[:fields])
+                self.assertEqual(self.names(make, extension, owner="Abba", **tags)[:fields], want[:fields])
         self.assertEqual(decode(self.names(flac, "FLA", STOCK_APPS, **tags)[1]), "Harvest Moon")
 
     def test_names_with_other_letters_keep_their_characters(self):
@@ -961,7 +969,8 @@ class TestLibrary(unittest.TestCase):
                 self.assertNotEqual(a, b)
 
     LONG = (0x4254, 0x4270), (0x41B6, 0x41BA)  # the sizes of the fields, and the call to names in playlist.s
-    SIMILAR = (0x5020, 0x5024), (0x5128, 0x512C), (0x526C, 0x5270)  # the calls to similar in playlist.s
+    # The calls to similar in playlist.s, and the sort within the albums, which needs its seek
+    SIMILAR = (0x5020, 0x5024), (0x5128, 0x512C), (0x526C, 0x5270), (0x5436, 0x5456), (0x9C00, 0x9C80)
 
     @staticmethod
     def stock_parts(*parts):
@@ -1101,27 +1110,27 @@ class TestLibrary(unittest.TestCase):
         for owner in ("Björk", "Émilie Simon", "Sigur Rós ÿé"):
             tags = {"title": "Tt", "artist": "S", "album": "Gold", "track": "1", "owner": owner}
             records = self.scan([("x", extension, make(tags)) for make, extension in makes])[0]
-            self.assertEqual(len({r[0xFC:0xFF] for r in records}), 1, owner)
+            self.assertEqual(len({r[0xF4:0xF7] for r in records}), 1, owner)
         numbers = set()
         for owner in ("Кино 日本", "DJ 🎵 One", "DJ 🎶 One", "🎵🎵🎵🎵🎵🎵🎵", "abcdefgh🎵i", "abcdefghi🎵j", "abcdefghijk🎵"):
             tags["owner"] = owner
             records = self.scan([("x", extension, make(tags)) for make, extension in makes[1:]])[0]
-            found = {r[0xFC:0xFF] for r in records}
+            found = {r[0xF4:0xF7] for r in records}
             self.assertEqual(len(found), 1, owner)
             numbers |= found
         self.assertEqual(len(numbers), 7)
 
     def test_spaces_around_an_album_artist(self):
         songs = [("x", extension, make({"title": "Tt", "album": "Gold", "owner": owner})) for make, extension in self.OWNED for owner in ("Queen", " Queen", "Queen ", "  Queen  ")]
-        self.assertEqual(len({r[0xFC:0xFF] for r in self.scan(songs)[0]}), 1)
+        self.assertEqual(len({r[0xF4:0xF7] for r in self.scan(songs)[0]}), 1)
         songs = [("x", extension, make({"title": "Tt", "album": "Gold", "owner": owner})) for make, extension in self.OWNED for owner in (" Queen", " Quiet")]
-        self.assertEqual(len({r[0xFC:0xFF] for r in self.scan(songs)[0]}), 2)
+        self.assertEqual(len({r[0xF4:0xF7] for r in self.scan(songs)[0]}), 2)
 
     def test_blank_album_artists_do_not_count(self):
         for make, extension in self.OWNED:
             for owner in ("", " "):
                 record = self.scan([("x", extension, make({"title": "Tt", "album": "Gold", "owner": owner}))])[0][0]
-                self.assertEqual(record[0xFC:0xFF], bytes(3), (extension, owner))
+                self.assertEqual(record[0xF4:0xF7], bytes(3), (extension, owner))
 
     def test_album_artist_with_a_space_or_in_small_letters(self):
         for name in (b"ALBUM ARTIST", b"Album Artist", b"albumartist"):
@@ -1140,9 +1149,9 @@ class TestLibrary(unittest.TestCase):
                 tags = {"title": "Song", "artist": "Singer", "album": "Gold", "genre": "Rock", "track": "4", "disc": disc}
                 plain, owned = (self.scan([("x", extension, make(t))])[0][0] for t in (tags, dict(tags, owner="Abba")))
                 with self.subTest(extension=extension, disc=disc):
-                    self.assertEqual(plain[:0x9C] + plain[0xF4:0xFC], owned[:0x9C] + owned[0xF4:0xFC])
-                    self.assertEqual(plain[0xFC:0xFF], bytes(3))
-                    self.assertNotEqual(owned[0xFC:0xFF], bytes(3))
+                    self.assertEqual(plain[:0x9C] + plain[0xF8:], owned[:0x9C] + owned[0xF8:])
+                    self.assertEqual(plain[0xF4:0xF7], bytes(3))
+                    self.assertNotEqual(owned[0xF4:0xF7], bytes(3))
 
     def test_album_artist_behind_long_lyrics(self):
         for make, extension in ((flac, "FLA"), (ogg, "OGG")):
@@ -1155,16 +1164,16 @@ class TestLibrary(unittest.TestCase):
         for make, extension in self.OWNED:
             with self.subTest(extension=extension):
                 records = self.scan([("x", extension, make(t)) for t in songs])[0]
-                self.assertEqual(records[1][0xF4:0xF6] + records[1][0xFC:0xFF], bytes(5))
+                self.assertEqual(records[1][0xF4:0xFA], bytes(6))
                 self.assertEqual(records[1][0x9A], 1)
         records = self.scan([("x", "MP3", id3(3, 0, songs[0])), ("Song", "XYZ", b"")])[0]
-        self.assertEqual(records[1][0xFC:0xFF], bytes(3))
+        self.assertEqual(records[1][0xF4:0xF7], bytes(3))
 
     def test_track_order_in_a_large_library(self):
-        """The track numbers are stored in blocks of 2,048 songs."""
+        """The sort has another memory layout for more than 2,048 songs."""
         def misplaced(apps):
             files = [("%04d" % i, "MP3", id3(3, 0, {"title": "T%04d" % i, "artist": "Q", "album": ("A%05d" if i < 2000 else "Greatest %d") % (i // 10),
-                                                    "track": str(10 - i % 10)})) for i in range(2060)]
+                                                    "track": str(110 - i % 10)})) for i in range(2060)]
             _, order, albums = self.scan(files, apps)
             self.assertEqual(albums, tuple(i // 10 for i in range(2060)))
             return {a // 10 for a, b in zip(order, order[1:]) if a // 10 == b // 10 and a < b}
@@ -1488,6 +1497,7 @@ class TestBluetooth(unittest.TestCase):
         for data, extension in ((id3v1(TAGS), "MP3"), (flac(TAGS), "FLA"), (mp4(TAGS), "M4A"), (wma(TAGS), "WMA")):
             with self.subTest(extension=extension):
                 self.assertEqual(self.numbers(data, extension), (3, 0))
+        self.assertEqual(self.numbers(mp4(dict(TAGS, track="300")), "M4A"), (0, 0), "no byte of a number above 255")
         tags = {k: v for k, v in TAGS.items() if k != "track"}
         self.assertEqual(self.numbers(id3(3, 1, tags)), (0, 0), "left over from the song before")
 

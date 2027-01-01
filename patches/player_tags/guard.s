@@ -24,7 +24,7 @@
 	.equ SPARE_TEXT, 4 * SPARE
 	.equ TRACK_TEXT, 4 * 5
 	.equ SPARE_SIZE, 0x18 + SPARE
-	.equ DISC, 0x68			@ from the track text in the record, as in playlist.s
+	.equ DISC, 0x6c			@ from the track text in the record, as in playlist.s
 	.equ DISC_SIZE, 8
 	.equ OWNER, -26			@ the same for the album artist: free until names in playlist.s fills in the genre
 	.equ OWNER_SIZE, 26
