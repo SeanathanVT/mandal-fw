@@ -190,7 +190,7 @@ name:
 	movw	r3, #0xfeff
 	cmp	r2, r3
 	bne	copy
-	mov	r3, #-1			@ counts the ASCII letters. text.s uses UTF-16 only for a text with another one
+	mov	r3, #-1			@ counts the ASCII letters. text.s uses UTF-16 only for a text with other ones
 1:	adds	r3, #1
 	add	r7, r1, r3, lsl #1
 	ldrh	r2, [r7, #2]

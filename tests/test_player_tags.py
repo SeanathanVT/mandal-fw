@@ -269,7 +269,7 @@ class Player:
             uc.mem_write(a, text.encode(self.code_page, "replace") + b"\0")
             self.ret(1)
         elif number == 6 and d == 0x1B:  # and back
-            uc.mem_write(a, bytes(uc.mem_read(b, c)).split(b"\0")[0].decode(self.code_page).encode("utf-16-le"))
+            uc.mem_write(a, bytes(uc.mem_read(b, c)).split(b"\0")[0].decode(self.code_page, "replace").encode("utf-16-le") + b"\0\0")
             self.ret(1)
         elif number == 0x10 and d == 0xB:  # debug print
             self.ret()
@@ -418,7 +418,7 @@ class TestFormats(unittest.TestCase):
 
     def test_long_titles_end_cleanly(self):
         for make, kind in ((flac, FLAC), (ogg, OGG), (ape, APE), (mp4, AAC)):
-            for text, size in (("x", 91), ("é", 44)):
+            for text, size in (("x", 91), ("é", 91), ("日", 44)):
                 self.assertEqual(self.read(make({"title": text * 120}), kind)[0], text * size, kind)
 
     def test_wav(self):
@@ -748,7 +748,7 @@ class TestFormats(unittest.TestCase):
         for text in ("ÿ" * 99, "ÿ" * 400):
             tags = {"title": "Song", "artist": text, "album": "Post"}
             song = id3_frames(3, tags, lambda v: b"\1" + v.encode("utf-16"), 0, b"", b"", 0x80, unsynchronise)
-            self.assertEqual(self.read(song, MP3)[:3], ["Song", "ÿ" * 24, "Post"])
+            self.assertEqual(self.read(song, MP3)[:3], ["Song", "ÿ" * 51, "Post"])
 
     def test_long_utf16_texts_fit_their_fields(self):
         for encode in (lambda v: b"\2" + v.encode("utf-16-be"), lambda v: b"\1" + v.encode("utf-16")):
@@ -876,9 +876,8 @@ class TestFormats(unittest.TestCase):
         for make, kind in ((ogg, OGG), (ape, APE), (flac, FLAC)):
             with self.subTest(kind=kind):
                 self.assertEqual(self.read(make(tags), kind)[:4], list(tags.values()))
-                texts = self.read(make(dict.fromkeys(tags, "é" * 28)), kind)[:4]
-                self.assertEqual({text.strip("é") for text in texts}, {""})
-                self.assertEqual([len(text) for text in texts], [28, 24, 24, 8])
+                for letter, sizes in (("é", [28, 28, 28, 19]), ("日", [28, 24, 24, 8])):
+                    self.assertEqual(self.read(make(dict.fromkeys(tags, letter * 28)), kind)[:4], [letter * size for size in sizes])
 
 
 @unittest.skipUnless(READY, "needs firmware/m3pl-20250704.fw, arm-none-eabi binutils and unicorn")
@@ -998,12 +997,14 @@ class TestLibrary(unittest.TestCase):
 
     def test_names_with_other_letters_keep_their_characters(self):
         for make, extension in self.WIDE:
-            for name in ("Ágætis byrjun í Reykjavík", "Кино и Группа крови", "宇多田ヒカル First Love Best", "Motörhead"):
+            for name in ("Ágætis byrjun í Reykjavík", "Motörhead"):
+                self.assertEqual([decode(x) for x in self.names(make, extension, artist=name, album=name)[:2]], [name] * 2)
+            for name in ("Ágætis Кино", "Кино и Группа крови", "宇多田ヒカル First Love Best", "Motörhead’s"):
                 with self.subTest(extension=extension, name=name):
                     names = self.names(make, extension, artist=name, album=name)
                     self.assertEqual(names[:2], self.names(make, extension, STOCK_APPS, artist=name, album=name)[:2])
                     self.assertEqual(decode(names[1]), name[:12])
-            self.assertEqual(decode(self.names(make, extension, album="Live at the Olympia, à Paris")[1]), "Live at the Olympia, ")
+            self.assertEqual(decode(self.names(make, extension, album="Live at the Olympia, в Paris")[1]), "Live at the Olympia, ")
 
     def test_long_names_change_nothing_else_in_the_library(self):
         rng = random.Random(1)
@@ -1727,6 +1728,33 @@ class TestParity(unittest.TestCase):
             tags = dict.fromkeys(("title", "artist", "album", "genre"), text) | {"track": "7/12"}
             self.check(tags, self.WIDE)
 
+    def test_long_names_with_western_accents(self):
+        """Each letter takes one byte, as in a Latin-1 tag."""
+        for start, letters in (("", "\xe9"), ("", "\xe9\xfc a"), ("The quick brown fox jum", "\xe9 and more "), ("A" * 50, "\xe9b"), ("", "\xa0\xff")):
+            text = (start + letters * 99)[:120]
+            tags = dict.fromkeys(("title", "artist", "album", "genre"), text) | {"track": "7/12"}
+            got = self.check(tags, self.WIDE + self.PLAIN)
+            self.assertEqual([len(x) for x in got[1][1:]], [27] * 3)
+
+    def test_a_long_accented_name_in_every_format_is_one_entry(self):
+        name = "The Quick Brown \xe9l\xe8ve"
+        tags = {"artist": name, "album": name, "genre": "Rock", "owner": name}
+        files = [("x", extension, make(tags | {"title": "T%d" % i, "track": "%d/15" % (i + 1)})) for i, (make, extension) in enumerate(self.WIDE + self.PLAIN[:2])]
+        player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
+        _, order, _ = player.scan(files)
+        self.assertEqual(order, tuple(range(len(files))))
+        for field in ("album", "artist", "genre"):
+            self.assertEqual(set(player.lists[field][1]), {0}, field)
+
+    def test_accents_in_other_menu_languages(self):
+        """A letter takes one byte only if it means the same in the code page of the menu."""
+        for code_page, text, wide in (("cp1252", "\xe9\xfe", False), ("cp1254", "\xe9", False), ("cp1254", "\xe9\xfe", True), ("cp1251", "\xe9", True), ("gbk", "\xe9", True)):
+            for make, extension in self.WIDE:
+                player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
+                player.code_page = code_page
+                title = player.scan([("x", extension, make(TAGS | {"title": text}))])[0][0][:56]
+                self.assertEqual((title[:2] == b"\xff\xfe", decode(title)), (wide, text), (code_page, extension))
+
     def test_genre_numbers(self):
         for genre, want in (("17", "Rock"), ("(17)", "Rock"), ("(17)Grunge", "Rock"), ("(4)(17)", "Disco"), ("0", "Blues"), ("147", "Synthpop"), ("148", "148"),
                             ("(300)", "(300)"), ("80s Pop", "80s Pop"), ("(x)", "(x)"), ("()", "()"), ("(17", "(17"), ("1980", "1980"), ("99999999999", "99999999999")):
@@ -1778,11 +1806,11 @@ class TestParity(unittest.TestCase):
 
     def test_a_letter_cut_at_the_end_of_a_wav_text(self):
         names = {"title": b"INAM", "artist": b"IART", "album": b"IPRD"}
-        for codec, letter in (("utf-8", "\xe9"), ("utf-8", "\u4e2d"), ("latin1", "\xe9")):
+        for codec, letter, end in (("utf-8", "\xe9", "\xe9"), ("utf-8", "\u4e2d", ""), ("latin1", "\xe9", "\xe9")):
             text = "x" * 50 + letter + "y" * 50
             data = riff(WAV_FORMAT, (b"LIST", b"INFO" + riff(*((name, text.encode(codec) + b"\0") for name in names.values()))[12:]), WAV_AUDIO)
             fields = Player("music.ap", PATCHED_APPS["music.ap"]).read_tags("x", data, WAV)
-            self.assertEqual(fields[1:3], ["x" * 50] * 2, codec)
+            self.assertEqual(fields[1:3], ["x" * 50 + end] * 2, codec)
 
     def test_missing_names(self):
         for key in ("title", "artist", "album", "genre", "track"):

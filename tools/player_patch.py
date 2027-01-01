@@ -95,6 +95,7 @@ STOCK_VERSION = b"AGP-M3-V1.0\0"
 VERSION_PREFIX = "MDL-"
 TEXT = {"mengine.ap": 0x2134, "music.ap": 0x2128, "playlist.ap": 0x2080, "mainmenu.AP": 0x21A0}  # file offset of the size of text.s's bank
 TEXT_LEN = 0x2A0
+CONVERT = {"mengine.ap": 0x110C31, "music.ap": 0x1102B9, "playlist.ap": 0x110441, "mainmenu.AP": 0x110415}  # of the system call in text.s
 TEXT_ENTRIES = (0, 8)  # of consumed and genre in text.s
 # {app: (source, {section: (file offset, bytes available)})}
 CODE = {
@@ -315,7 +316,7 @@ def text_edits(name, stock):
     reader, reader_address, shift, parser, parser_address, _ = FORMATS[name]
     guard = assemble("guard.s", READER=reader_address, SHIFT=shift)[".text"]
     bank, address, size = parser + 0xC00, parser_address + 0x40000, TEXT[name]
-    code = assemble("text.s", READER=reader_address, SHIFT=shift, TEXT=address, SAVED=reader_address + READER_LEN + len(guard) - 16)[".text"]
+    code = assemble("text.s", READER=reader_address, SHIFT=shift, TEXT=address, SAVED=reader_address + READER_LEN + len(guard) - 16, CONVERT=CONVERT[name])[".text"]
     require(len(code) <= 0x400, "text.s is too large")
     consumed, genre = (address + at for at in TEXT_ENTRIES)
     call, finish = shift + 0xEC, 0x202C0

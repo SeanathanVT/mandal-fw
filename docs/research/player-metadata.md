@@ -86,7 +86,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | App | File offset | Change |
 |---|---|---|
 | all four | `0xc5d4`, `0x2add4`, `0x185d4`, `0x175d4` | The file name is used only when the title is empty |
-| all four | `0x15c00`, `0x38800`, `0x1c800`, `0x24000` | [One routine stores the texts of every format](#one-routine-for-every-text) (624 bytes, 632 in `playlist.ap`), in place of the stock UTF-8 converter and its fault 4 |
+| all four | `0x15c00`, `0x38800`, `0x1c800`, `0x24000` | [One routine stores the texts of every format](#one-routine-for-every-text) (664 bytes, 672 in `playlist.ap`), in place of the stock UTF-8 converter and its fault 4 |
 | all four | `0x2134`, `0x2128`, `0x2080`, `0x21a0` | The size of the bank with that code |
 | all four | `0x15132`, `0x37d32`, `0x1bd32`, `0x23532` | The MP4 parser calls it |
 | all four | `0x1356a`, `0x3616a`, `0x1a16a`, `0x2196a` and `0x136cc`, `0x362cc`, `0x1a2cc`, `0x21acc` | So does the WMA parser, which also reads [track numbers](#number-of-tracks) such as `3/12` |
@@ -297,8 +297,12 @@ and the bank's size in the table grows from `0x4e0` to `0x6d8`, and to `0x730` i
 ### One routine for every text
 
 **Confirmed** (emulator): each stock parser stores texts in its own way, so the same title ended after a different number of letters in each format: 26 to 55 in the library, and 31 to 63 on the Now playing screen.
-[`text.s`](../../patches/player_tags/text.s) stores the texts of FLAC, Ogg, APE, M4A, WMA, and ID3v2 in UTF-16 and UTF-8. An ASCII text takes one byte for each letter, as in a Latin-1 tag. The first other letter
-turns it into UTF-16, or ends it if more letters than UTF-16 has room for come before it. The [limits](#text-limits) are then the same for all of these formats.
+[`text.s`](../../patches/player_tags/text.s) stores the texts of FLAC, Ogg, APE, M4A, WMA, and ID3v2 in UTF-16 and UTF-8. ASCII and Western accented letters take one byte each, as in a Latin-1 tag. The first other letter
+turns the text into UTF-16, or ends it if more letters than UTF-16 has room for come before it. The [limits](#text-limits) are then the same for all of these formats.
+
+The player shows one-byte text in the code page of the menu language. So for each accented letter, `text.s` asks the system (call 6, function `0x1b`) what its byte means there, and stores it as one byte only if that is the same letter.
+**Confirmed** (the tables `V*.TBL` of the package): that holds for all 96 letters from `0xa0` on in Western languages, for some of them in others, and for none in Chinese, Japanese and Korean. There the text becomes UTF-16.
+The library keeps the bytes. After a change to a menu language with another code page, accented names are shown wrong until the next scan, as stock does with Latin-1 tags at any time.
 
 With the same long or short tags, missing tags and genre numbers, every format gives the same title, artist, album, genre, track number and number of tracks in the library, on the Now playing screen and over Bluetooth.
 If a field has several values, the first one counts.
@@ -306,7 +310,7 @@ If a field has several values, the first one counts.
 These differences come from the formats:
 
 - ID3v1 has 30 letters, and no number of tracks, disc number or album artist.
-- Accented Latin-1 texts in ID3v2 and WAV files take one byte for each letter and so get more of them. They stay as they are, because the player reads them in the code page of the menu language, which is not always Latin-1.
+- Latin-1 texts in ID3v2 and WAV files stay one-byte text in every menu language, as in stock. If the language is not a Western one, their accents can be shown as other letters, and the other formats end accented names earlier.
 - WAV `INFO` has no disc number and no album artist.
 - ID3v2.3 has no separate values. Programs join several artists to one text, such as `First/Second`, which cannot be told apart from a name such as `AC/DC`.
 
@@ -392,7 +396,7 @@ The next stock step only checks whether two keys are equal.
 - Up to 239 names can share 8 letters. The names after those share one entry.
 - An album stays one entry if its artists differ, so compilations stay whole. Albums with the same name are kept apart by their [album artist](#album-artist).
 - An album whose name ends in `[Disc 1]` and `[Disc 2]` is two entries. The disc tag keeps the discs in one.
-- An album is divided if some of its files store an accented name of over 12 letters in UTF-16 and others in one-byte text, because the [lengths](#text-limits) differ.
+- If the menu language is not a Western one, an album is divided if some of its files have an accented name of over 12 letters in Latin-1 and others in another encoding, because the [lengths](#text-limits) differ.
 
 **Confirmed** (emulator): in six random libraries of 40 to 1,100 songs in five tag formats, and in one of 2,060 songs, each name has one entry, tracks are in order, and
 the song records are the same as without this change.
@@ -438,14 +442,14 @@ the same as without the tag.
 | Bluetooth, patched | 72 bytes of UTF-8 | 52 bytes of UTF-8 | 40 bytes of UTF-8 |
 
 UTF-16 text takes two bytes per character, plus four for the byte-order mark and the end. The stock reader also copies at most 64 bytes of
-an ID3 text, so a UTF-16 title ends after 31 characters. With the patch, an ASCII title has up to 55 letters in the library, 91 on the Now playing screen and 72 over Bluetooth [in every format](#one-routine-for-every-text). One in UTF-16 has up to 26 and 44. In UTF-8, Latin letters take one byte, accented and Cyrillic ones two, Chinese and
+an ID3 text, so a UTF-16 title ends after 31 characters. With the patch, a title in ASCII or with Western accents has up to 55 letters in the library, 91 on the Now playing screen and 72 over Bluetooth [in every format](#one-routine-for-every-text). One in UTF-16 has up to 26 and 44. In UTF-8, Latin letters take one byte, accented and Cyrillic ones two, Chinese and
 Japanese ones three.
 
 In the library of the stock player, UTF-16 leaves 12 letters of an artist, album or genre. ID3v2.4 UTF-8, FLAC, M4A and WMA tags are
 stored the same way. Tags in one-byte text get 27 letters.
 
 **Confirmed** (emulator and spare unit, 2026-12-30): with the patch, the scan stores these names as one-byte text, so 27 letters fit, or 17 of a genre from UTF-16.
-A letter that is not ASCII ends the name if more than 12 letters come before it. Otherwise the name stays in UTF-16, with 12 letters.
+A letter that needs UTF-16 ends the name if more than 12 letters come before it. Otherwise the name stays in UTF-16, with 12 letters.
 With 2,240 random songs in ten tag formats, some of them damaged, the order, the groups and the rest of each record are the same as without this change.
 The reader writes the longer text to bytes `0x38` to `0xf6` of the record, which are filled in only later, so the scan needs no other memory.
 

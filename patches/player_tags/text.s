@@ -1,7 +1,8 @@
-@ Tag reader, in all four apps: stores the text of a tag, for every parser. Text with only ASCII letters takes one byte for each
-@ letter, other text becomes UTF-16 with a byte-order mark. Stock has room for half as many letters in some formats as in others.
+@ Tag reader, in all four apps: stores the text of a tag, for every parser. Text takes one byte for each letter, as in a Latin-1 tag, if
+@ the code page of the menu language has the same letters there. Other text becomes UTF-16 with a byte-order mark. Stock has room for half as many letters in some formats as in others.
 @ One source for the four copies. It replaces the whole bank of the stock UTF-8 converter.
-@ player_patch.py defines READER and SHIFT, as in formats.s, TEXT, the address of this bank, and SAVED, 16 bytes at the end of guard.s.
+@ player_patch.py defines READER and SHIFT, as in formats.s, TEXT, the address of this bank, SAVED, 16 bytes at the end of guard.s,
+@ and CONVERT, the app's entry to the system call for code pages.
 	.syntax unified
 	.cpu cortex-m3
 	.thumb
@@ -34,6 +35,7 @@
 	.equ WIDE, 0x20			@ the field holds UTF-16
 	.equ AFTER_FF, 0x40
 	.equ HIGH_SURROGATE, 0xd800 >> 10
+	.equ FROM_CODE_PAGE, 0x1b	@ r0: UTF-16 with an end, r1: text, r2: its size
 
 	.text
 entries:
@@ -139,8 +141,20 @@ store:
 	tst	r8, #WIDE
 	bne	3f
 	cmp	r0, #0x80
+	blo	5f
+	sub	r1, r0, #0xa0
+	cmp	r1, #0x60
 	bhs	1f
-	adds	r1, r7, #1
+	push	{r0, r1, r2, r3}
+	mov	r1, sp
+	add	r0, sp, #4
+	movs	r2, #1
+	movs	r3, #FROM_CODE_PAGE
+	bl	convert
+	pop	{r0, r1, r2, r3}
+	cmp	r1, r0
+	bne	1f
+5:	adds	r1, r7, #1
 	cmp	r1, r6
 	bhs	end
 	strb	r0, [r4, r7]
@@ -193,6 +207,11 @@ end:
 	ldr	r3, =SAVED
 	ldmia	r3, {r4, r5, r6, r7}
 	pop	{r8, r9, sl, pc}
+
+convert:
+	movw	ip, #:lower16:CONVERT
+	movt	ip, #:upper16:CONVERT
+	bx	ip
 
 @ Returns the next byte of the text, or 0 at its end.
 byte:
