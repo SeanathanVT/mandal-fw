@@ -294,8 +294,8 @@ In a damaged v2.4 tag, the frame behind can be broken too. If neither size leads
 
 ### Ogg pages
 
-**Confirmed** (emulator): stock looks for the start of the comments without reading the pages of the file. It misses the start if the size of the comments leaves 3 when divided by 255,
-and takes the page headers inside long comments, such as a cover before the other tags, for text. Then all tags or the rest of them are lost. It also knows no track number.
+**Confirmed** (emulator): stock looks for the start of the comments without reading the pages of the file. It misses the start if the size of the last packet on that page leaves 3 when divided by 255. That is usually the
+setup header behind the comments, or the comments if they have a page of their own. It also takes the page headers inside long comments, such as a cover before the other tags, for text. Then all tags or the rest of them are lost. Stock knows no track number either.
 [`ogg.s`](../../patches/player_tags/ogg.s) replaces that parser. It reads the page headers, the track number and, in `playlist.ap`, the disc number.
 
 ### Damaged files

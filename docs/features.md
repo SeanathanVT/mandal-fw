@@ -19,7 +19,7 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Compilations stay whole | Verified on device |
 | Track and disc numbers in Ogg files | Not read | Read from the file | Verified on device |
 | FLAC and Ogg files with long lyrics or a large cover in their tags, and long texts in APE tags | Tags stored after them can be missing | Read from the file | Verified on device for lyrics in FLAC. The others: emulator only |
-| Some Ogg files, about 1 in 255 | All tags are missing | Read from the file | Emulator only |
+| A few Ogg files, depending on the sizes in their first pages | All tags are missing | Read from the file | Emulator only |
 | MP3 files with less common ID3 tags: UTF-16 text that is big-endian, unsynchronised or without a byte-order mark, and some ID3v2.4 options | Some or all tags are missing | Read from the file | Verified on device for big-endian text. The others: emulator only |
 | MP3 files with APE tags and no ID3v2 tags | Not read | Read from the file | Verified on device |
 | APE files that also have an ID3v1 tag | Names end after 30 letters | The full names from the APE tag | Emulator only |
