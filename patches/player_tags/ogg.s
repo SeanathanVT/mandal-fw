@@ -1,6 +1,6 @@
-@ The parser of Ogg Vorbis comments, in place of the stock one. That one looks for the start of the comments without reading the
+@ The parser of Ogg Vorbis and FLAC comments, in place of the two stock ones. The one for Ogg looks for the start of the comments without reading the
 @ pages, takes the page headers inside them for text, and knows no track number.
-@ player_patch.py defines READER, SHIFT (as in formats.s) and OGG, the address of this bank. In mengine.ap also TOTAL, that of total.s.
+@ player_patch.py defines READER, SHIFT (as in formats.s) and OGG, the address of this bank. In mengine.ap also TRACKS, as in mengine.s.
 	.syntax unified
 	.cpu cortex-m3
 	.thumb
@@ -8,12 +8,19 @@
 	.equ INIT, parse + READER + SHIFT + 0xf4 - OGG
 	.equ READ, parse + READER + SHIFT + 0x11a - OGG	@ r0: buffer, r1: size
 	.equ SEEK, parse + READER + SHIFT + 0x1d6 - OGG	@ r0: distance, r1: 0
+	.equ TEXT, parse + 0x1db36504 - 0x1dab6500	@ in text.s, with these flags
+	.equ PAGES, 0x10
+	.equ START_SHIFT, 8
+	.equ END_SHIFT, 16
+	.equ READ_MORE, 8		@ in its structure
+	.equ IN_PAGE, 12		@ r7, behind that structure
 	.equ CAPITALS, parse + READER + SHIFT + 0x240 - OGG	@ r0: text, r1: the character to stop at
 	.equ LINE, READER + 0x53c	@ 64 bytes, and one that is always 0
 	.equ WANTED, 0x57d - 0x53c	@ from LINE. One byte for each field, 1 until its text was found
 	.equ FIELDS, 0x590 - 0x53c	@ from LINE, as in formats.s
 	.equ SIZES, 0x18
 	.equ TRACK, 5
+	.equ TOTAL, 6			@ not a field of the reader
 	.equ COMMENT, 0x180417b4	@ comment in playlist.s
 	.equ LINE_SIZE, 64
 	.equ SEGMENTS, 26		@ in the page header: their number, then one byte with the size of each
@@ -21,9 +28,11 @@
 
 	.text
 @ Returns 1 if a text was found.
-@ r4: pages or comments left, r5: LINE, r6: result, r7: bytes left in the page, r8: size of the comment
+@ r4: pages or comments left, r5: LINE, r6: result, r7: bytes left in the page, r8: bytes left of the comment, r9: its bytes in LINE. The reader does not need r8 and r9 back
 parse:
-	push	{r4, r5, r6, r7, r8, lr}
+	adr	r2, more
+	adds	r2, #1
+	push	{r0, r1, r2, r3, r4, r5, r6, r7, lr}	@ room for the structure of text.s
 	bl	INIT
 	ldr	r5, =LINE
 	movs	r6, #0
@@ -44,7 +53,17 @@ parse:
 	bne	1b
 done:
 	mov	r0, r6
-	pop	{r4, r5, r6, r7, r8, pc}
+	add	sp, #16
+	pop	{r4, r5, r6, r7, pc}
+
+@ Replaces the code for the comments of FLAC files, which are like one page. r0: their size
+	.org	0x40
+flac:
+	movs	r2, #0
+	push	{r0, r1, r2, r3, r4, r5, r6, r7, lr}
+	ldr	r5, =LINE
+	movs	r6, #0
+	mov	r7, r0
 
 2:	bl	number			@ the encoder's name
 	mov	r1, r0
@@ -56,33 +75,27 @@ next:
 	blo	done
 	bl	number
 	mov	r8, r0
-	mov	r1, r0
-	cbnz	r4, 1f			@ skipping the last one, often a cover, would read each of its pages
-	cmp	r1, #LINE_SIZE
+	cmp	r0, #LINE_SIZE
 	it	hi
-	movhi	r1, #LINE_SIZE
-1:	bl	read
+	movhi	r0, #LINE_SIZE
+	mov	r9, r0
+	sub	r8, r0
+	mov	r1, r0
+	bl	read
 	cmp	r0, #0
 	beq	done
-	cmp	r8, #LINE_SIZE
-	itt	lo
-	movlo	r0, #0
-	strblo	r0, [r5, r8]
+	movs	r0, #0
+	strb	r0, [r5, r9]
 	.if SHIFT
-	ldr	r0, [r5, #FIELDS]	@ guard.s does this too, but misses a name that is divided between two pages
+	ldr	r0, [r5, #FIELDS]
 	ldrb	r1, [r0, #SIZES + 4]
 	cbz	r1, 1f
 	ldr	r0, [r0, #TRACK * 4]
 	mov	r1, r5
-	mov	r2, r8
+	mov	r2, r9
 	ldr	r3, =COMMENT | 1
 	blx	r3
 1:
-	.endif
-	.ifdef TOTAL
-	mov	r0, r5
-	mov	r1, r8
-	bl	parse + TOTAL - OGG
 	.endif
 	mov	r0, r5
 	movs	r1, #'='
@@ -90,7 +103,7 @@ next:
 	adr	r0, names
 1:	ldrb	r2, [r0], #1		@ the field
 	cmp	r2, #0xff
-	beq	next
+	beq	skip
 	mov	r1, r5
 	movs	r3, #0
 2:	ldrb	ip, [r0], #1
@@ -102,29 +115,80 @@ next:
 	bne	2b
 	cmp	r3, #0
 	bne	1b
-	adds	r3, r5, r2
-	ldrb	r0, [r3, #WANTED]
-	cmp	r0, #1
-	bne	next
 	ldr	r0, [r5, #FIELDS]
+	.ifdef TRACKS
+	cmp	r2, #TOTAL
+	beq	total
+	.endif
+	adds	r3, r5, r2
+	ldrb	ip, [r3, #WANTED]
+	cmp	ip, #1
+	bne	skip
 	adds	ip, r0, r2
 	ldrb	ip, [ip, #SIZES]
 	cmp	ip, #0
-	beq	next
+	beq	skip
 	movs	r6, #0
 	strb	r6, [r3, #WANTED]
 	movs	r6, #1
 	ldr	r0, [r0, r2, lsl #2]
-3:	subs	ip, #1
-	beq	4f
-	ldrb	r3, [r1], #1
-	strb	r3, [r0], #1
-	cmp	r3, #0
-	bne	3b
-	b	next
-4:	movs	r3, #0
-	strb	r3, [r0]
-	b	next
+	strd	ip, r0, [sp]
+	subs	r1, r5
+	lsls	r2, r1, #START_SHIFT
+	orr	r2, r2, r9, lsl #END_SHIFT
+	cmp	r7, r8			@ with the rest in this page, text.s reads it with less stack
+	bhs	1f
+	ldr	r0, [sp, #READ_MORE]
+	cmp	r0, #0
+	beq	done			@ a damaged FLAC file
+	orr	r2, #PAGES
+1:	mov	r9, r2
+	str	r7, [sp, #IN_PAGE]
+	mov	r1, r8
+	mov	r0, sp
+	bl	TEXT
+	ldr	r7, [sp, #IN_PAGE]
+	tst	r9, #PAGES
+	itt	eq
+	subeq	r7, r8
+	addeq	r7, r0
+	mov	r8, r0
+skip:
+	cmp	r4, #0			@ the last one is often a cover, and skipping it would read each of its pages
+	beq	done
+	mov	r1, r8
+	bl	read
+	cmp	r0, #0
+	bne	next
+	b	done
+
+	.ifdef TRACKS
+total:
+	movs	r2, #0
+1:	ldrb	r3, [r1], #1
+	subs	r3, #'0'
+	cmp	r3, #9
+	bhi	2f
+	add	r2, r2, r2, lsl #2
+	add	r2, r3, r2, lsl #1
+	cmp	r2, #255		@ all that the packet has room for
+	bls	1b
+	movs	r2, #0
+2:	strb	r2, [r0, #TRACKS]
+	b	skip
+	.endif
+
+@ For text.s. r0: buffer, r1: size, r11: the structure, whose first two words are free by now
+	.balign	4
+more:
+	push	{lr}
+	strd	r5, r7, [fp]
+	ldr	r5, =LINE
+	ldr	r7, [fp, #IN_PAGE]
+	bl	read_to
+	str	r7, [fp, #IN_PAGE]
+	ldrd	r5, r7, [fp]
+	pop	{pc}
 
 @ Returns the next four bytes.
 number:
@@ -136,10 +200,12 @@ number:
 	ldrne	r0, [r5]
 	pop	{r3, pc}
 
-@ Read r1 bytes, also over several pages. The first 64 go to LINE. Returns 0 if there is no further page.
+@ Read r1 bytes, also over several pages, to r0 or to LINE, up to its end. Returns 0 if there is no further page.
 read:
+	mov	r0, r5
+read_to:
 	push	{r4, r8, r9, lr}
-	mov	r4, r5
+	mov	r4, r0
 	mov	r8, r1
 1:	cmp	r8, #0
 	beq	4f
@@ -196,6 +262,7 @@ page:
 	b	1b
 8:	add	sp, #8
 	movs	r0, #0
+	strb	r0, [r4]		@ the text ends here
 	b	5b
 
 @ The number of a field, and its name in the comments. Fields 0 to 5: title, artist, album, genre, disc number, track number
@@ -203,6 +270,9 @@ names:
 	.ascii	"\000TITLE=\001ARTIST=\002ALBUM=\003GENRE=\005TRACKNUMBER="
 	.if SHIFT
 	.ascii	"\004DISCNUMBER="
+	.endif
+	.ifdef TRACKS
+	.ascii	"\006TRACKTOTAL=\006TOTALTRACKS="
 	.endif
 	.byte	0xff
 	.pool

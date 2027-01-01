@@ -16,10 +16,14 @@
 	.equ TAG_FLAGS, 5
 	.equ FRAME_FLAGS, 9
 	.equ ENCODING, 10
-	.equ FIRST, 12			@ free after the header, and saves stack: stock has little left
-	.equ NEXT, 13
 	.equ PEEK, 4			@ the size there is no longer needed
 	.equ UTF16_BE, 2
+	.equ UTF8, 3
+	.equ TEXT, tag + 0x1db36504 - 0x1da36500 - 0x53c	@ in text.s, with these flags
+	.equ TEXT_UTF16, 1
+	.equ TEXT_BIG_ENDIAN, 2
+	.equ TEXT_UNSYNCHRONISED, 4
+	.equ TEXT_UNCOUNTED, 8
 	.equ UNSYNCHRONISED, 0x30000	@ added to the version, in sl
 
 	.text
@@ -114,95 +118,40 @@ get_size:
 1:	bic	r0, #0x80000000		@ the parser compares sizes as signed numbers
 	bx	lr
 
-@ Read a UTF-16 text and go to the end of the frame. r4: LINE, r5: bytes left in the frame, sl: version
-@ r6: destination, r7: room, r8: whether the text is big-endian, r9: the byte before
+@ Read a text that is not in Latin-1, and go to the end of the frame. r4: LINE, r5: bytes left in the frame, sl: version
 	.org	0xd0
-utf16:
-	push	{r8, r9, lr}
-	ldr	r0, =TARGET
+text:
+	mov	r6, lr
+	movs	r2, #0
+	ldrb	r0, [r4, #ENCODING]
+	cmp	r0, #UTF8
+	beq	2f
+	movs	r2, #TEXT_UTF16
+	cmp	r0, #UTF16_BE
+	it	eq
+	moveq	r2, #TEXT_UTF16 | TEXT_BIG_ENDIAN
+	uxtb	r1, sl
+	tst	sl, #UNSYNCHRONISED
+	beq	1f
+	orr	r2, #TEXT_UNSYNCHRONISED
+	cmp	r1, #4
+	it	ne
+	orrne	r2, #TEXT_UNCOUNTED	@ only v2.4 counts the added zeros
+1:	cmp	r1, #4
+	bne	2f
+	ldrb	r0, [r4, #FRAME_FLAGS]
+	lsls	r0, #30			@ in v2.4, the frame can also say it
+	it	mi
+	orrmi	r2, #TEXT_UNSYNCHRONISED
+2:	ldr	r0, =TARGET
 	ldr	r0, [r0]
-	ldrb	r7, [r0]
-	ldr	r6, [r0, #4]
-	bic	r7, #1
-	subs	r7, #4			@ the byte order mark and the end
-	mov	r9, #0
-	ldrb	r8, [r4, #ENCODING]
-	movs	r0, #0
-	subs	r8, #UTF16_BE - 1
-	bne	1f
-	bl	unit
-	cbz	r0, 3f
-	movw	r1, #0xfffe
-	cmp	r0, r1
-	it	eq
-	moveq	r8, #1
-	movw	r1, #0xfeff
-	it	ne
-	cmpne	r0, r1
-	it	eq
-	moveq	r0, #0
-1:	movw	r1, #0xfeff
-	strh	r1, [r6], #2
-	cbnz	r0, 4f			@ the first letter: without a mark, the text is taken for little-endian
-2:	movs	r0, #0			@ here, because a cut file ends the parser in READ
-	strh	r0, [r6]
-	cmp	r7, #0
-	ble	3f
-	bl	unit
-4:	cmp	r8, #0
-	it	ne
-	rev16ne	r0, r0
-	cbz	r0, 3f
-	strh	r0, [r6], #2
-	subs	r7, #2
-	b	2b
-3:	mov	r0, r5
-	pop	{r8, r9, lr}
+	mov	r1, r5
+	bl	TEXT
+	mov	lr, r6
 	b	skip
 
-@ Returns the next two bytes of the text, or 0 at its end.
-unit:
-	push	{lr}
-	bl	byte
-	strb	r0, [r4, #FIRST]
-	bl	byte
-	ldrb	r1, [r4, #FIRST]
-	orr	r0, r1, r0, lsl #8
-	pop	{pc}
-
-byte:
-	push	{lr}
-1:	movs	r0, #0
-	cmp	r5, #0
-	ble	3f
-	add	r0, r4, #NEXT
-	movs	r1, #1
-	bl	READ
-	ldrb	r0, [r4, #NEXT]
-	subs	r5, #1
-	cbnz	r0, 2f
-	cmp	r9, #0xff
-	bne	2f
-	uxtb	r1, sl
-	cmp	r1, #4
-	ldrb	r1, [r4, #FRAME_FLAGS]
-	it	ne
-	movne	r1, #0
-	lsls	r1, #30			@ in v2.4, the frame can also say it
-	it	pl
-	tstpl	sl, #UNSYNCHRONISED
-	beq	2f
-	mov	r9, #0			@ the zero after ff was added, and only v2.4 counts it
-	uxtb	r1, sl
-	cmp	r1, #4
-	it	ne
-	addne	r5, #1
-	b	1b
-2:	mov	r9, r0
-3:	pop	{pc}
-
 @ Replaces the calls of SEEK. r0: distance, which does not count the added zeros in v2.3
-	.org	0x19c
+	.org	0x120
 skip:
 	cmp	sl, #UNSYNCHRONISED | 3
 	beq	1f

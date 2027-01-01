@@ -8,7 +8,6 @@
 	.equ HERE, APE + 0x480 + 0x78
 	.equ READ, name + READER + SHIFT + 0x11a - HERE	@ r0: buffer, r1: size
 	.equ FIND_NAME, name + 0x16e - 0x480 - 0x78	@ r0: LINE. Returns the number of the field, or -1
-	.equ WAV, 8			@ as in formats.s
 	.equ WANTED, name + 0x3fc - 0x480 - 0x78	@ stock pointers: to a byte for each field, zero once it was found
 	.equ NAME_SIZES, name + 0x400 - 0x480 - 0x78
 	.equ ITEM_SIZE, name + 0x414 - 0x480 - 0x78
@@ -19,9 +18,9 @@
 
 	.text
 	.balign	4
-@ For formats.s, whose bank is full. r2: a text, r9: the file kind. In a WAV file, the text can have another encoding: a cut letter alone does not count.
-@ Returns r1: its length, or 0 if it is not UTF-8 or only ASCII. Keeps r0 and r2.
-utf8_length:
+@ For formats.s, whose bank is full. r2: a text. It can have another encoding: a cut letter alone does not count.
+@ Returns r1: 0 if it is not UTF-8 or only ASCII. Keeps r0 and r2.
+is_utf8:
 	push	{r0, r4, lr}
 	mov	r1, r2
 	ldr	r3, [r2]
@@ -36,9 +35,6 @@ utf8_length:
 	mov	r1, r2
 7:	movs	r3, #0			@ bytes left in the letter
 	movs	r4, #0
-	cmp	r9, #WAV
-	it	lo
-	movlo	r4, #1
 	mov	ip, #0
 1:	ldrb	r0, [r1], #1
 	cbz	r0, 4f
@@ -64,10 +60,7 @@ utf8_length:
 	it	hs
 	addhs	r3, #1
 	b	1b
-4:	ands	ip, r4
-	beq	5f
-	subs	r1, r1, r2
-	subs	r1, #1
+4:	and	r1, r4, ip
 	pop	{r0, r4, pc}
 5:	movs	r1, #0
 	pop	{r0, r4, pc}

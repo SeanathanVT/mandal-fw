@@ -34,7 +34,10 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Verified on device |
 | Track numbers such as `3/12` in WMA files | Read as another number, so the album is out of order | Read correctly | Emulator only |
 | APE tags with an empty field | The tags after it are missing | Read from the file | Emulator only |
-| Genres that start with a digit in APE tags | Another genre is shown, such as `Gothic` for `17` | Shown as written | Emulator only |
+| Genres that start with a digit in APE tags | Another genre is shown, such as `Gothic` for `80s Pop` | Shown as written | Emulator only |
+| Genres stored as a number, such as `17` or `(17)` | The name is shown for a few files only | The name in every format, such as `Rock` | Emulator only |
+| Genre numbers from 127 to 147 | The name of another genre, or none | The right name | Emulator only |
+| Long titles | The file name is shown instead | Up to 55 letters in the lists and 91 on the Now playing screen, the same in every format. Titles with accents or non-English letters can end after 26 and 44 | Emulator only |
 | M4A files without an artist | Listed under `Unknown Author` | Listed under `Unknown Artist`, as in the other formats | Emulator only |
 | Genre in M4A files | Often missing | Read from the file | Verified on device |
 | Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device |
@@ -64,7 +67,7 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Volume changed on your device | The player's volume buttons continue from there. With stock, the next press jumps back to the old volume | Verified on device |
 | Volume steps | Each press of a volume button counts. With stock, a press can do nothing if your device rounds the volume | Verified on device with a car and a laptop |
 | Buttons the player does not have | Rewind, fast forward and mute are refused. Stock reports them as done | Verified on device with a laptop |
-| Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Verified on device with a laptop |
+| Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Accents and non-English letters fit fewer. The same in every format | Verified on device with a laptop for MP3, emulator only for the full title in FLAC, Ogg, M4A, APE and some MP3 files |
 | Progress display | Regular position updates for devices that ask for them | Verified on device with a car and a laptop |
 | Connecting while paused | Shown as paused, not as stopped | Verified on device |
 | Play status when connecting during a song | Shown as playing, also if your device opens its remote control connection after the sound has started | Verified on device with a laptop |

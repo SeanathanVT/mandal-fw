@@ -15,7 +15,8 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Tags from WAV files, and genres from M4A and older MP3 files
 - Accents and non-English letters in Ogg and APE files are shown correctly
 - Damaged or half-downloaded songs no longer freeze the player
-- Longer artist, album and genre names in the lists
+- Longer titles, artist, album and genre names in the lists, and the same length in every file format
+- Genres that are stored as a number, such as `(17)`, show their name
 - Similar names stay apart, such as "Greatest Hits 1980" and "Greatest Hits 1990". Stock mixes names that start with the same 8 letters
 - Albums with the same name by different artists stay apart, if the songs have an album artist tag
 - Ogg albums play in track order, and M4A and WMA albums with several discs too
@@ -37,7 +38,7 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Pairing with a code, which some cars require
 - The player appears as `AGPTEK M3PL`, a portable audio player. Stock appears as `ZS285AH_TARNS`, a video recorder that is also a phone
 
-All of this works on the test unit. Not tested there yet: the low battery status, the order of albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs, and the latest fixes for FLAC, Ogg, M4A, WMA and APE files. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
+All of this works on the test unit. Not tested there yet: the low battery status, the order of albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs, the longer titles, genres stored as a number, and the latest fixes for FLAC, Ogg, M4A, WMA and APE files. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
 ## Known limitations
 

@@ -28,7 +28,6 @@
 	.equ DISC_SIZE, 8
 	.equ OWNER, -26			@ the same for the album artist: free until names in playlist.s fills in the genre
 	.equ OWNER_SIZE, 26
-	.equ COMMENT, 0x180417b4	@ comment in playlist.s
 	.equ GET_SIZE, 9
 	.equ MAX_READS, 0x4000		@ of 64 bytes at most, for a loop that stays inside the file
 
@@ -116,7 +115,7 @@ clear:
 	bx	r2
 
 @ After each read of a parser. The name of the album artist becomes that of the disc number, whose field then points to
-@ the text of the album artist. Ogg and FLAC files have name and text in one read. r0: the result
+@ the text of the album artist. ogg.s does this for Ogg and FLAC files. r0: the result
 album_artist:
 	adr	r3, state
 	ldrd	r1, r2, [r3, #32]	@ the text and its size
@@ -151,7 +150,7 @@ album_artist:
 	strb	r0, [r1, #2]
 	b	owner
 2:	cmp	r2, #8			@ M4A, after the size of the item
-	bne	3f
+	bne	9f
 	ldr	r3, [r1, #4]
 	ldr	r0, ='a' | 'A' << 8 | 'R' << 16 | 'T' << 24
 	cmp	r3, r0
@@ -173,10 +172,6 @@ disc:
 	strb	r1, [r5, #WANTED + SPARE - FIELDS]
 	b	9f
 
-3:	bls	9f			@ Ogg and FLAC
-	ldr	r0, [r4, #TRACK_TEXT]
-	ldr	r3, =COMMENT | 1
-	blx	r3
 9:	pop	{r0, r4, r5, pc}
 
 	.endif
@@ -187,3 +182,4 @@ state:	.space	32			@ r4 to r7, sp, lr, size of the file, reads left
 	.if SHIFT
 	.space	12			@ the arguments of the last read, and its lr
 	.endif
+	.space	16			@ for text.s

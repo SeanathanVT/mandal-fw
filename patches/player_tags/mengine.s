@@ -267,7 +267,7 @@ read_tags:
 	strh	r0, [r5, #TRACK_TEXT_LEN - 1]
 	strh	r7, [r5, #TRACK_NUMBER]
 	strb	r7, [r5, #SENT]
-	strb	r7, [r5, #TRACKS]	@ total.s sets it
+	strb	r7, [r5, #TRACKS]	@ ogg.s sets it
 	adds	r0, r4, #EXTENSION - PATH
 	bl	FORMAT_OF
 	mov	r6, r0
@@ -505,16 +505,3 @@ report:
 	orr	r0, #0x80
 	bx	lr
 	.pool
-
-@ The tag reader's helper that copies r4 bytes from the file to r7. Stock stops after 64, the size of the reader's own
-@ buffers (0x1d......). The text buffers here (0x1a......) are larger, and the caller checks their size.
-	.section .p1d091f26, "ax"
-	adds	r5, r0, r4
-	mov	r6, r4
-	lsls	r0, r7, #5
-	bpl	1f
-	cmp	r6, #64
-	bls	1f
-	movs	r6, #64
-1:	lsrs	r5, r5, #9
-	bne	. + 0x1d091f4c - 0x1d091f36

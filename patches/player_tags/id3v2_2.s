@@ -3,7 +3,7 @@
 	.cpu cortex-m3
 	.thumb
 
-	.equ UTF16, text + 0x60c - 0x104	@ in id3.s. r4: LINE, r5: bytes left in the frame, sl: version
+	.equ TEXT, text + 0x60c - 0x104	@ in id3.s. r4: LINE, r5: bytes left in the frame, sl: version
 	.equ LOOP, text + 0x18c - 0x104
 	.equ TAG_FLAGS, 5
 	.equ ENCODING, 10
@@ -16,7 +16,7 @@ text:
 	strb	r0, [r4, #ENCODING]
 	mov	r5, r6
 	mov	r8, r7
-	bl	UTF16
+	bl	TEXT
 	mov	r7, r8
 	b	LOOP
 

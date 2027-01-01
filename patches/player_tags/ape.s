@@ -1,5 +1,5 @@
 @ Finds an APE tag at the end of a file or before an ID3v1 tag. Stock reads the ID3v1 tag first, and then ignores the APE tag.
-@ One source for the four copies of the parser. The offsets are those of its bank, and only the two parts below replace stock code.
+@ One source for the four copies of the parser. The offsets are those of its bank, and only the parts below replace stock code.
 @ player_patch.py defines READER and SHIFT, as in formats.s, and APE, the address of the parser's bank.
 	.syntax unified
 	.cpu cortex-m3
@@ -8,11 +8,14 @@
 	.equ READ, bank + READER + SHIFT + 0x11a - APE	@ r0: buffer, r1: size
 	.equ ID3V1, bank - 0x60000 + 0x5e
 	.equ ITEMS, bank + 0x282	@ r4: ITEM_SIZE, r6: 0, r7: number of items
+	.equ SEEK, bank + READER + SHIFT + 0x1d6 - APE	@ r0: distance, r1: 0
+	.equ TEXT, bank + 0xc0004	@ in text.s
 	.equ SYSTEM, bank + 0x42e
 	.equ OFFSET, bank + 0x3e8	@ stock pointers: to the position in the sector
 	.equ SECTOR, bank + 0x3ec
 	.equ MOUNT, bank + 0x3f0
 	.equ FILE, bank + 0x3f4
+	.equ TARGET, bank + 0x40c	@ as in id3.s
 	.equ POSITION, bank + 0x3f8
 	.equ FILE_SIZE, bank + 0x410
 	.equ ITEM_SIZE, bank + 0x414
@@ -84,7 +87,20 @@ go_to:
 	ldr	r0, [r0]
 	b	SYSTEM
 
-@ The end of the parser. Returns 1 for an APE tag, whose texts are UTF-8, and 2 for an ID3v1 tag.
+@ Reads the text of an item. r4: ITEM_SIZE, r6: number of texts found
+	.org	0x2b2
+	adds	r0, r6, #1		@ unchanged
+	uxtb	r6, r0			@ unchanged
+	ldr	r0, TARGET
+	ldr	r0, [r0]
+	ldr	r1, [r4]
+	movs	r2, #0			@ UTF-8
+	bl	TEXT
+	movs	r1, #0
+	bl	SEEK			@ what the field has no room for
+	b	bank + 0x336
+
+@ The end of the parser. Returns 1 if a tag was found.
 	.org	0x3c8
 	ldr	r0, FILE_SIZE
 	ldr	r0, [r0]
@@ -96,5 +112,4 @@ go_to:
 	bl	tag
 	cbnz	r0, 1f
 	bl	ID3V1
-	lsls	r0, #1
 1:	pop	{r3, pc}

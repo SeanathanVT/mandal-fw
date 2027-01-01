@@ -1,4 +1,4 @@
-@ Tags the stock reader does not know: WAV files, the text genre, disc number and 64-bit sizes of M4A files, and accents in Ogg and APE files.
+@ Tags the stock reader does not know: WAV files, and the text genre, disc number and 64-bit sizes of M4A files.
 @ One source for the four copies of the reader. It follows the MP4 parser in that parser's bank.
 @ player_patch.py defines READER and PARSER, the addresses of the reader's bank and of the MP4 parser's bank,
 @ and SHIFT, how much further some functions are in playlist.ap.
@@ -10,7 +10,6 @@
 	.equ INIT, genre + READER + SHIFT + 0xf4 - HERE
 	.equ READ, genre + READER + SHIFT + 0x11a - HERE	@ r0: buffer, r1: size
 	.equ SEEK, genre + READER + SHIFT + 0x1d6 - HERE	@ r0: distance, r1: 0
-	.equ START, genre + READER + 0x598 - HERE	@ in guard.s
 	.equ PARSERS, READER + 0x314	@ one for each file kind
 	.equ HEADER, READER + 0x53c
 	.equ POSITION, READER + 0x588
@@ -21,15 +20,12 @@
 	.equ DISC, 0x6c			@ from the track text, as in guard.s
 	.equ FIND_NAME, genre + 0x1e - 0x4e0
 	.equ ATOM_SIZE, genre - 0x4e0	@ returns the size at HEADER
-	.equ FROM_UTF8, genre + 0x400f2 - 0x4e0	@ r0: {size, destination}, r1: length, r2: text
-	.equ UTF8_LENGTH, genre - 0x80000 + 0x480 - 0x4e0	@ in ape_name.s
+	.equ TEXT, genre + 0x40004 - 0x4e0	@ in text.s. r0: {size, destination}, r1: length, r2: 0
+	.equ IS_UTF8, genre - 0x80000 + 0x480 - 0x4e0	@ in ape_name.s
 	.equ ID3_V2_2, genre - 0xc0000 + 0x66 - 0x4e0	@ r0: end
 	.equ ID3_V2_3, genre - 0xc0000 + 0x53c - 0x4e0	@ tag in id3.s. r0: end, r1: version
-	.equ ID3_GENRE, genre - 0xc0000 + 0x3d6 - 0x4e0
 	.equ APE, 3
-	.equ OGG, 6
 	.equ WAV, 8			@ and every unknown file
-	.equ MAX_TEXT, 63		@ as in the other parsers
 	.equ MAX_CHUNKS, 32
 
 	.text
@@ -82,53 +78,13 @@ mp3:
 @ Replaces the call of the parser. r1: the file kind. Returns 1 if the file was read.
 parse:
 	cmp	r1, #WAV
-	bhs	1f
-	cmp	r1, #APE
-	it	ne
-	cmpne	r1, #OGG
-	beq	1f
-	ldr	r2, =PARSERS		@ the other parsers get no extra stack frame, ID3v2.4 is the deepest of all
-	ldr	pc, [r2, r1, lsl #2]
-1:	push	{r4, r5, r6, r7, r8, r9, sl, lr}
+	ittt	lo
+	ldrlo	r2, =PARSERS
+	ldrlo	r2, [r2, r1, lsl #2]
+	bxlo	r2
+	push	{r4, r5, r6, r7, r8, r9, lr}
 	ldr	r6, =FIELDS
 	ldr	r6, [r6]
-	mov	r4, r1
-	cmp	r4, #WAV
-	bhs	1f
-	ldr	r2, =PARSERS
-	ldr	r2, [r2, r4, lsl #2]
-	b	2f
-1:	adr	r2, wav
-	adds	r2, #1
-2:	bl	START
-	cmp	r0, #2
-	beq	read			@ an ID3v1 tag, not in UTF-8
-	mov	r8, r0
-	mov	r9, r4
-	movs	r4, #0			@ the reader takes UTF-8 for the menu language's code page
-1:	adds	r0, r6, r4
-	ldrb	r0, [r0, #SIZES]
-	cbz	r0, 3f
-	ldr	r2, [r6, r4, lsl #2]
-	bl	UTF8_LENGTH
-	cbz	r1, 3f
-	push	{r0, r2}
-	mov	r0, sp
-	bl	FROM_UTF8
-	add	sp, #8
-3:	adds	r4, #1
-	cmp	r4, #4
-	bne	1b
-	mov	r0, r8
-	b	return
-read:
-	movs	r0, #1
-return:
-	pop	{r4, r5, r6, r7, r8, r9, sl, pc}
-
-	.balign	4
-wav:
-	mov	sl, lr			@ saves stack
 	bl	INIT
 	ldr	r5, =HEADER
 	ldr	r7, =POSITION
@@ -161,9 +117,9 @@ next:
 	bne	chunk
 done:
 	movs	r0, #1
-	bx	sl
+	pop	{r4, r5, r6, r7, r8, r9, pc}
 4:	movs	r0, #0
-	bx	sl
+	pop	{r4, r5, r6, r7, r8, r9, pc}
 
 list:
 	movs	r1, #4
@@ -200,14 +156,27 @@ text:
 	ldr	r0, [r6, r2, lsl #2]
 	ldrb	r2, [r0]
 	cbnz	r2, 3f			@ the first text wins
+	sub	sp, #16
+	add	ip, r3, #1
+	strd	ip, r0, [sp]
+	ldr	ip, [r7]
+	strd	r1, ip, [sp, #8]
 	cmp	r1, r3
 	it	hi
 	movhi	r1, r3
-	cmp	r1, #MAX_TEXT
-	it	hi
-	movhi	r1, #MAX_TEXT
 	strb	r2, [r0, r1]
 	bl	READ
+	ldr	r2, [sp, #4]
+	bl	IS_UTF8
+	cbz	r1, 4f
+	movs	r0, #0
+	ldr	r1, [sp, #12]
+	bl	SEEK			@ read it again
+	mov	r0, sp
+	ldr	r1, [sp, #8]
+	movs	r2, #0
+	bl	TEXT
+4:	add	sp, #16
 3:	mov	r0, r9
 	bl	seek_to
 	b	text
@@ -236,12 +205,8 @@ id3:
 	cmp	r1, #3
 	bhs	2f
 	bl	ID3_V2_2
-	b	3f
+	b	done
 2:	bl	ID3_V2_3
-3:	ldrb	r0, [r6, #SIZES + 3]
-	cmp	r0, #0
-	beq	done
-	bl	ID3_GENRE
 	b	done
 
 @ Returns r0: the chunk's name, or 0 at the end of the file or for an impossible size, r1: its size, r2: its end.

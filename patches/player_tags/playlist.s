@@ -8,7 +8,7 @@
 	.equ FILE_SYSTEM, 0x200098
 	.equ TRACK_TEXT, 0x8c
 	.equ TRACK_NUMBER, 0x9a		@ set when the tag holds a number (M4A, WMA, ID3v1), else 0 or 0xffff
-	.equ TRACK_SIZE, 10		@ three digits in UTF-16. The last two bytes are free until names clears them
+	.equ TRACK_SIZE, 10		@ nine characters. The last two bytes are free until names clears them
 	.equ DISC_TEXT, 0xf8		@ the last 8 of the 12 spare bytes at the end of the record
 	.equ DISC_SIZE, 8
 	.equ NO_NUMBER, 0xffff		@ sorts after the numbered songs
@@ -215,17 +215,14 @@ name:
 	movw	r3, #0xfeff
 	cmp	r2, r3
 	bne	copy
-	movs	r3, #0
-1:	add	r7, r1, r3, lsl #1
+	mov	r3, #-1			@ counts the ASCII letters. text.s uses UTF-16 only for a text with another one
+1:	adds	r3, #1
+	add	r7, r1, r3, lsl #1
 	ldrh	r2, [r7, #2]
-	cbz	r2, 2f
+	subs	r2, #1			@ also stops at the end
 	cmp	r2, #0x7f
-	bhi	3f
-	adds	r3, #1
-	cmp	r3, r6
 	blo	1b
-2:	cbnz	r3, 4f
-3:	cmp	r3, #WIDE_LETTERS
+	cmp	r3, #WIDE_LETTERS
 	bhi	4f
 	movs	r6, #2 + 2 * WIDE_LETTERS
 	b	copy
