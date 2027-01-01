@@ -17,16 +17,18 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Damaged or half-downloaded songs no longer freeze the player
 - Longer artist, album and genre names in the lists
 - Similar names stay apart, such as "Greatest Hits 1980" and "Greatest Hits 1990". Stock mixes names that start with the same 8 letters
+- Albums with the same name by different artists stay apart, if the songs have an album artist tag
+- Ogg albums play in track order, and M4A and WMA albums with several discs too
+- Tags are found in more files, such as FLAC files with long lyrics and MP3 files with APE tags
+- Emoji no longer turn into repeated letters
+- Names that start with a space no longer shrink to one letter
 - System Info shows the Mandal version, so you can tell that it is installed
 
 **On the player, new and not tested on a real one yet**
 
-- Albums with the same name by different artists stay apart, if the songs have an album artist tag
-- Ogg albums play in track order, and M4A and WMA albums with several discs too
-- Tags are found in more files, such as those with long lyrics, large covers, less common tag versions, or APE tags in MP3 files
+- Tags are found in files with large covers in their tags, in some Ogg and M4A files, and in MP3 files with rarer kinds of tags
 - Names from old tags in MP3 and APE files no longer run into each other or end after 30 letters
-- Emoji and some accents no longer turn into repeated letters
-- Names that start with a space no longer shrink to one letter
+- Accents in some files with faulty tags no longer turn into repeated letters
 - The album artist is no longer shown as the album or artist in some APE and M4A files
 
 **On your Bluetooth speaker, headphones or car**

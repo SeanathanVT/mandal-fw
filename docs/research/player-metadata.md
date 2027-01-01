@@ -1,13 +1,18 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE, the [album artist](#album-artist), tags after [long comments](#formats), the [ID3](#id3), [APE](#ape-tags) and
-[Ogg](#ogg-pages) fixes, UTF-8 in WAV files, [letters of four bytes](#utf-8), [spaces before a name](#spaces), 64-bit sizes in M4A files, and disc numbers in M4A and WMA files only pass their emulator tests.
+**It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE, UTF-8 in WAV files, and 64-bit sizes in M4A files only pass their emulator tests. So do the [ID3](#id3), [APE](#ape-tags),
+[Ogg](#ogg-pages), [UTF-8](#utf-8), [spaces](#spaces) and [long comment](#formats) fixes, except for the cases in the second test below.
 
 **Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
 tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
 With 2,200 other generated songs in 110 albums, albums 1, 103 and 110 are in track order. A laptop gets long Latin, Cyrillic and Japanese texts from MP3 tags
 up to the [limits](#text-limits), and `Unknown` for a missing genre. In the emulator, stock puts albums 103 to 110 in title order.
+
+**Confirmed** (spare unit, 2027-01-01, human test with 27 generated songs): two albums with the same name and different [album artists](#album-artist) are listed
+separately with three songs each, in MP3 (ID3v2.3 and APE tags), FLAC, WMA, M4A and Ogg files. A compilation with one album artist is one album. Ogg, M4A and WMA albums
+with two discs play in order. These show the right tags: a FLAC file with 3,600 bytes of lyrics before its other tags, an MP3 with big-endian UTF-16 in ID3v2.4, an MP3 with only an APE tag,
+a FLAC title with an emoji, which a Bluetooth speaker gets as `?`, and an MP3 whose title and artist start with a space. The built-in speaker, the headphone jack and Bluetooth song info work.
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:
@@ -330,7 +335,7 @@ the song records are the same as without this change.
 The artist and genre lists are right too. The headphone jack, the built-in speaker and Bluetooth song info still work.
 
 **Not measured:** the exact scan time. The scan reads one more sector for each song in a group of similar names, in each of the three lists.
-On the spare unit, the difference was not noticeable (human test, before the [album artist](#album-artist)). With the album artist, the album list also needs this for names that fit in the 8 letters:
+On the spare unit, the difference was not noticeable (human tests, before and with the [album artist](#album-artist)). With the album artist, the album list also needs this for names that fit in the 8 letters:
 in the emulator, 400 songs in 40 such albums take 800 reads instead of 400. A library with thousands of similar names is untested.
 
 ### Album artist
@@ -353,7 +358,7 @@ Stock does not read this tag, so it lists two albums called `Greatest Hits` as o
 **Confirmed** (emulator): with ID3v2.2 to v2.4, FLAC, Ogg, M4A, WMA, WAV and APE files, and APE tags in MP3 files, each album artist gets one entry in track order, wherever the tag is in the file, and the other fields of the record are
 the same as without the tag.
 
-**Hypothesis:** the album, artist and song screens accept two albums with the same full name. They use the group numbers of the library for names that differ. A test on a player would confirm it.
+**Confirmed** (spare unit, 2027-01-01, human test): the album list shows two albums with the same full name as two entries, and each opens its own songs.
 
 ## Text limits
 
