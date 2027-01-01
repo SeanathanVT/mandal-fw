@@ -91,6 +91,11 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | all four | `0x15c00`, `0x38800`, `0x1c800`, `0x24000` | [UTF-8](#utf-8) with letters of four bytes, such as emoji |
 | all four | `0x1312c`, `0x35d2c`, `0x19d2c`, `0x2152c` | The reader's ID3v2.2 table names the genre tag (`TCO`) |
 | all four | `0xbc50`, `0x2a450`, `0x17c9c`, `0x16c50` and two more in each | A FLAC, Ogg or APE line over 64 bytes ends there, without stray bytes |
+| all four | `0xc684`, `0x2ae84`, `0x18684`, `0x17684` | M4A files without an artist get `Unknown Artist`, not `Unknown Author`. Audiobooks (AAX) keep it |
+| all four | `0x1356c`, `0x3616c`, `0x1a16c`, `0x2196c` | [Track numbers of WMA files](#number-of-tracks) such as `3/12` |
+| all four | `0x13e8e`, `0x36a8e`, `0x1aa8e`, `0x2228e` and `0x13f6a`, `0x36b6a`, `0x1ab6a`, `0x2236a` | An empty APE item no longer ends the search, and the first digit of a genre is no longer taken for a [genre number](#ape-tags) |
+| `playlist.ap` | `0x1a3aa` | The copyright of a WMA file does not go to the field of the disc number |
+| `mengine.ap` | `0x14754`, `0x20f8`, `0x1459a`, `0xc660` | The [number of tracks](#number-of-tracks) from FLAC, Ogg and M4A files |
 | `mengine.ap` | `0xc731` | A receiver shows `Unknown` for a missing genre, not `Unknown Ge` |
 | `playlist.ap` | `0x4004` | The same title rule in the scan |
 | `playlist.ap` | `0x4270`, `0x19d16`-`0x1b340` | The reader's spare field (`TENC`, `TEN`) reads the disc number: `TPOS`, `TPA`, `DISC`, `DISCNUMBER` |
@@ -248,9 +253,9 @@ image needs its own approval.
 | FLAC | Yes | Yes | Yes |
 | Ogg Vorbis | Yes, but non-ASCII text is garbled. Fixed by the patch | Yes | No. Fixed by the patch |
 | Ogg Opus | Not playable: the player has no decoder and no entry for the file type | - | - |
-| APE | Yes, but non-ASCII text is garbled. Fixed by the patch | Yes | Yes |
+| APE | Yes, but non-ASCII text is garbled. Fixed by the patch | Yes, but one that starts with a digit gets another name. Fixed by the patch | Yes |
 | M4A, AAC | Yes | Only as a number (`gnre`), not as text (`©gen`). Fixed by the patch | Yes |
-| WMA | Yes | Yes | Yes |
+| WMA | Yes | Yes | Yes, but text such as `3/12` gives another number. Fixed by the patch |
 | WAV | No, never opened for tags. Fixed by the patch | No. Fixed by the patch | No. Fixed by the patch |
 
 Stock drops some [forms](#id3) of ID3 texts. Of several artists, the first is kept.
@@ -274,6 +279,18 @@ and the bank's size in the table grows from `0x4e0` to `0x700`, and to `0x754` i
 - **Ogg and APE tags:** a field with a non-ASCII character is converted from UTF-8.
 
 **Not measured:** the time at the start of a big WAV file with its tags after the sound. The reader jumps there, and how fast the player does that is unknown.
+
+### Number of tracks
+
+**Confirmed** (emulator): with the patch, the Bluetooth sender gets it from these tags. The library and the player's screens do not use it.
+
+| Format | Tag |
+|---|---|
+| ID3v2, APE, WAV | The track number in the form `3/12` |
+| FLAC, Ogg | The same, or else a comment `TRACKTOTAL` or `TOTALTRACKS`. [`total.s`](../../patches/player_tags/total.s) reads it for both parsers |
+| M4A | The second number of `trkn`. The stock parser already puts it into the track text, which the reader then replaces with `No Track`. The patch stops that in `mengine.ap` |
+| WMA | `WM/TrackNumber` in the form `3/12`. Stock takes each character for a digit, which gives 2912. [`wma_track.s`](../../patches/player_tags/wma_track.s) passes the text on, as for the other formats |
+| ID3v1 | It has no such field |
 
 ### UTF-8
 
@@ -308,6 +325,8 @@ In a damaged v2.4 tag, the frame behind can be broken too. If neither size leads
 [`ape.s`](../../patches/player_tags/ape.s) looks for an APE tag at the end of the file and then before an ID3v1 tag.
 
 - In MP3 files the order is ID3v2, APE, ID3v1. The texts come from one of them, and are not mixed.
+- Stock ends the search at an item without a text. The patch goes on.
+- Stock takes the character code of a genre's first digit for a genre number, so `17` becomes genre 49, `Gothic`. The patch shows the text.
 - An APE tag without any of the known fields, such as one with only volume data, does not count.
 - ID3v1 texts in an APE file keep their accents, because only those of the APE tag are converted from UTF-8.
 - Files with an extension of AAC are read in the same way as MP3 files.
@@ -434,7 +453,7 @@ Attribute numbers are from the AVRCP specification 1.6.3, Appendix E. Only the t
 | 1 title | File name in stock, tag with this patch | - |
 | 2 artist, 3 album, 6 genre, 7 playing time | Sent | - |
 | 4 track number | Sent with this patch and the matching [module patch](avrcp-module-patch.md) | - |
-| 5 total tracks | The same, where the tag has the form `3/12`. M4A, WMA, ID3v1 and separate total tags give none | - |
+| 5 total tracks | The same, where the tag has the form `3/12`. Also from [other tags](#number-of-tracks). ID3v1 gives none | - |
 | 8 cover art | Not sent | An image path from the player over the 115200 baud UART, and an image server in the module. Neither exists |
 
 ## Overlays

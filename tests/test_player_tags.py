@@ -45,7 +45,7 @@ STOP, STACK = 0x13F000, 0x207F00
 FIELDS, BUFFERS, SIZES = 0x208000, 0x208100, (92, 52, 52, 20, 0, 8)
 # {app: address of the tag reader}
 READERS = {"mengine.ap": 0x1D091E00, "music.ap": 0x1C0E2000, "playlist.ap": 0x1C02204C, "mainmenu.AP": 0x1C102000}
-AAC, M4A, APE, FLAC, MP3, OGG, WMA, WAV = 1, 2, 3, 4, 5, 6, 7, 8
+AAC, M4A, APE, FLAC, MP3, OGG, WMA, WAV = 1, 2, 3, 4, 5, 6, 7, 8  # files named .m4a have the kind 1, and 2 is for audiobooks
 TAGS = {"title": "Stupid Little Things", "artist": "Mi6", "album": "Alcoholiday", "track": "3/12"}
 AUDIO = b"\xff\xfb\x90\x00" + bytes(413)
 
@@ -96,7 +96,7 @@ def id3v1(tags):
 
 
 def comments(tags):
-    names = {"track": "TRACKNUMBER", "disc": "DISCNUMBER", "owner": "ALBUMARTIST"}
+    names = {"track": "TRACKNUMBER", "disc": "DISCNUMBER", "owner": "ALBUMARTIST", "total": "TRACKTOTAL"}
     lines = [("%s=%s" % (names.get(k, k), v.split("/")[0] if k in ("track", "disc") else v)).encode() for k, v in tags.items()]
     return struct.pack("<I4sI", 4, b"test", len(lines)) + b"".join(struct.pack("<I", len(x)) + x for x in lines)
 
@@ -135,8 +135,8 @@ def mp4(tags):
     names = {"title": b"\xa9nam", "artist": b"\xa9ART", "album": b"\xa9alb", "owner": b"aART"}
     items = b"".join(atom(names[k], atom(b"data", struct.pack(">II", 1, 0) + v.encode())) for k, v in tags.items() if k in names)
     if "track" in tags:
-        number = int(tags["track"].split("/")[0])
-        items += atom(b"trkn", atom(b"data", struct.pack(">II4H", 0, 0, 0, number, 12, 0)))
+        number, total = (int(x) for x in (tags["track"] + "/0").split("/")[:2])
+        items += atom(b"trkn", atom(b"data", struct.pack(">II4H", 0, 0, 0, number, total, 0)))
     if "disc" in tags:
         items += atom(b"disk", atom(b"data", struct.pack(">II3H", 0, 0, 0, int(tags["disc"].split("/")[0]), 12)))
     if "genre" in tags:
@@ -165,20 +165,21 @@ def id3_chunk(version, encoding, tags):
     return b"id3 ", id3(version, encoding, tags)[:-len(AUDIO) * 20]
 
 
-def wma(tags):
+def wma(tags, notice="", number=False):
+    """notice: the copyright. number: store the track number as one, not as text."""
     def text(s):
         return (s + "\0").encode("utf-16-le")
 
     def obj(guid, data):
         return bytes.fromhex(guid) + struct.pack("<Q", len(data) + 24) + data
 
-    title, artist = text(tags["title"]), text(tags.get("artist", ""))
-    names = {"album": "WM/AlbumTitle", "track": "WM/TrackNumber", "disc": "WM/PartOfSet", "owner": "WM/AlbumArtist"}
-    extra = [(names[k], v.split("/")[0] if k == "track" else v) for k, v in tags.items() if k in names]
+    title, artist, notice = text(tags["title"]), text(tags.get("artist", "")), text(notice)
+    names = {"album": "WM/AlbumTitle", "genre": "WM/Genre", "track": "WM/TrackNumber", "disc": "WM/PartOfSet", "owner": "WM/AlbumArtist"}
+    extra = [(names[k], 3, struct.pack("<I", int(v))) if k == "track" and number else (names[k], 0, text(v)) for k, v in tags.items() if k in names]
     count = len(extra)
-    extra = b"".join(struct.pack("<H", len(text(n))) + text(n) + struct.pack("<HH", 0, len(text(v))) + text(v) for n, v in extra)
+    extra = b"".join(struct.pack("<H", len(text(n))) + text(n) + struct.pack("<HH", kind, len(v)) + v for n, kind, v in extra)
     body = obj("a1dcab8c47a9cf118ee400c00c205365", bytes(80))
-    body += obj("3326b2758e66cf11a6d900aa0062ce6c", struct.pack("<5H", len(title), len(artist), 0, 0, 0) + title + artist)
+    body += obj("3326b2758e66cf11a6d900aa0062ce6c", struct.pack("<5H", len(title), len(artist), len(notice), 0, 0) + title + artist + notice)
     body += obj("40a4d0d207e3d21197f000a0c95ea850", struct.pack("<H", count) + extra)
     return bytes.fromhex("3026b2758e66cf11a6d900aa0062ce6c") + struct.pack("<QIH", len(body) + 30, 3, 0x201) + body + bytes(2000)
 
@@ -629,6 +630,30 @@ class TestFormats(unittest.TestCase):
             self.assertEqual((fields[:4], fields[5][:2]), (self.WANT, "3/"), name)
         self.assertEqual(self.read(ape({"title": "Song", "tracknumber": "7"}), APE)[5], "7")
 
+    def test_a_blank_ape_item_does_not_hide_the_others(self):
+        for blank in ("title", "artist", "album", "genre", "track", "Comment"):
+            for data, kind in ((ape({blank: ""} | {k: v for k, v in self.TAGS.items() if k != blank}), APE), (ape({blank: ""} | {k: v for k, v in self.TAGS.items() if k != blank}, AUDIO * 20), MP3)):
+                with self.subTest(blank=blank, kind=kind):
+                    want = [{"title": "Song.wav", "artist": "Unknown Artist", "album": "Unknown Album", "genre": "Unknown"}.get(k) if k == blank else self.TAGS[k]
+                            for k in ("title", "artist", "album", "genre")]
+                    self.assertEqual(self.read(data, kind)[:4], want)
+
+    def test_a_genre_that_starts_with_a_digit_in_an_ape_tag(self):
+        """Stock takes the character code of the digit for the number of a genre."""
+        for genre in ("17", "80s Pop"):
+            self.assertEqual(self.read(ape(dict(self.TAGS, genre=genre)), APE)[3], genre)
+
+    def test_every_format_names_a_missing_artist_alike(self):
+        tags = {k: v for k, v in self.TAGS.items() if k not in ("artist", "album")}
+        for data, kind in ((id3(3, 1, tags), MP3), (flac(tags), FLAC), (ogg(tags), OGG), (ape(tags), APE), (mp4(tags), AAC), (wma(tags), WMA)):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.read(data, kind)[1:3], ["Unknown Artist", "Unknown Album"])
+        self.assertEqual(self.read(mp4(tags), M4A)[1], "Unknown Author", "an audiobook")
+
+    def test_wma_track_numbers(self):
+        for data, text in ((wma(self.TAGS), "3/"), (wma(dict(self.TAGS, track="3"), number=True), "")):  # the field has room for two letters here
+            self.assertEqual(self.read(data, WMA), [*self.WANT, "", text])
+
     def test_ape_tags_before_an_id3v1_tag(self):
         old = id3v1({"title": "Old", "artist": "Bjö", "album": "Old", "track": "9"})[-128:]
         fields = self.read(ape(self.TAGS) + old, APE)
@@ -888,6 +913,14 @@ class TestLibrary(unittest.TestCase):
             with self.subTest(extension=extension):
                 files = self.album(make, extension, ("2", "1", "2", "1"), ("2/2", "2/2", "1/2", "1/2"))
                 self.assertEqual(self.scan(files)[1], (3, 2, 1, 0))
+
+    def test_a_copyright_is_no_disc_number(self):
+        """The stock WMA parser puts it into the field that holds the disc number here."""
+        for notice in ("2010 Label", "Label"):
+            for disc, want in ((None, 0), ("2", 1)):
+                with self.subTest(notice=notice, disc=disc):
+                    records, *_ = self.scan([("Song", "WMA", wma(TAGS | ({"disc": disc} if disc else {}), notice))])
+                    self.assertEqual(struct.unpack_from("<H", records[0], 0x9A)[0], want << 10 | 3)
 
     def test_order_in_albums_with_many_tracks_or_discs(self):
         songs = [(1, 1), (1, 2), (1, 10), (1, 40), (1, 99), (1, 100), (1, 103), (1, 120), (1, 255), (1, 300), (1, 999), (2, 1), (2, 4), (7, 30), (8, 1), (8, 3), (12, 110)]
@@ -1494,12 +1527,34 @@ class TestBluetooth(unittest.TestCase):
 
     def test_track_numbers_in_other_formats(self):
         self.engine.connect()
-        for data, extension in ((id3v1(TAGS), "MP3"), (flac(TAGS), "FLA"), (mp4(TAGS), "M4A"), (wma(TAGS), "WMA")):
+        for data, extension in ((id3v1(TAGS), "MP3"), (flac(TAGS), "FLA"), (ogg(TAGS), "OGG"), (wma(dict(TAGS, track="3"), number=True), "WMA")):
             with self.subTest(extension=extension):
                 self.assertEqual(self.numbers(data, extension), (3, 0))
         self.assertEqual(self.numbers(mp4(dict(TAGS, track="300")), "M4A"), (0, 0), "no byte of a number above 255")
         tags = {k: v for k, v in TAGS.items() if k != "track"}
         self.assertEqual(self.numbers(id3(3, 1, tags)), (0, 0), "left over from the song before")
+
+    def test_number_of_tracks_in_other_formats(self):
+        self.engine.connect()
+        for make, extension in ((mp4, "M4A"), (wma, "WMA"), (ape, "APE")):
+            for text, want in (("3/12", (3, 12)), ("100/120", (100, 120)), ("7", (7, 0)), ("255/256", (255, 0))):
+                with self.subTest(extension=extension, text=text):
+                    self.assertEqual(self.numbers(make(dict(TAGS, track=text)), extension), want)
+
+    def test_number_of_tracks_in_a_comment_of_its_own(self):
+        self.engine.connect()
+        for make, extension in ((flac, "FLA"), (ogg, "OGG")):
+            for name in ("TRACKTOTAL", "TOTALTRACKS", "TotalTracks"):
+                for text, want in (("12", 12), ("012", 12), ("255", 255), ("256", 0), ("99999999999", 0), ("", 0), ("x", 0)):
+                    with self.subTest(extension=extension, name=name, text=text):
+                        self.assertEqual(self.numbers(make(TAGS | {name: text}), extension), (3, want))
+                        self.assertEqual(self.numbers(make({name: text} | TAGS), extension), (3, want))
+            for name in ("TRACKTOTALS", "TRACKTOTA", "TOTALDISCS", "T", "TOTALTRACK"):
+                self.assertEqual(self.numbers(make(TAGS | {name: "12"}), extension), (3, 0), name)
+            self.assertEqual(self.numbers(make(TAGS | {"total": "12"}), extension), (3, 12))
+            self.assertEqual(self.numbers(make(TAGS), extension), (3, 0), "left over from the song before")
+        for segments in range(1, 4):
+            self.assertEqual(self.numbers(ogg(TAGS | {"LYRICS": "x" * 300, "total": "12"}, segments), "OGG"), (3, 12), segments)
 
     def test_genres(self):
         def genre(data, extension="MP3"):
@@ -1522,9 +1577,9 @@ class TestBluetooth(unittest.TestCase):
                 (id3(2, 1, self.LONG), "MP3", 72, 40, (100, 120)), (id3(3, 0, self.LONG), "MP3", 72, 40, (100, 120)),
                 (id3(3, 1, self.LONG), "MP3", 72, 40, (100, 120)), (id3(4, 3, self.LONG), "MP3", 64, 40, (100, 120)),
                 (flac(self.LONG), "FLA", 58, 40, (100, 0)), (ogg(self.LONG), "OGG", 58, 40, (100, 0)),
-                (ape(self.LONG), "APE", 64, 40, (100, 120)), (mp4(self.LONG), "M4A", 64, 40, (100, 0)), (wma(self.LONG), "WMA", 72, 0, (100, 0))):
+                (ape(self.LONG), "APE", 64, 40, (100, 120)), (mp4(self.LONG), "M4A", 64, 40, (100, 120)), (wma(self.LONG), "WMA", 72, 40, (100, 120))):
             with self.subTest(extension=extension, head=data[:4]):
-                want = (self.LONG["title"][:title], self.LONG["artist"][:52], self.LONG["album"][:52], self.LONG["genre"][:genre] or "Unknown")
+                want = (self.LONG["title"][:title], self.LONG["artist"][:52], self.LONG["album"][:52], self.LONG["genre"][:genre])
                 self.assertEqual(self.engine.start(data, extension)[0][2], (*want, *numbers))
 
     def test_long_text_across_sectors(self):
@@ -1568,7 +1623,7 @@ class TestBluetooth(unittest.TestCase):
         self.assertLess(len(reads), 20, "stops at the end of the file, not at the limit of reads")
         self.engine.connect()
         self.engine.name = "Song.m4a"
-        self.assertEqual(self.engine.start(cut, "M4A")[0][2][:3], ("Song.m4a", "Unknown Author", "Unknown Album"))
+        self.assertEqual(self.engine.start(cut, "M4A")[0][2][:3], ("Song.m4a", "Unknown Artist", "Unknown Album"))
 
     def test_packets_from_the_bluetooth_engine(self):
         """btengine.ap adds a header and a checksum around each text."""

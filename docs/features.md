@@ -32,6 +32,10 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Artist and album names that start with a space, in many files | Only the first letter is shown | The whole name, without the space | Verified on device |
 | MP3 files with old ID3v1 tags | Full fields run on into the next one, and a long comment can give a wrong track number | Shown correctly | Verified on device |
 | Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Verified on device |
+| Track numbers such as `3/12` in WMA files | Read as another number, so the album is out of order | Read correctly | Emulator only |
+| APE tags with an empty field | The tags after it are missing | Read from the file | Emulator only |
+| Genres that start with a digit in APE tags | Another genre is shown, such as `Gothic` for `17` | Shown as written | Emulator only |
+| M4A files without an artist | Listed under `Unknown Author` | Listed under `Unknown Artist`, as in the other formats | Emulator only |
 | Genre in M4A files | Often missing | Read from the file | Verified on device |
 | Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device |
 | Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Verified on device |
@@ -48,7 +52,7 @@ Stock sends no song info at all. What you see also depends on what your device c
 | | With Mandal | Status |
 |---|---|---|
 | Title, artist and album | Shown, and updated with each song | Verified on device |
-| Track number | Sent, with the album's number of tracks if the song's tag has it, such as `3/12` | Verified on device |
+| Track number | Sent, with the album's number of tracks if the song's tags have it, such as `3/12` | Verified on device. The number of tracks in M4A, WMA, FLAC and Ogg files: emulator only |
 | Song length and position | Sent, and right after you skip within a song | Verified on device |
 | Song info when connecting during a song | The current song is shown, not the one before it | Verified on device |
 | Pairing with a code | When you connect from the player, it shows the six-digit code and asks if it is the one on your device. Stock shows no code, and some cars then refuse to pair | Verified on device with a car and a laptop |

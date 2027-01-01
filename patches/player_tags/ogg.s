@@ -1,6 +1,6 @@
 @ The parser of Ogg Vorbis comments, in place of the stock one. That one looks for the start of the comments without reading the
 @ pages, takes the page headers inside them for text, and knows no track number.
-@ player_patch.py defines READER, SHIFT (as in formats.s) and OGG, the address of this bank.
+@ player_patch.py defines READER, SHIFT (as in formats.s) and OGG, the address of this bank. In mengine.ap also TOTAL, that of total.s.
 	.syntax unified
 	.cpu cortex-m3
 	.thumb
@@ -78,6 +78,11 @@ next:
 	ldr	r3, =COMMENT | 1
 	blx	r3
 1:
+	.endif
+	.ifdef TOTAL
+	mov	r0, r5
+	mov	r1, r8
+	bl	parse + TOTAL - OGG
 	.endif
 	mov	r0, r5
 	movs	r1, #'='

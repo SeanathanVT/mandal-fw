@@ -37,12 +37,14 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Pairing with a code, which some cars require
 - The player appears as `AGPTEK M3PL`, a portable audio player. Stock appears as `ZS285AH_TARNS`, a video recorder that is also a phone
 
-All of this works on the test unit. Only the low battery status and the order of albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs are not tested there yet. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
+All of this works on the test unit. Not tested there yet: the low battery status, the order of albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs, and the latest fixes for FLAC, Ogg, M4A, WMA and APE files. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
 ## Known limitations
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
+- The lists show the first 4,000 songs that the player finds, as in stock.
+- If a song has several artist tags, only the first artist is shown, as in stock.
 - Two albums with the same name are listed as one if their songs have no album artist tag.
 - A connected device shows `?` in place of an emoji.
 

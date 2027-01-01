@@ -59,6 +59,8 @@ GUARD = {"mengine.ap": 0x1838, "music.ap": 0x185C, "playlist.ap": 0x1814, "mainm
 # {app: (file offset, address)} of the bank with the Ogg parser
 OGG = {"mengine.ap": (0x14800, 0x1DAB6500), "music.ap": (0x37400, 0x1CA90E00), "playlist.ap": (0x1B400, 0x1C8D0E00), "mainmenu.AP": (0x22C00, 0x1CBD0E00)}
 OGG_LEN = 0x270
+TOTAL = (0x354, 0x20F8)  # in mengine.ap: size of the FLAC parser's bank, which is 0x400 before the Ogg one in the file, and file offset of that size
+TOTAL_ENTRY = 0x5C  # of flac in total.s
 # {app: (file offsets of the ID3v1 and the ID3v2 parser's bank, file offset of the size of the second)}
 ID3 = {"mengine.ap": (0x12400, 0x12C00, 0x20D4), "music.ap": (0x35000, 0x35800, 0x20C8), "playlist.ap": (0x19000, 0x19800, 0x2020), "mainmenu.AP": (0x20800, 0x21000, 0x2140)}
 ID3_LEN = 0x53C
@@ -66,6 +68,7 @@ ID3_LEN = 0x53C
 APE = {"mengine.ap": (0x13C00, 0x20EC), "music.ap": (0x36800, 0x20E0), "playlist.ap": (0x1A800, 0x2038), "mainmenu.AP": (0x22000, 0x2158)}
 WMA = 0x1A000  # file offset of the WMA parser's bank in playlist.ap
 WMA_LEN = 0x5C0
+WMA_TRACK = (0x16C, 0x23C)  # the stock code that wma_track.s replaces
 WMA_DISC = 0x594  # in that bank: address and size of the name of the field that holds the disc number
 WMA_DISC_NAME = "WM/PartOfSet"
 APE_LEN = 0x480
@@ -119,6 +122,8 @@ def branch(start, end, link=False):
 DATA = {
     "mengine.ap": {
         0xC731: (b"Unknown Genre", b"Unknown".ljust(13, b"\0")),
+        # No text "No Track" in place of the number of tracks that the M4A parser leaves there: bls to b
+        0xC660: (b"\x08\xd9", b"\x08\xe0"),
     },
     # The genre packet grows from 20 to 52 bytes of text, and the artist packet moves up behind it.
     # A key number without a meaning goes to the playback engine (REQUEST in mengine.s). Stock drops it.
@@ -208,6 +213,8 @@ def format_edits(name):
         parser + 0x1F6: (bytes.fromhex("81480068406800787e490968488400207d49096849680870"), bytes.fromhex("814909684968bdf801000a7810447c4a1268508400200870")),
         # A count that nothing reads follows the reader's 64-byte line buffer. Kept at 0, it ends a longer line there.
         **dict.fromkeys((reader + shift + at for at in (0x50, 0x84, 0x9A)), (b"\x40\x1c", b"\x00\x1c")),
+        # A song without an artist is by "Unknown Artist" in M4A files too, not "Unknown Author" as in audiobooks: beq
+        READERS[name][0] + 0xB0: (b"\x03\xd0", b"\x0b\xd0"),
         # The FLAC parser looks for the comments in the first 256 MB, not 2 MB: cmp.w r0, #0x200000 to #0x10000000
         OGG[name][0] - 0x400 + 0x134: (bytes.fromhex("b0f5001f"), bytes.fromhex("b0f1805f")),
     }
@@ -258,20 +265,31 @@ def ape_edits(name, stock):
         bank + 0x2BA: (branch(0x2BA, 0, link=True), branch(symbols["APE"] + 0x2BA, reader_address + shift + 0x11A, link=True)),
         # The album artist can come after the six fields that end the search: cmp r6, #6 to #255
         bank + 0x336: (b"\x06\x2e", b"\xff\x2e"),
+        # A blank item ends the search before its name is read: cbnz to b
+        bank + 0x28E: (b"\x00\xb9", b"\x00\xe0"),
+        # Stock takes the character code of a genre's first digit for the number of a genre: cbz to b
+        bank + 0x36A: (b"\x98\xb1", b"\x13\xe0"),
     }
 
 
 def wma_edits(name, stock):
-    """{file offset: (stock bytes, new bytes)} that add wma.s and the name of the disc number to the WMA parser in playlist.ap."""
+    """{file offset: (stock bytes, new bytes)} that add wma_track.s to the WMA parser, and in playlist.ap wma.s and the name of the disc number."""
+    _, reader_address, shift, parser, parser_address, _ = FORMATS[name]
+    address, (start, stop) = parser_address - 0xA0000, WMA_TRACK
+    track = assemble("wma_track.s", READER=reader_address, SHIFT=shift, WMA=address)[".text"]
+    require(len(track) <= stop - start, "wma_track.s is too large")
+    start += parser - 0x1C00
+    edits = {start: (stock[start:start + len(track)], track)}
     if name != "playlist.ap":
-        return {}
-    _, reader_address, shift, _, parser_address, _ = FORMATS[name]
-    address = parser_address - 0xA0000
+        return edits
     disc = WMA_DISC_NAME.encode("utf-16-le")
     code = assemble("wma.s", READER=reader_address, SHIFT=shift, WMA=address)[".text"]
     end = WMA_LEN + len(code)
     require(end + len(disc) <= PARSER_MAX, "wma.s is too large")
     return {
+        **edits,
+        # The copyright does not go to the field of the disc number: ble to b
+        WMA + 0x3AA: (b"\x1f\xdd", b"\x1f\xe0"),
         0x202C: (struct.pack("<I", WMA_LEN), struct.pack("<I", end + len(disc))),
         WMA + WMA_LEN: (bytes(len(code) + len(disc)), code + disc),
         WMA + 0xEE: (stock[WMA + 0xEE:WMA + 0xF2], branch(0xEE, WMA_LEN, link=True)),
@@ -280,12 +298,24 @@ def wma_edits(name, stock):
 
 
 def ogg_edits(name, stock):
-    """{file offset: (stock bytes, new bytes)} that replace the Ogg parser with ogg.s."""
+    """{file offset: (stock bytes, new bytes)} that replace the Ogg parser with ogg.s, and add total.s to the FLAC parser in mengine.ap."""
     reader, reader_address, shift = FORMATS[name][:3]
     offset, address = OGG[name]
-    code = assemble("ogg.s", READER=reader_address, SHIFT=shift, OGG=address)[".text"]
+    edits, symbols = {}, {"READER": reader_address, "SHIFT": shift, "OGG": address}
+    if name == "mengine.ap":
+        size, size_at = TOTAL
+        flac, symbols["TOTAL"] = offset - 0x400, address - 0x20000 + size
+        total = assemble("total.s", READER=reader_address)[".text"]
+        require(size + len(total) <= 0x400, "total.s is too large")
+        edits = {
+            size_at: (struct.pack("<I", size), struct.pack("<I", size + len(total))),
+            flac + size: (bytes(len(total)), total),
+            flac + 0x19A: (branch(0x19A, 0, link=True), branch(0x19A, size + TOTAL_ENTRY, link=True)),
+        }
+    code = assemble("ogg.s", **symbols)[".text"]
     require(len(code) <= OGG_LEN, "ogg.s is too large")
     return {
+        **edits,
         offset: (stock[offset:offset + OGG_LEN], code.ljust(OGG_LEN, b"\0")),
         reader + 0x314 + 6 * 4: (struct.pack("<I", address + 0x19C | 1), struct.pack("<I", address | 1)),
     }
