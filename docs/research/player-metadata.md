@@ -1,8 +1,7 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**. Non-Latin letters in Ogg and APE, UTF-8 in WAV files, and 64-bit sizes in M4A files only pass their emulator tests. So do the [ID3](#id3), [APE](#ape-tags),
-[Ogg](#ogg-pages), [UTF-8](#utf-8), [spaces](#spaces) and [long comment](#formats) fixes, except for the cases in the second test below.
+**It runs on one spare unit (2026-12-29)**. The tests below cover each fix of the tag reader with at least one song. Most damaged tags and rare combinations only pass their emulator tests.
 
 **Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
 tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
@@ -13,6 +12,18 @@ up to the [limits](#text-limits), and `Unknown` for a missing genre. In the emul
 separately with three songs each, in MP3 (ID3v2.3 and APE tags), FLAC, WMA, M4A and Ogg files. A compilation with one album artist is one album. Ogg, M4A and WMA albums
 with two discs play in order. These show the right tags: a FLAC file with 3,600 bytes of lyrics before its other tags, an MP3 with big-endian UTF-16 in ID3v2.4, an MP3 with only an APE tag,
 a FLAC title with an emoji, which a Bluetooth speaker gets as `?`, and an MP3 whose title and artist start with a space. The built-in speaker, the headphone jack and Bluetooth song info work.
+
+**Confirmed** (spare unit, 2027-01-01, human test with 40 generated songs, each of which fails in the stock reader or tests the album artist): all titles, artists and albums are right, the songs play, and
+a Bluetooth speaker shows the names of those played to it. They cover:
+
+- Tags behind a cover of over 2 MB in FLAC, behind a cover and lyrics in Ogg, and behind a long genre in an APE tag, and an Ogg file that stock [misses](#ogg-pages)
+- [ID3v2](#id3) in UTF-16 that is big-endian (v2.2), unsynchronised (v2.3 and v2.4) or without a byte-order mark, v2.4 with an extended header, a length, a group or the sizes of v2.3, and a text of 256 bytes
+- Full ID3v1 fields, and a long ID3v1 comment that is no track number
+- APE files with an ID3v1 tag, and with an album artist or sort names before the album and artist
+- M4A files with a 64-bit size, and with the album artist before the artist
+- [Emoji](#utf-8) in M4A and ID3v2.4, and Latin-1 in FLAC, M4A and ID3v2.4. Cyrillic and Japanese in Ogg and APE, and UTF-8 in a WAV file
+- Artists and albums that start with a [space](#spaces) in FLAC, M4A, WMA and MP3
+- [Album artists](#album-artist) in ID3v2.2, ID3v2.4, WAV and APE files
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:

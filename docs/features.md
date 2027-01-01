@@ -18,21 +18,21 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990" | One entry for all names with the same first 8 letters | One entry for each name | Verified on device |
 | Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Compilations stay whole | Verified on device |
 | Track and disc numbers in Ogg files | Not read | Read from the file | Verified on device |
-| FLAC and Ogg files with long lyrics or a large cover in their tags, and long texts in APE tags | Tags stored after them can be missing | Read from the file | Verified on device for lyrics in FLAC. The others: emulator only |
-| A few Ogg files, depending on the sizes in their first pages | All tags are missing | Read from the file | Emulator only |
-| MP3 files with less common ID3 tags: UTF-16 text that is big-endian, unsynchronised or without a byte-order mark, and some ID3v2.4 options | Some or all tags are missing | Read from the file | Verified on device for big-endian text. The others: emulator only |
+| FLAC and Ogg files with long lyrics or a large cover in their tags, and long texts in APE tags | Tags stored after them can be missing | Read from the file | Verified on device |
+| A few Ogg files, depending on the sizes in their first pages | All tags are missing | Read from the file | Verified on device |
+| MP3 files with less common ID3 tags: UTF-16 text that is big-endian, unsynchronised or without a byte-order mark, and some ID3v2.4 options | Some or all tags are missing | Read from the file | Verified on device |
 | MP3 files with APE tags and no ID3v2 tags | Not read | Read from the file | Verified on device |
-| APE files that also have an ID3v1 tag | Names end after 30 letters | The full names from the APE tag | Emulator only |
-| M4A files with a 64-bit sound size before the tags | All tags are missing | Read from the file | Emulator only |
+| APE files that also have an ID3v1 tag | Names end after 30 letters | The full names from the APE tag | Verified on device |
+| M4A files with a 64-bit sound size before the tags | All tags are missing | Read from the file | Verified on device |
 | Disc numbers in M4A and WMA files | Not read, so discs are mixed together | Disc 1 first, then disc 2 | Verified on device |
-| Album artist or sort names stored before the album or artist in APE and M4A files | Can be shown as the album or artist | The right album and artist | Emulator only |
-| Emoji in FLAC, M4A and newer MP3 files | The letter before it is repeated four times | Read from the file. The player may not be able to draw it, and a Bluetooth device gets `?` | Verified on device for FLAC. The others: emulator only |
-| Accents in FLAC, M4A and newer MP3 files whose tags are not in UTF-8, as they should be | A letter is repeated, such as `Bjjrk` for `Björk` | Shown correctly for Western accents | Emulator only |
-| Artist and album names that start with a space, in many files | Only the first letter is shown | The whole name, without the space | Verified on device for an artist in an MP3 file. The others: emulator only |
-| MP3 files with old ID3v1 tags | Full fields run on into the next one, and a long comment can give a wrong track number | Shown correctly | Emulator only |
+| Album artist or sort names stored before the album or artist in APE and M4A files | Can be shown as the album or artist | The right album and artist | Verified on device |
+| Emoji in FLAC, M4A and newer MP3 files | The letter before it is repeated four times | Read from the file. The player may not be able to draw it, and a Bluetooth device gets `?` | Verified on device |
+| Accents in FLAC, M4A and newer MP3 files whose tags are not in UTF-8, as they should be | A letter is repeated, such as `Bjjrk` for `Björk` | Shown correctly for Western accents | Verified on device |
+| Artist and album names that start with a space, in many files | Only the first letter is shown | The whole name, without the space | Verified on device |
+| MP3 files with old ID3v1 tags | Full fields run on into the next one, and a long comment can give a wrong track number | Shown correctly | Verified on device |
 | Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Verified on device |
 | Genre in M4A files | Often missing | Read from the file | Verified on device |
-| Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device for Western accents. Other alphabets: emulator only |
+| Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device |
 | Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Verified on device |
 | Version in System Info | `AGP-M3-V1.0` | `MDL-` and the Mandal version, so you can tell it is installed | Verified on device |
 
