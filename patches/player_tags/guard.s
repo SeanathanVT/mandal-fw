@@ -124,8 +124,7 @@ album_artist:
 	ldr	r5, =FIELDS
 	ldr	r4, [r5]
 	ldrb	r0, [r4, #SPARE_SIZE]
-	cmp	r0, #0
-	beq	9f
+	cbz	r0, 9f
 	ldr	r3, [r1]
 	cmp	r2, #11			@ ID3v2.3 and v2.4
 	bne	1f
@@ -166,12 +165,13 @@ disc:
 	ldr	r0, [r4, #TRACK_TEXT]
 	adds	r0, #DISC
 	movs	r1, #DISC_SIZE
-4:	str	r0, [r4, #SPARE_TEXT]
+4:	ldrb	r2, [r0]		@ the first one that is not blank counts
+	cmp	r2, #' '
+	bhi	9f
+	str	r0, [r4, #SPARE_TEXT]
 	strb	r1, [r4, #SPARE_SIZE]
 	movs	r1, #1
 	strb	r1, [r5, #WANTED + SPARE - FIELDS]
-	b	9f
-
 9:	pop	{r0, r4, r5, pc}
 
 	.endif

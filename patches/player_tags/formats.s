@@ -254,8 +254,11 @@ disc:
 	ldr	r3, [r3]
 	ldrb	r2, [r3, #SPARE_SIZE]
 	cbz	r2, 1f			@ the audiobook scan
+	ldr	r2, [r3, #TRACK_TEXT]
+	ldrb	r3, [r2, #DISC]
+	cbnz	r3, 1f			@ the first one wins
 	push	{r0, r1, r4, r5, r6, lr}
-	ldr	r4, [r3, #TRACK_TEXT]
+	mov	r4, r2
 	ldr	r5, =POSITION
 	ldr	r5, [r5]
 	ldr	r6, =HEADER + 16

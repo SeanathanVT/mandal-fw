@@ -269,7 +269,12 @@ class Player:
             uc.mem_write(a, text.encode(self.code_page, "replace") + b"\0")
             self.ret(1)
         elif number == 6 and d == 0x1B:  # and back
-            uc.mem_write(a, bytes(uc.mem_read(b, c)).split(b"\0")[0].decode(self.code_page, "replace").encode("utf-16-le") + b"\0\0")
+            text = bytes(uc.mem_read(b, c)).split(b"\0")[0]
+            if self.code_page == "gbk":  # a byte of 0x80 or more takes the next one with it, also 0x80, which is a letter of its own
+                text = "".join("\u20ac" if x[0] == 0x80 else x.decode("gbk", "replace")[0] for x in re.findall(rb"[\x80-\xff].?|.", text, re.DOTALL))
+            else:
+                text = text.decode(self.code_page, "replace")
+            uc.mem_write(a, text.encode("utf-16-le") + b"\0\0")
             self.ret(1)
         elif number == 0x10 and d == 0xB:  # debug print
             self.ret()
@@ -1755,7 +1760,7 @@ class TestParity(unittest.TestCase):
     def test_accents_in_other_menu_languages(self):
         """A letter takes one byte only if it means the same in the code page of the menu."""
         for code_page, text, wide in (("cp1252", "\xe9\xfe", False), ("cp1254", "\xe9", False), ("cp1254", "\xe9\xfe", True), ("cp1251", "\xe9", True), ("gbk", "\xe9", True),
-                                      ("cp1252", "\u2019\u0160", False), ("cp1251", "\u2019", False), ("cp1251", "\u0160", True), ("gbk", "\u2019", True)):
+                                      ("cp1252", "\u2019\u0160", False), ("cp1251", "\u2019", False), ("cp1251", "\u0160", True), ("gbk", "\u2019", True), ("gbk", "\u20ac5", True)):
             for make, extension in self.WIDE:
                 player = Player("playlist.ap", PATCHED_APPS["playlist.ap"])
                 player.code_page = code_page
@@ -1809,6 +1814,25 @@ class TestParity(unittest.TestCase):
 
         for make, extension, name in ((flac, "FLA", "AlbumArtist"), (ogg, "OGG", "ALBUM ARTIST"), (ape, "APE", "Album Artist")):
             self.assertEqual(number(make(TAGS | {"owner": "One", name: "Two"}), extension), number(make(TAGS | {"owner": "One"}), extension))
+
+    def test_a_repeated_album_artist_or_disc_number(self):
+        """The first one that is not blank counts, and the fields behind are still read."""
+        def numbers(data, extension="MP3"):
+            record = Player("playlist.ap", PATCHED_APPS["playlist.ap"]).scan([("x", extension, data)])[0][0]
+            return record[0x9A:0x9C], record[0xF4:0xF8]
+
+        tags = {"title": "T", "artist": "A", "album": "B", "genre": "Rock", "owner": "One", "disc": "2", "track": "7"}
+        for version, owner, disc, track in ((2, b"TP2", b"TPA", b"TRK"), (3, b"TPE2", b"TPOS", b"TRCK")):
+            data = id3(version, 0, tags)
+            for name, text, before in ((owner, b"Two", track), (disc, b"5", track), (owner, b"", owner), (owner, b"  ", owner), (disc, b"", disc), (owner, b"", track), (disc, b"", track)):
+                size = struct.pack(">I", len(text) + 1)
+                frame = name + (size[1:] if version == 2 else size + b"\0\0") + b"\0" + text  # takes some of the 64 bytes behind the frames
+                with self.subTest(version=version, name=name, text=text, before=before):
+                    self.assertEqual(numbers(data.replace(before, frame + before, 1)), numbers(data))
+        tags = {"title": "T", "owner": "One", "album": "Two", "track": "7"}
+        self.assertEqual(numbers(mp4(tags).replace(b"\xa9alb", b"aART"), "M4A"), numbers(mp4({k: v for k, v in tags.items() if k != "album"}), "M4A"))
+        tags = {"title": "T", "disc": "2", "track": "7"}
+        self.assertEqual(numbers(mp4(tags).replace(b"trkn", b"disk"), "M4A"), numbers(mp4({"title": "T", "disc": "2"}), "M4A"))
 
     def test_numbers_out_of_range(self):
         self.check(dict(TAGS, genre="Trip Hop", track="0/12"), [x for x in self.WIDE if x[1] != "M4A"] + self.PLAIN)

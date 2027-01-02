@@ -86,7 +86,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | App | File offset | Change |
 |---|---|---|
 | all four | `0xc5d4`, `0x2add4`, `0x185d4`, `0x175d4` | The file name is used only when the title is empty |
-| all four | `0x15c00`, `0x38800`, `0x1c800`, `0x24000` | [One routine stores the texts of every format](#one-routine-for-every-text) (796 bytes, 804 in `playlist.ap`), in place of the stock UTF-8 converter and its fault 4 |
+| all four | `0x15c00`, `0x38800`, `0x1c800`, `0x24000` | [One routine stores the texts of every format](#one-routine-for-every-text) (808 bytes, 816 in `playlist.ap`), in place of the stock UTF-8 converter and its fault 4 |
 | all four | `0x2134`, `0x2128`, `0x2080`, `0x21a0` | The size of the bank with that code |
 | all four | `0x15132`, `0x37d32`, `0x1bd32`, `0x23532` | The MP4 parser calls it |
 | all four | `0x1356a`, `0x3616a`, `0x1a16a`, `0x2196a` and `0x136cc`, `0x362cc`, `0x1a2cc`, `0x21acc` | So does the WMA parser, which also reads [track numbers](#number-of-tracks) such as `3/12` |
@@ -103,6 +103,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `mengine.ap` | `0xc731` | A receiver shows `Unknown` for a missing genre, not `Unknown Ge` |
 | `playlist.ap` | `0x4004` | The same title rule in the scan |
 | `playlist.ap` | `0x4270`, `0x19d16`-`0x1ac6f` | The reader's spare field (`TENC`, `TEN`) reads the disc number: `TPOS`, `TPA`, `DISC` |
+| `playlist.ap` | `0x19994`, `0x19bbc` | The ID3v2 parser no longer stops after [seven known frames](#album-artist) |
 | `playlist.ap` | `0x1873f` | A blank tag in that field stays blank, without the text `Unknown Drm` |
 | `playlist.ap` | `0x40a4` | New [sort number](#sort-numbers) from the disc and track numbers |
 | `playlist.ap` | `0x5436`, `0x9c00` | The sort within an album uses all of that number, in libraries of any size |
@@ -269,7 +270,7 @@ and loads only the next 512 after a read, but a longer comment can end behind th
 ### WAV and M4A
 
 [`formats.s`](../../patches/player_tags/formats.s) adds these to each copy of the reader. It sits in the unused end of the MP4 parser's bank,
-and the bank's size in the table grows from `0x4e0` to `0x6d8`, and to `0x730` in `playlist.ap`. The largest stock bank in the same memory has `0x75c`.
+and the bank's size in the table grows from `0x4e0` to `0x6d8`, and to `0x738` in `playlist.ap`. The largest stock bank in the same memory has `0x75c`.
 
 **Confirmed** (emulator): in all four apps the deepest stack use of the reader is that of stock: 168 bytes for ID3v2.4, and 176 in files with an extension of AAC. Texts of every length, and about 20,000 random and damaged files, need no more.
 
@@ -302,16 +303,20 @@ turns the text into UTF-16, or ends it if more letters than UTF-16 has room for 
 
 The player shows one-byte text in the code page of the menu language. So for each of these letters that is not ASCII, `text.s` asks the system (call 6, function `0x1b`) what its byte means there, and stores it as one byte only if that is the same letter.
 **Confirmed** (the tables `V*.TBL` of the package): that holds for all 96 letters from `0xa0` on in Western languages, for some of them in others, and for none in Chinese, Japanese and Korean. There the text becomes UTF-16.
+In those languages, the driver (`drv_ui.drv`, `0x12898`) takes each byte from `0x80` on and the next one for one letter, also the `€` that the Chinese table has at `0x80`. So `text.s` converts the byte with a letter behind it, and both have to come back.
 The library keeps the bytes. After a change to a menu language with another code page, names with accents or Windows punctuation are shown wrong until the next scan, as stock does with Latin-1 tags at any time.
 
 With the same long or short tags, missing tags and genre numbers, every format gives the same title, artist, album, genre, track number and number of tracks in the library, on the Now playing screen and over Bluetooth.
-If a field has several values, the first one counts.
+If a field has several values, the first one counts, also if it is blank. Only blank album artists never count, nor do blank disc numbers in ID3 tags.
 
 These differences come from the formats:
 
 - ID3v1 has 30 letters, and no number of tracks, disc number or album artist.
 - Latin-1 texts in ID3v2 and WAV files stay one-byte text in every menu language, as in stock. If the language is not a Western one, their accents and Windows punctuation can be shown as other letters, and the other formats can end such names earlier.
-- WAV `INFO` has no disc number and no album artist.
+- WAV `INFO` has no disc number and no album artist. Of repeated fields, the first one that is not blank counts.
+- WMA files that store the track number as a number, not as text, have no number of tracks.
+- Lyrics3 tags are not read. If one is between an APE and an ID3v1 tag, the ID3v1 tag is used.
+- Ogg files with FLAC sound show their file name.
 - ID3v2.3 has no separate values. Programs join several artists to one text, such as `First/Second`, which cannot be told apart from a name such as `AC/DC`.
 
 Stock reads tags from ID3v2 in UTF-16, WMA, Ogg and APE without a change of bank. With the patch, each of their texts takes two, as in FLAC and M4A. **Hypothesis:** the scan of a large library is not noticeably slower. Timing it on a player would confirm it.
@@ -425,6 +430,7 @@ Stock does not read this tag, so it lists two albums called `Greatest Hits` as o
    [`ogg.s`](../../patches/player_tags/ogg.s), [`ape_name.s`](../../patches/player_tags/ape_name.s) and [`wma.s`](../../patches/player_tags/wma.s) does this for `ALBUMARTIST` or `ALBUM ARTIST` (Ogg and FLAC), `Album Artist` or `AlbumArtist`
    (APE tags) and `WM/AlbumArtist`. [`text.s`](#one-routine-for-every-text) stores the text in every format.
 2. **Store.** `names` turns the text into a number of three bytes in the record, and the patch makes stock copy 255 bytes of the record to the library, not 244.
+   Stock stops reading an ID3v2 tag after seven known frames. An album artist or a repeated frame can be one more, and a track number behind it would be lost, so the patch goes on to the end of the tag.
 3. **Sort.** `similar` compares the number after the name. For albums it no longer skips names that fit in the 8 letters, such as `Live`.
 
 - Songs without an album artist join the first album of their name. Without any such tag, the list is as before.

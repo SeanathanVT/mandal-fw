@@ -36,6 +36,7 @@
 	.equ AFTER_FF, 0x40
 	.equ HIGH_SURROGATE, 0xd800 >> 10
 	.equ FROM_CODE_PAGE, 0x1b	@ r0: UTF-16 with an end, r1: text, r2: its size
+	.equ NEXT, 'A' << 8		@ a letter behind the one to convert
 
 	.text
 entries:
@@ -159,14 +160,17 @@ store:
 	cmp	r1, #0xa0
 	blo	6b
 	b	1f
-7:	push	{r0, r1, r2, r3}
+7:	orr	r1, #NEXT		@ in Chinese, Japanese and Korean, the system takes two bytes for one letter
+	push	{r0, r1, r2, r3}
 	add	r1, sp, #4
 	add	r0, sp, #8
-	movs	r2, #1
+	movs	r2, #2
 	movs	r3, #FROM_CODE_PAGE
 	bl	convert
 	pop	{r0, r1, r2, r3}
-	cmp	r2, r0
+	movs	r3, #0			@ overwritten, and only UTF-16 has a second unit
+	orr	ip, r0, #NEXT << 8
+	cmp	r2, ip
 	lsr	r2, r6, #1
 	sub	r2, #2
 	bne	1f
