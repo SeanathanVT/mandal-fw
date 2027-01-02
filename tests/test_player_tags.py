@@ -1129,6 +1129,12 @@ class TestLibrary(unittest.TestCase):
                         albums = self.albums([(name, "Queen"), (name, "Abba"), (name, "Queen"), (name, "Abba"), ("Zed", "Abba")], make, extension, first)
                         self.assertEqual(sorted(albums), [(0, 2), (1, 3), (4,)])
 
+    def test_album_artists_that_start_alike(self):
+        for make, extension in self.OWNED:
+            with self.subTest(extension=extension):
+                self.assertEqual(len(self.albums([("Hits", "The Rolling Stones"), ("Hits", "The Rolling Band")], make, extension)), 2)
+                self.assertEqual(len(self.albums([("Hits", "A" * 24 + "B"), ("Hits", "A" * 24 + "C")], make, extension)), 2)
+
     def test_a_compilation_is_one_album(self):
         self.assertEqual(self.albums([("Party Mix", "Various Artists")] * 4), [(0, 1, 2, 3)])
 
@@ -1800,8 +1806,9 @@ class TestParity(unittest.TestCase):
             self.assertEqual(len(numbers), 1, (owner, numbers))
             self.assertNotIn(bytes(4), numbers)
 
-    def test_the_first_11_letters_of_an_album_artist_count_in_every_script(self):
-        for start in ("ABCDEFGHIJ", "\xe0\xe8\xec\xf2\xf9\xe2\xea\xee\xf4\xfb", "\u6771\u4eac\u4e8b\u5909\u306e\u9577\u3044\u540d\u524d\u3067"):
+    def test_how_many_letters_of_an_album_artist_count(self):
+        """25 in one-byte text, 11 in UTF-16."""
+        for start in ("ABCDEFGHIJKLMNOPQRSTUVWX", "\xe0\xe8\xec\xf2\xf9\xe2\xea\xee\xf4\xfb\xe0\xe8\xec\xf2\xf9\xe2\xea\xee\xf4\xfb\xe0\xe8\xec\xf2", "\u6771\u4eac\u4e8b\u5909\u306e\u9577\u3044\u540d\u524d\u3067"):
             for make, extension in self.WIDE:
                 record = [Player("playlist.ap", PATCHED_APPS["playlist.ap"]).scan([("x", extension, make(TAGS | {"owner": start + end}))])[0][0] for end in ("KL", "KM", "XL")]
                 first, same, other = (r[0xF4:0xF8] for r in record)

@@ -122,7 +122,7 @@ number:
 @ filled in after the reader returns. Shorten them into the record. r0: the result of the reader
 	.equ ARTIST, 0x38
 	.equ OWNER_TEXT, 0x72		@ free until the genre is stored, see guard.s
-	.equ OWNER_LETTERS, 11		@ all that fit as UTF-16
+	.equ OWNER_LETTERS, 25		@ all that fit as one-byte text. UTF-16 has room for 11
 	.equ OWNER, 0xf4		@ a number for the album artist, or 0
 	.equ FREE, 0x94			@ up to OWNER
 	.equ ALBUM_TEXT, 0x96		@ 58 bytes

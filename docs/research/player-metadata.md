@@ -91,7 +91,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | all four | `0x15132`, `0x37d32`, `0x1bd32`, `0x23532` | The MP4 parser calls it |
 | all four | `0x1356a`, `0x3616a`, `0x1a16a`, `0x2196a` and `0x136cc`, `0x362cc`, `0x1a2cc`, `0x21acc` | So does the WMA parser, which also reads [track numbers](#number-of-tracks) such as `3/12` |
 | all four | `0x13eb2`, `0x36ab2`, `0x1aab2`, `0x222b2` | So does the APE parser |
-| all four | `0x14800`, `0x37400`, `0x1b400`, `0x22c00` and `0x14688`, `0x37288`, `0x1b288`, `0x22a88` | [One parser](#ogg-pages) for the comments of Ogg and FLAC files |
+| all four | `0x14800`, `0x37400`, `0x1b400`, `0x22c00` and `0x14688`, `0x37288`, `0x1b288`, `0x22a88` | [One new parser](#ogg-pages) for the comments of Ogg and FLAC files, in place of the stock ones |
 | all four | `0xbcec`, `0x2a4ec`, `0x17d38`, `0x16cec` and `0x130ea`, `0x35cea`, `0x19cea`, `0x214ea` | [Genre numbers](#genre-numbers) become names in every format |
 | all four | `0x126c0`, `0x352c0`, `0x192c0`, `0x20ac0` | The names of the [genres 128 to 147](#genre-numbers) |
 | all four | `0xbd26`, `0x2a526`, `0x17d72`, `0x16d26` | One read can copy more than 64 bytes to a field |
@@ -112,7 +112,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | `playlist.ap` | `0x4254`-`0x426c`, `0x41b6`, `0x46b0`, `0x820` | The lists show [up to 27 letters](#text-limits) of an artist, album or genre |
 | `playlist.ap` | `0x5020`, `0x5128`, `0x526c`, `0x55e0`, `0x838` | The lists keep [similar names](#similar-names) apart |
 | `playlist.ap` | `0x41aa` | The scan reads the tags of WAV files |
-| all four | `0x154e0`, `0x380e0`, `0x1c0e0`, `0x238e0` | [Tags of WAV files and M4A genres as text](#wav-and-m4a) (504 bytes, 592 in `playlist.ap` with the disc number of M4A files) |
+| all four | `0x154e0`, `0x380e0`, `0x1c0e0`, `0x238e0` | [Tags of WAV files and M4A genres as text](#wav-and-m4a) (504 bytes, 600 in `playlist.ap` with the disc number of M4A files) |
 | all four | `0x211c`, `0x2110`, `0x2068`, `0x2188` | The size of the bank with that code |
 | all four | `0x150da`, `0x37cda`, `0x1bcda`, `0x234da` | The MP4 parser looks up tag names through that code |
 | all four | `0x15304`, `0x37f04`, `0x1bf04`, `0x23704` | It also gets the sizes of the file's atoms from there |
@@ -138,8 +138,7 @@ of the unit to flash, whose own files it keeps ([why](firmware-map.md#touch-cont
 | all four | `0x20d4`, `0x20c8`, `0x2020`, `0x2140` | The size of the bank with that code |
 | all four | `0x12de2`, `0x359e2`, `0x199e2`, `0x211e2` and eight more in each | The ID3v2 parser calls that code |
 | all four | `0x12d04`, `0x35904`, `0x19904`, `0x21104`, and `0x12c70`, `0x35870`, `0x19870`, `0x21070`, and `0x12cca`, `0x358ca`, `0x198ca`, `0x210ca` | ID3v2.2 uses it for its UTF-16 texts |
-| all four | `0x14800`, `0x37400`, `0x1b400`, `0x22c00` | A new [Ogg parser](#ogg-pages) in place of the stock one |
-| all four | `0xbf2c`, `0x2a72c`, `0x17f2c`, `0x16f2c` | The address of that parser |
+| all four | `0xbf2c`, `0x2a72c`, `0x17f2c`, `0x16f2c` | The address of the [Ogg parser](#ogg-pages) |
 | all four | `0x14534`, `0x37134`, `0x1b134`, `0x22934` | The FLAC parser looks for the comments in the first 256 MB of the file, not 2 MB, so a large cover before them does not hide them |
 | `btengine.ap` | `0x7392`, `0x7444` | The genre packet holds 52 bytes, not 20, and the artist packet moves up behind it |
 | `btengine.ap` | `0x2e5c` | A key number without a meaning goes to the unused byte `0x10e527` for `mengine.ap`. Stock drops it |
@@ -262,7 +261,7 @@ image needs its own approval.
 | WMA | Yes | Yes | Yes, but text such as `3/12` gives another number. Fixed by the patch |
 | WAV | No, never opened for tags. Fixed by the patch | No. Fixed by the patch | No. Fixed by the patch |
 
-Stock drops some [forms](#id3) of ID3 texts. Of several artists, the first is kept.
+Stock drops some [forms](#id3) of ID3 texts. Of several artists, the first is kept, unless they are [one text](#one-routine-for-every-text).
 
 **Confirmed** (emulator): in stock, a FLAC or Ogg comment of over 512 bytes, such as lyrics, can hide every tag after it, depending on its position in the file. The reader keeps 512 bytes of the file in memory
 and loads only the next 512 after a read, but a longer comment can end behind those. The patch loads the right ones, also after a title, artist, album or genre of that size in an APE tag.
@@ -309,7 +308,7 @@ The library keeps the bytes. After a change to a menu language with another code
 With the same long or short tags, missing tags and genre numbers, every format gives the same title, artist, album, genre, track number and number of tracks in the library, on the Now playing screen and over Bluetooth.
 If a field has several values, the first one counts, also if it is blank. Only blank album artists never count, nor do blank disc numbers in ID3 tags.
 
-These differences come from the formats:
+These differences between the formats remain:
 
 - ID3v1 has 30 letters, and no number of tracks, disc number or album artist.
 - Latin-1 texts in ID3v2 and WAV files stay one-byte text in every menu language, as in stock. If the language is not a Western one, their accents and Windows punctuation can be shown as other letters, and the other formats can end such names earlier.
@@ -429,13 +428,13 @@ Stock does not read this tag, so it lists two albums called `Greatest Hits` as o
    `album_artist` changes that to the name of the disc number and points the field to 26 free bytes of the record. For the other formats, `owner` in
    [`ogg.s`](../../patches/player_tags/ogg.s), [`ape_name.s`](../../patches/player_tags/ape_name.s) and [`wma.s`](../../patches/player_tags/wma.s) does this for `ALBUMARTIST` or `ALBUM ARTIST` (Ogg and FLAC), `Album Artist` or `AlbumArtist`
    (APE tags) and `WM/AlbumArtist`. [`text.s`](#one-routine-for-every-text) stores the text in every format.
-2. **Store.** `names` turns the text into a number of three bytes in the record, and the patch makes stock copy 255 bytes of the record to the library, not 244.
    Stock stops reading an ID3v2 tag after seven known frames. An album artist or a repeated frame can be one more, and a track number behind it would be lost, so the patch goes on to the end of the tag.
+2. **Store.** `names` turns the text into a number of three bytes in the record, and the patch makes stock copy 255 bytes of the record to the library, not 244.
 3. **Sort.** `similar` compares the number after the name. For albums it no longer skips names that fit in the 8 letters, such as `Live`.
 
 - Songs without an album artist join the first album of their name. Without any such tag, the list is as before.
-- The number covers the first 11 letters, because UTF-16 leaves room for no more. Two artists whose names start with the same letters up to there count as one.
-- Small letters count as capitals. The number is the same in every tag format, also for names with accents, so an album can mix them.
+- The number covers the first 25 letters, or 11 if the text needs UTF-16. Two artists whose names start with the same letters up to there count as one.
+- Small letters count as capitals. The number is the same in every tag format, also for names with accents, so an album can mix them. In menu languages that are not Western ones, that holds for accented names of up to 11 letters only, because Latin-1 texts keep 25 letters there and other ones 11.
 - A blank tag counts as none, and spaces do not count.
 - Albums with the same name are in no particular order, and the list shows only the name. The covers tell them apart.
 
@@ -462,7 +461,7 @@ Japanese ones three.
 In the library of the stock player, UTF-16 leaves 12 letters of an artist, album or genre. ID3v2.4 UTF-8, FLAC, M4A and WMA tags are
 stored the same way. Tags in one-byte text get 27 letters.
 
-**Confirmed** (emulator and spare unit, 2026-12-30): with the patch, the scan stores these names as one-byte text, so 27 letters fit, or 17 of a genre from UTF-16.
+**Confirmed** (emulator and spare unit, 2026-12-30): with the patch, the scan stores these names as one-byte text, so 27 letters fit.
 A letter that needs UTF-16 ends the name if more than 12 letters come before it. Otherwise the name stays in UTF-16, with 12 letters.
 With 2,240 random songs in ten tag formats, some of them damaged, the order, the groups and the rest of each record are the same as without this change.
 The reader writes the longer text to bytes `0x38` to `0xf6` of the record, which are filled in only later, so the scan needs no other memory.
