@@ -1,5 +1,8 @@
 # Design — read-only ADFU flash dump for M3PL
 
+**Built and run.** The dump is done and verified (2026-12-23, [firmware-manifest.md](../firmware-manifest.md)), and writing over the same
+path works ([recovery.md](../recovery.md#6-result-of-the-human-test)). The design below is from before that.
+
 Status: **software-triggered ADFU — the 2026-12-19 "dead" verdict is overturned, and the community switch is confirmed working on the M3PL (2026-12-20).** The button test stands (power off → hold Play → plug in USB enumerates as `10d6:1101` normal MSC: there is no button-triggered ADFU like the A02 `10d6:10d6`), but ADFU entry is **not dead** — it is a software operation. RE of the vendor tool's `HARDWAREEX.DLL` shows the upgrade dispatcher calls `CCommUSB::SwitchToAdfu`. Switch map + feasibility: below.
 
 **Conclusion (corrected + hardware-confirmed 2026-12-20):** the "read-only ADFU dump" is **not dead — the switch works on the M3PL.** There is no button path. The vendor tool's own switch is a state machine behind a runtime factory pointer, but the underlying MSC-to-ADFU switch is a simpler community protocol (USBC CDB `0xcc` then `0xcb`), implemented identically in `atj2127decrypt` and `actions_flash`. **Confirmed (human `adfu_reboot` test, 2026-12-20):** `10d6:1101` → `10d6:10d6` (ADFU) → back to `10d6:1101`. The Linux dump path is unblocked without Windows ([recovery.md](../recovery.md) §6).
@@ -24,8 +27,8 @@ RE of `HARDWAREEX.DLL` (sha256 `ac7e8998…`, extracted from `MSI.CAB`) with Ghi
 ## Intent and why
 
 Hard rule 2 requires a verified backup before any patch work: a full read-only flash
-dump, or a verified stock package plus a tested reflash path. We have the second but
-not the first (the user does not flash yet). A read-only ADFU session produces the
+dump, or a verified stock package plus a tested reflash path. At design time there was
+a stock package, but no dump and no tested reflash. A read-only ADFU session produces the
 dump **without touching NAND**, and answers the open question "is a read-only flash
 dump possible over ADFU?" outright. It also yields the unit's real NAND ID (the
 hardware scan reports it), which narrows the fitted-NAND hypothesis without board

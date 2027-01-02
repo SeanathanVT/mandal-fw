@@ -428,7 +428,7 @@ Stock does not read this tag, so it lists two albums called `Greatest Hits` as o
    `album_artist` changes that to the name of the disc number and points the field to 26 free bytes of the record. For the other formats, `owner` in
    [`ogg.s`](../../patches/player_tags/ogg.s), [`ape_name.s`](../../patches/player_tags/ape_name.s) and [`wma.s`](../../patches/player_tags/wma.s) does this for `ALBUMARTIST` or `ALBUM ARTIST` (Ogg and FLAC), `Album Artist` or `AlbumArtist`
    (APE tags) and `WM/AlbumArtist`. [`text.s`](#one-routine-for-every-text) stores the text in every format.
-   Stock stops reading an ID3v2 tag after seven known frames. An album artist or a repeated frame can be one more, and a track number behind it would be lost, so the patch goes on to the end of the tag.
+   Stock stops reading an ID3v2 tag after seven known frames. With the album artist and the disc number, all seven are in use. A blank one of these two does not count as found, so the next one is read too, and a track number behind them would be lost. The patch goes on to the end of the tag.
 2. **Store.** `names` turns the text into a number of three bytes in the record, and the patch makes stock copy 255 bytes of the record to the library, not 244.
 3. **Sort.** `similar` compares the number after the name. For albums it no longer skips names that fit in the 8 letters, such as `Live`.
 

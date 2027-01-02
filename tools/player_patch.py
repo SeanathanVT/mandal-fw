@@ -154,7 +154,7 @@ DATA = {
         0x19D16: (b"TENC", b"TPOS"),
         0x1873F: (b"Unknown Drm", bytes(11)),
         0x19D2F: (b"TEN", b"TPA"),
-        # Stock stops after 7 known frames of an ID3v2 tag. Here the album artist or a repeated frame can be one more: cmp #7 to #127
+        # Stock stops after 7 known frames of an ID3v2 tag. Here a blank album artist or disc number can be one more: cmp #7 to #127
         0x19994: (b"\x07\x2f", b"\x7f\x2f"),
         0x19BBC: (bytes.fromhex("b8f1070f"), bytes.fromhex("b8f17f0f")),
         0x1AC5D: (b"XXXXX", b"DISC\0"),

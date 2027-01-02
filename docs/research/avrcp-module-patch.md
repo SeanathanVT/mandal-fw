@@ -252,7 +252,8 @@ transmitter mode announces `0x2f042c` (`0xbf059f7c`), a VCR that also offers net
 - Services Audio and Capturing. BlueZ gives an audio source Capturing as well (`get_uuid_mask` in `src/adapter.c`).
 
 **Confirmed** (emulator): the module's function returns the new value in transmitter mode, and the stock headset value in receiver mode.
-**Hypothesis:** a receiver shows a fitting icon and connects as before. A connection to each receiver would confirm it.
+**Confirmed** (spare unit, 2026-12-30): a laptop, a car and a Bluetooth speaker connect with it.
+**Hypothesis:** a receiver shows a fitting icon. One that showed the wrong icon for the stock player would confirm it.
 
 ### Compared with the specification
 
@@ -500,6 +501,6 @@ Each step needs the human's approval and stops the sequence if it fails. Each ne
 2. The original, rebuilt by `module_check.py --restore`: Bluetooth works as it did before `dump`. This proves the
    way back, for as long as the module starts and accepts upgrades. It needs a backup through the board, so the
    spare unit cannot do it.
-3. `avrcp`: a receiver shows title, artist and album, and follows track changes. **Installed** on the spare unit, second
-   version; all three appear in the speaker's app.
-4. `avrcp-debug`: logs what a receiver and the module exchange. **Installed** on the spare unit.
+3. `avrcp`: a receiver shows title, artist and album, and follows track changes. **Done** on the spare unit;
+   all three appear in the speaker's app. The installed version: [STATUS.md](STATUS.md#next-needs-the-human).
+4. `avrcp-debug`: logs what a receiver and the module exchange. **Done** on the spare unit.
