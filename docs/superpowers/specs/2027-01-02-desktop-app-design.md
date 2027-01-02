@@ -84,6 +84,16 @@ Backup      None yet
 3. **Bluetooth**, commands and screens together.
 4. **macOS**, read-only backup first. Windows needs a test machine.
 
+## CI
+
+The existing workflow already runs the command tests on every pull request, because `run_tests.sh` picks up every `tests/test_*.py`. To add after the hardware test of slice 1:
+
+- `setup.sh` from nothing on Debian and Fedora: it installs the packages, builds `actions_dump`, and a second run changes nothing.
+- The commands without a player: `fetch`, `backup --use` with the stock image, `build` and `status`, and `flash` must refuse.
+- `shellcheck` for the scripts in `tools/`.
+
+Slice 2 adds the app's screens without a display, and slice 4 a macOS runner. No CI job can test USB, so each release still needs a hardware test.
+
 ## Blockers before recommending it to users
 
 1. Writing stock back over a patched image is untested. Slice 1 tests it.
