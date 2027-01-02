@@ -57,6 +57,7 @@ def run(script, args, log, held):
                 ended = child.poll() is not None
                 print(decoder.decode(shown.read()), end="", flush=True)
                 if ended:
+                    print()  # sets the script's output apart from what follows
                     return child.returncode
                 time.sleep(0.1)
             except KeyboardInterrupt:

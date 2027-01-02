@@ -73,8 +73,9 @@ class TestBackup(DataFolder):
 
     def refused(self, data, text):
         kept = self.add(self.stock)
-        with self.assertRaisesRegex(SystemExit, text):
+        with self.assertRaisesRegex(SystemExit, text) as refusal:
             self.add(data)
+        self.assertIn("\n\nYour earlier backup stays in use:\n" + kept["path"], str(refusal.exception))
         self.assertEqual(store.load()["backup"], kept)
 
     def changed(self, name, edit):
@@ -86,6 +87,12 @@ class TestBackup(DataFolder):
         self.assertEqual(kept, {"path": str(store.data_dir() / "backups" / (repack.sha256(self.stock) + ".bin")), "sha256": repack.sha256(self.stock)})
         self.assertEqual(Path(kept["path"]).read_bytes(), self.stock)
         self.assertEqual(store.load()["backup"], kept)
+
+    def test_first_backup_of_a_patched_player(self):
+        with self.assertRaises(SystemExit) as refusal:
+            self.add(self.changed("MUSIC.AP", lambda data: bytes(len(data))))
+        self.assertIn("\n\nIf you have a backup from before the patch, run: mandal backup --use PATH", str(refusal.exception))
+        self.assertNotIn("backup", store.load())
 
     def test_patched_backup_is_refused(self):
         def edit(data):

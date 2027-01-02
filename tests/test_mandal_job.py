@@ -66,11 +66,11 @@ class TestRun(DataFolder):
     def test_output_reaches_log_and_terminal(self):
         code = "import sys; print('é', *sys.argv[1:]); print('error', file=sys.stderr)"
         result, out = self.run_job(code, "a b")
-        self.assertEqual((result, out), (0, "é a b\nerror\n"))
-        self.assertEqual(self.log.read_text(), out)
+        self.assertEqual((result, out), (0, "é a b\nerror\n\n"))  # a blank line before what mandal says
+        self.assertEqual(self.log.read_text(), "é a b\nerror\n")
 
     def test_exit_code(self):
-        self.assertEqual(self.run_job("raise SystemExit('STOP: no')"), (1, "STOP: no\n"))
+        self.assertEqual(self.run_job("raise SystemExit('STOP: no')"), (1, "STOP: no\n\n"))
 
     def test_child_survives_a_closed_terminal(self):
         cli = self.start_cli(SLOW_WRITE)
@@ -101,7 +101,7 @@ class TestRun(DataFolder):
         out = io.StringIO()
         with mock.patch.object(job.device, "dump_dir", lambda: Path("/tool")), contextlib.redirect_stdout(out):
             job.run("adfu_x.py", [], self.log, self.lock())
-        self.assertEqual(out.getvalue(), "/tool\n")
+        self.assertEqual(out.getvalue(), "/tool\n\n")
 
     def test_log_names_do_not_collide(self):
         self.log.touch()

@@ -137,7 +137,7 @@ def write(args):
     state = settled(store.load())
     store.save(state)
     if state.get("pending"):
-        print("\n" + unfinished(pending))
+        print(unfinished(pending))
         return 1
     return 0 if job.outcome(log) == "done" else 1
 

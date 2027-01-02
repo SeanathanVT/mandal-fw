@@ -48,20 +48,23 @@ def add_backup(lfi, fw):
         data = Path(lfi).read_bytes()
     except OSError as e:
         raise SystemExit("error: cannot read %s: %s" % (lfi, e.strerror))
+    earlier = load().get("backup")
+    hint = ("Your earlier backup stays in use:\n%s" % earlier["path"] if earlier
+            else "If you have a backup from before the patch, run: mandal backup --use PATH")
     try:
         if len(data) < 0x2000 or len(data) != repack.lfi_device_extent(data):
             raise ValueError("wrong size")
         files = {name.upper(): blob for name, blob in repack.lfi_device_files(data)}
     except ValueError as e:
-        raise SystemExit("error: the backup is damaged or incomplete: %s (%s)" % (lfi, e))
+        raise SystemExit("error: the backup is damaged or incomplete (%s):\n%s\n\n%s" % (e, lfi, hint))
     stock = player_patch.stock_apps(Path(fw).read_bytes())
     try:
         player_patch.check_device(data, stock)
         config = files.get(player_patch.CONFIG.upper(), b"")
         player_patch.patch_version(config, "check")
     except SystemExit as e:
-        raise SystemExit("%s\nThe player is already patched or has another firmware, so this backup cannot undo the patch.\n"
-                         "If you have a backup from before the patch, run: mandal backup --use PATH" % e)
+        raise SystemExit("error: this backup was not kept, because it cannot undo the patch.\n"
+                         "It is from a player that is already patched or has another firmware (%s).\n\n%s" % (str(e).removeprefix("error: "), hint))
     digest = repack.sha256(data)
     path = data_dir() / "backups" / (digest + ".bin")
     path.parent.mkdir(exist_ok=True)
