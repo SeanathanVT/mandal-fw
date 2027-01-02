@@ -16,10 +16,11 @@ Decided by the maintainer:
 - First install uses two USB sessions: read-only backup, restart, then write.
 - Linux, then macOS, then Windows. Each is listed only after a real hardware test.
 - Python and Qt (PySide6).
+- `tools/setup.sh` clones and builds `actions_flash` automatically. It has no licence, so Mandal never ships a copy.
 
 Proposed here:
 
-- `tools/setup.sh` clones `actions_flash` at a pinned commit and builds it, as the [backup guide](../../backup.md) has users do by hand.
+- The clone is pinned to one commit.
 - A `pyproject.toml` declares the `mandal` command, and PySide6 as an optional dependency that only the app needs. Both go into a virtual environment inside the clone, from a lock file with hashes.
 - Backups and the saved record go in the user's data folder (`$XDG_DATA_HOME/mandal`, by default `~/.local/share/mandal`, and `~/Library/Application Support/Mandal` on macOS). `git clean -dfx` in the clone would delete them from `work/`.
 - Only firmware 20250704 is accepted, as in `player_patch.py`.
@@ -88,7 +89,6 @@ Backup      None yet
 1. Writing stock back over a patched image is untested. Slice 1 tests it.
 2. Flashing `avrcp` directly onto an original module is untested, and so is the `stock` module image. The first needs another stock unit and cannot be undone.
 3. Only one unit has been flashed. The app says so.
-4. `actions_flash` has no licence. Ask its author for one before pointing users at a setup that clones it. If that fails, decide between our own USB code and keeping the manual step.
 
 ## Left out
 

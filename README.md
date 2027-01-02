@@ -52,33 +52,46 @@ Most of this works on the test unit. These parts have only passed simulated test
 
 ## Install
 
-There is no release yet. You build both parts yourself on Linux and write them to the player, at your own risk. Do not use a player you need. The guides cover the test unit's stock version, 20250704.
+There is no release yet. You build both parts yourself on Linux and write them to the player, at your own risk. Do not use a player you need. Only the test unit's stock version, 20250704, is supported.
 
-1. **Download the stock files**, checked by hash. This needs [Podman](https://podman.io/docs/installation), which works on any Linux distribution. [Mac and Windows](docs/module-flash.md#2-build-the-images):
+**Set up once.** The script checks for the packages it needs and offers to install them on systems with `dnf` or `apt`. It also downloads and builds [`actions_flash`](https://github.com/ilyakurdyukov/actions_flash), the USB tool:
 
-   ```bash
-   bash tools/container.sh bash tools/fetch_firmware.sh
-   ```
+```bash
+git clone https://github.com/SeanathanVT/mandal-fw.git
+cd mandal-fw
+bash tools/setup.sh
+source .venv/bin/activate   # in each new terminal
+```
 
-2. **Back up the player.** This only reads: [backup guide](docs/backup.md).
+**Install the player part.** Before `backup`, `flash` and `undo`: switch the player off, unplug it, switch it on and connect it again.
 
-3. **Build and write the player part.** Follow steps 2 to 5 of the [player guide](docs/recovery.md#5-stock-reflash-test). Its step 2 builds the stock image, which you keep to undo the patch. Then build the patched image from your own backup:
+| Command | What it does |
+|---|---|
+| `mandal fetch` | Downloads the stock files, checked by hash |
+| `mandal backup` | Backs up the player. This only reads |
+| `mandal build` | Builds the patched firmware from your backup |
+| `mandal flash` | **Writes** it to the player and verifies it |
+| `mandal undo` | **Writes** your backup to the player, which removes the patch |
+| `mandal status` | Shows the player, your backup and what was installed last |
 
-   ```bash
-   bash tools/container.sh python3 tools/player_patch.py firmware/m3pl-20250704.fw work/player --from-device work/<session>/lfi_full.bin
-   ```
+Do not unplug the player or switch it off until `flash` or `undo` prints `DONE`. Closing the terminal does not stop a write. If one fails, leave the player connected and run the command that is shown.
 
-   In step 4, write `work/player/FWIMAGE.FW` instead of `work/reflash/FWIMAGE.FW`. In step 5, the backup hashes differ, because the player now has the patch.
+Settings > About Player > System Info then shows `MDL-` and the version. Backups are kept in `~/.local/share/mandal`. Details and risks: [player guide](docs/recovery.md#5-stock-reflash-test).
 
-4. **Build and write the Bluetooth part:** [module guide](docs/module-flash.md). Read its risks first: the first flash erases the original Bluetooth firmware for good, unless you opened the case and backed it up.
+**Install the Bluetooth part,** which is optional: [module guide](docs/module-flash.md). Read its risks first: the first flash erases the original Bluetooth firmware for good, unless you opened the case and backed it up.
 
 Your music stays on the player. The settings are reset, and you need to pair your devices again.
 
 ## Tools
 
+The `mandal` command runs these for the player part:
+
 - [`player_patch.py`](tools/player_patch.py) builds the player part.
-- [`module_patch.py`](tools/module_patch.py) builds the Bluetooth part.
 - [`adfu_flash.py`](tools/adfu_flash.py) **writes** a firmware image to the player and verifies it.
+
+For the Bluetooth part:
+
+- [`module_patch.py`](tools/module_patch.py) builds it.
 - [`receiver_check.py`](tools/receiver_check.py) checks with a Linux laptop what the player sends over Bluetooth.
 
 All tools: [tools/README.md](tools/README.md). How the firmware works: [docs/research](docs/research/).

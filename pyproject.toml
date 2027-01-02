@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mandal"
+description = "Firmware patcher for the AGPTEK M3PL digital audio player"
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.10"
+dynamic = ["version"]
+
+[project.scripts]
+mandal = "mandal.cli:main"
+
+[tool.setuptools]
+packages = ["mandal"]
+
+[tool.setuptools.dynamic]
+version = { attr = "mandal.__version__" }

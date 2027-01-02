@@ -56,6 +56,8 @@ Last updated: 2027-01-02 (The AVRCP metadata patch for the ATS2851 module is bui
 
 - **The main firmware upgrade menu is hidden on the M3PL** ([recovery.md](../recovery.md#2-on-device-self-update-upgradehex), 2026-12-29): the code is there, but no menu lists it. The path in earlier notes came from the A02.
 
+- **The `mandal` command** ([README](../../README.md#install), 2027-01-02) runs the player part: `fetch`, `backup`, `build`, `flash`, `undo` and `status`. Its tests pass, and the build and the refusals ran without a player. Not run on a player yet.
+
 ## Open
 
 - Exact SoC part and ARM core: the vendor page names an Actions 2157 ([platform.md](platform.md)). ATJ2157 / Cortex-M4F is a strong Hypothesis; an `adfu_info` chip query would confirm it.
@@ -91,3 +93,4 @@ Last updated: 2027-01-02 (The AVRCP metadata patch for the ATS2851 module is bui
 20. The current `avrcp` image (version code `0x7071c`) is on the spare unit (2027-01-01). Sound, song info, volume and controls work with a Bluetooth speaker. Still to check: a car. The `avrcp-debug` image of the same code works with one (item 19).
 21. The player image that keeps [albums with one name apart by album artist](player-metadata.md#album-artist) and reads tags in more files was on the spare unit from 2026-12-31 until item 22. [Tests with 27 and 40 songs](player-metadata.md) pass, and the library scan is not noticeably slower. Still to check: the low battery status.
 22. The player image with the two-byte [sort numbers](player-metadata.md#sort-numbers), the [number of tracks](player-metadata.md#number-of-tracks) from more formats and [the same text limits and genre names in every format](player-metadata.md#one-routine-for-every-text) is on the spare unit (2027-01-02). A [test with 322 songs](player-metadata.md) passes. Still to check: the number of tracks and a title of 72 letters on a receiver, for the [formats that have only run in the emulator](../features.md#on-your-bluetooth-speaker-headphones-or-car), the time of a library scan, long accented names in another menu language, and MP3 files with a blank album artist or disc tag before the filled one.
+23. Run the `mandal` command on the spare unit ([plan, task 5](../superpowers/plans/2027-01-02-mandal-commands.md#task-5-hardware-test-maintainer-spare-unit)). `mandal undo` writes stock over the patched image, which also confirms the revert of items 7 and 12.

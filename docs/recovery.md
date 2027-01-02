@@ -135,6 +135,9 @@ known, and the vendor tool on Windows is untested on this player.
 **The test resets the player's settings and Bluetooth pairings.** Music on the internal
 storage stays. **Confirmed** (section 6).
 
+The [`mandal` command](../README.md#install) runs steps 1, 2 and 4: `mandal backup`, then `mandal undo`, which writes the backup itself.
+The steps below use the scripts directly.
+
 ### Step 1: back up the unit (read-only)
 
 Follow the [backup guide](backup.md) on the unit you will flash. Do not reuse

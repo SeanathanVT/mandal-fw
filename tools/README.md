@@ -1,7 +1,9 @@
 # Tools
 
-Each script explains its use at the top of the file. The guides that use them: [backup](../docs/backup.md), [recovery and flashing the player](../docs/recovery.md) and [flashing the Bluetooth module](../docs/module-flash.md).
+The [`mandal` command](../README.md#install) runs the scripts for the player part. Each script explains its use at the top of the file. The guides that use them: [backup](../docs/backup.md), [recovery and flashing the player](../docs/recovery.md) and [flashing the Bluetooth module](../docs/module-flash.md).
 
+- [`setup.sh`](setup.sh): install what the `mandal` command needs, and build the USB tool `actions_dump`.
+- [`80-actions.rules`](80-actions.rules): the udev rule that allows USB access to the player without sudo.
 - [`fwu.py`](fwu.py): decrypt and re-encrypt Actions FWU v3 firmware containers.
 - [`repack.py`](repack.py): no-op repack round trip and LFI/UPGRADE.HEX build.
 - [`nand_gate.py`](nand_gate.py): the read-only NAND safety gate, proves a flash driver cannot erase or program.

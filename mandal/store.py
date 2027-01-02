@@ -1,0 +1,68 @@
+"""The record of what was installed, and the backups, in the user's data folder."""
+
+import json
+import os
+from pathlib import Path
+
+import player_patch
+import repack
+
+
+def data_dir():
+    base = Path(os.environ.get("XDG_DATA_HOME", ""))
+    path = (base if base.is_absolute() else Path.home() / ".local" / "share") / "mandal"
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return path
+
+
+def _replace(path, data):
+    """Write a file so that a crash leaves the old one or the new one."""
+    part = path.with_name(path.name + ".part")
+    with open(part, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    part.replace(path)
+
+
+def load():
+    path = data_dir() / "state.json"
+    if not path.exists():
+        return {}
+    try:
+        state = json.loads(path.read_text("utf-8"))
+    except ValueError:
+        state = None
+    if not isinstance(state, dict):
+        raise SystemExit("error: %s is damaged. Your backups are safe in the folder next to it" % path)
+    return state
+
+
+def save(state):
+    _replace(data_dir() / "state.json", json.dumps(state, indent=2, ensure_ascii=False).encode())
+
+
+def add_backup(lfi, fw):
+    """Keep a backup as the image for undo. Refuses one that is damaged or not stock."""
+    data = Path(lfi).read_bytes()
+    try:
+        if len(data) < 0x2000 or len(data) != repack.lfi_device_extent(data):
+            raise ValueError("wrong size")
+        files = {name.upper(): blob for name, blob in repack.lfi_device_files(data)}
+    except ValueError as e:
+        raise SystemExit("error: the backup is damaged or incomplete: %s (%s)" % (lfi, e))
+    stock = player_patch.stock_apps(Path(fw).read_bytes())
+    try:
+        player_patch.check_device(data, stock)
+        config = files.get(player_patch.CONFIG.upper(), b"")
+        player_patch.patch_version(config, "check")
+    except SystemExit as e:
+        raise SystemExit("%s\nThe player is already patched or has another firmware, so this backup cannot undo the patch.\n"
+                         "If you have a backup from before the patch, run: mandal backup --use PATH" % e)
+    digest = repack.sha256(data)
+    path = data_dir() / "backups" / (digest + ".bin")
+    path.parent.mkdir(exist_ok=True)
+    _replace(path, data)
+    backup = {"path": str(path), "sha256": digest}
+    save({**load(), "backup": backup})
+    return backup

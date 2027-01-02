@@ -2,6 +2,15 @@
 
 This dry-run of a flash reads the whole firmware image off the player over ADFU, its USB recovery mode, and never writes to NAND. It is the verified backup the project requires before any patch work. You need the stock `.fw` (see [firmware-manifest.md](firmware-manifest.md)), a Linux machine, and the player. The commands are for Fedora; the package names are RHEL-family.
 
+The [`mandal` command](../README.md#install) does all of this:
+
+```bash
+mandal fetch
+mandal backup
+```
+
+It keeps the backup in `~/.local/share/mandal/backups`, and refuses one from a player that is already patched, because that cannot undo the patch. The steps below do the same by hand.
+
 ## 1. Install the dependencies
 
 ```bash
@@ -20,11 +29,10 @@ make
 
 ## 3. Allow USB access without sudo (one-time)
 
+From the root of this repo, install [`80-actions.rules`](../tools/80-actions.rules):
+
 ```bash
-sudo tee /etc/udev/rules.d/80-actions.rules >/dev/null <<'EOF'
-SUBSYSTEMS=="usb", ATTRS{idVendor}=="10d6", ATTRS{idProduct}=="10d6", MODE="0666", TAG+="uaccess"
-SUBSYSTEMS=="usb", ATTRS{idVendor}=="10d6", ATTRS{idProduct}=="1101", MODE="0666", TAG+="uaccess"
-EOF
+sudo install -m 644 tools/80-actions.rules /etc/udev/rules.d/80-actions.rules
 sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
