@@ -12,15 +12,36 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Song titles | Always the file name | The title from the song's tags. The file name is used only if there is none | Verified on device |
 | Album order | Often alphabetical by file name | By track number | Verified on device |
 | Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Verified on device |
+| Albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs | Often in the wrong order | By disc and track number, up to 64 discs with 1,023 tracks each | Verified on device |
 | Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Verified on device |
-| Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number | Verified on device |
-| Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters, or 17 of a genre. Names with accents or non-English letters can still end after 12 | Verified on device |
+| Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number, with accents and non-English letters | Verified on device |
+| Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters. Names with other letters than Western European ones, or with emoji, can still end after 12 | Verified on device |
 | Similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990" | One entry for all names with the same first 8 letters | One entry for each name | Verified on device |
-| Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Compilations stay whole. Not in WMA and APE files | Emulator only |
-| FLAC and Ogg files with long lyrics in their tags | Tags stored after the lyrics can be missing | Read from the file | Emulator only |
+| Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Artists whose names start with the same 25 letters count as one, or 11 letters in other alphabets than Western European ones. Compilations stay whole | Verified on device |
+| Track and disc numbers in Ogg files | Not read | Read from the file | Verified on device |
+| FLAC and Ogg files with long lyrics or a large cover in their tags, and long texts in APE tags | Tags stored after them can be missing | Read from the file | Verified on device |
+| A few Ogg files, depending on the sizes in their first pages | All tags are missing | Read from the file | Verified on device |
+| MP3 files with less common ID3 tags: UTF-16 text that is big-endian, unsynchronised or without a byte-order mark, and some ID3v2.4 options | Some or all tags are missing | Read from the file | Verified on device |
+| MP3 files with APE tags and no ID3v2 tags | Not read | Read from the file | Verified on device |
+| APE files that also have an ID3v1 tag | Names end after 30 letters | The full names from the APE tag | Verified on device |
+| M4A files with a 64-bit sound size before the tags | All tags are missing | Read from the file | Verified on device |
+| Disc numbers in M4A and WMA files | Not read, so discs are mixed together | Disc 1 first, then disc 2 | Verified on device |
+| Album artist or sort names stored before the album or artist in APE and M4A files | Can be shown as the album or artist | The right album and artist | Verified on device |
+| Emoji in FLAC, M4A and newer MP3 files | The letter before it is repeated four times | Read from the file. The player may not be able to draw it, and a Bluetooth device gets `?` | Verified on device |
+| Accents in FLAC, M4A and newer MP3 files whose tags are not in UTF-8, as they should be | A letter is repeated, such as `Bjjrk` for `Björk` | Shown correctly for Western accents | Verified on device |
+| Artist and album names that start with a space, in many files | Only the first letter is shown | The whole name, without the space | Verified on device |
+| MP3 files with old ID3v1 tags | Full fields run on into the next one, and a long comment can give a wrong track number | Shown correctly | Verified on device |
 | Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Verified on device |
+| Track numbers such as `3/12` in WMA files | Read as another number, so the album is out of order | Read correctly | Verified on device |
+| APE tags with an empty field | The tags after it are missing | Read from the file | Verified on device |
+| Genres that start with a digit in APE tags | Another genre is shown, such as `SouthernRock` for `80s Pop` | Shown as written | Verified on device |
+| Genres stored as a number, such as `17` or `(17)` | The name is shown for a few files only | The name in every format, such as `Rock` | Verified on device |
+| Genre numbers from 127 to 147 | The name of another genre, or none | The right name | Verified on device |
+| Curly quotes, dashes and `€` in tags | FLAC, M4A and newer MP3 files that were converted from older MP3 files can show a wrong character | The same character in every format | Verified on device, except for `€` |
+| Long titles | The file name is shown instead | Up to 55 letters in the lists and 91 on the Now playing screen, the same in every format. Titles with other letters than Western European ones, or with emoji, can end after 26 and 44 | Verified on device, except for titles with other letters or emoji |
+| M4A files without an artist | Listed under `Unknown Author` | Listed under `Unknown Artist`, as in the other formats | Verified on device |
 | Genre in M4A files | Often missing | Read from the file | Verified on device |
-| Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device for Western accents. Other alphabets: emulator only |
+| Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device |
 | Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Verified on device |
 | Version in System Info | `AGP-M3-V1.0` | `MDL-` and the Mandal version, so you can tell it is installed | Verified on device |
 
@@ -35,7 +56,7 @@ Stock sends no song info at all. What you see also depends on what your device c
 | | With Mandal | Status |
 |---|---|---|
 | Title, artist and album | Shown, and updated with each song | Verified on device |
-| Track number | Sent, with the album's number of tracks if the song's tag has it, such as `3/12` | Verified on device |
+| Track number | Sent, with the album's number of tracks if the song's tags have it, such as `3/12` | Verified on device. The number of tracks in M4A, WMA, FLAC and Ogg files: emulator only |
 | Song length and position | Sent, and right after you skip within a song | Verified on device |
 | Song info when connecting during a song | The current song is shown, not the one before it | Verified on device |
 | Pairing with a code | When you connect from the player, it shows the six-digit code and asks if it is the one on your device. Stock shows no code, and some cars then refuse to pair | Verified on device with a car and a laptop |
@@ -47,7 +68,7 @@ Stock sends no song info at all. What you see also depends on what your device c
 | Volume changed on your device | The player's volume buttons continue from there. With stock, the next press jumps back to the old volume | Verified on device |
 | Volume steps | Each press of a volume button counts. With stock, a press can do nothing if your device rounds the volume | Verified on device with a car and a laptop |
 | Buttons the player does not have | Rewind, fast forward and mute are refused. Stock reports them as done | Verified on device with a laptop |
-| Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Some file types and non-English letters fit fewer | Verified on device with a laptop |
+| Long names | Up to 72 characters of the title, 52 of the artist and album, and 40 of the genre. Accents and non-English letters fit fewer. The same in every format | Verified on device with a laptop for MP3, emulator only for the full title in FLAC, Ogg, M4A, APE and some MP3 files |
 | Progress display | Regular position updates for devices that ask for them | Verified on device with a car and a laptop |
 | Connecting while paused | Shown as paused, not as stopped | Verified on device |
 | Play status when connecting during a song | Shown as playing, also if your device opens its remote control connection after the sound has started | Verified on device with a laptop |

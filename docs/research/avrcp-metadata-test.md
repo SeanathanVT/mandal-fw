@@ -59,7 +59,7 @@ ID3 tags (TIT2/TPE1/TALB/TRCK). The test is purely whether the module passes the
    the M3PL as the first/only file so nothing is ambiguous.
 2. Power the M3PL, open its Bluetooth menu, and put it in pairing/discoverable state.
 3. On the receiver (car stereo / speaker / TV), pair and connect to the M3PL
-   (advertised name begins `us215a`).
+   (its name is `ZS285AH_TARNS`, or `AGPTEK M3PL` with the [module patch](avrcp-module-patch.md)).
 4. Play the tagged track on the M3PL. Let it run past the first few seconds.
 5. Watch the receiver's display for **title / artist / album**.
 
@@ -97,7 +97,7 @@ result would be meaningless).
      default-agent
      scan on
    ```
-3. When the M3PL appears (name starts `us215a`), note its MAC, then:
+3. When the M3PL appears (`ZS285AH_TARNS`, or `AGPTEK M3PL` with the module patch), note its MAC, then:
    ```
      pair <MAC>
      trust <MAC>

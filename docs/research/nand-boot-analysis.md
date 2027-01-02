@@ -50,7 +50,7 @@ All 4 M3PL firmware versions are structurally identical:
 
 **NumberD values:** 63044–63061 (0xF644–0xF655) — these are the flash type codes. The BREC files are named after the low bytes of these codes (f644–f655).
 
-**Relationship to flash_id.bin:** the flash_id.bin records map NAND IDs to these flash type codes. The exact mapping is not yet decoded (would require reverse-engineering the FWSC driver or the vendor tool's ID-matching logic).
+**Relationship to flash_id.bin:** the flash_id.bin records map NAND IDs to these flash type codes. `search_id` in [`tools/adfu_prep.py`](../../tools/adfu_prep.py) does the same.
 
 ## FWSC (Flash Driver) structure
 
@@ -63,7 +63,7 @@ These are the flash drivers loaded during an ADFU session. Each driver correspon
 ## Open questions
 
 1. **Which flash type (f644–f655) is the M3PL's fitted NAND?** Resolved (2026-12-23): it uses the driver `fwscf651.bin` ([recovery.md](../recovery.md)).
-2. **Exact mapping from flash_id.bin records to BREC/FWSC flash types.** Would require RE of the FWSC driver or the vendor tool.
+2. **Exact mapping from flash_id.bin records to BREC/FWSC flash types.** Resolved (2026-12-22): the vendor's `SERACH_ID` rule, ported in [`tools/adfu_prep.py`](../../tools/adfu_prep.py).
 3. **ADFU mode trigger mechanism.** Resolved (2026-12-20): ADFU is software-triggered via the vendor tool's `CCommUSB::SwitchToAdfu` — not buttons. The a02-os assumption of a button-triggered ADFU mode does not hold for the M3PL. The community `0xcc`-then-`0xcb` switch works on the M3PL (`10d6:1101` → `10d6:10d6`); see [adfu-dump-design.md](adfu-dump-design.md).
 
 ## References
@@ -71,4 +71,4 @@ These are the flash drivers loaded during an ADFU session. Each driver correspon
 - a02-os `tools/flash/adfu_prep.py`: vendor ADFU procedure (port target)
 - a02-os `tools/unbrick/nand_gate.py`: fail-closed read-only proof (gate semantics)
 - [strategy.md](strategy.md): Phase 2 branch decision (RTOS blob, Actions us215a)
-- [recovery.md](../recovery.md): recovery paths (vendor forced-flash, UPGRADE.HEX self-update)
+- [recovery.md](../recovery.md): recovery paths (over USB, or with the vendor tool)

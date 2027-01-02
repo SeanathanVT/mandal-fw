@@ -1,6 +1,10 @@
 # Mandal
 
-Firmware research toolkit and patcher for the AGPTEK M3PL digital audio player.
+> Firmware research toolkit and patcher for the AGPTEK M3PL digital audio player
+
+(The project name is a Star Wars deep cut: MandalMotors made the M3-A Scyk interceptor; M3-A → M3PL.)
+
+## Overview
 
 Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 
@@ -11,33 +15,40 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 **On the player**
 
 - Song titles from the tags instead of the file names
-- Albums in track order, including albums with several discs and large libraries
-- Tags from WAV files, and genres from M4A and older MP3 files
-- Accents in Ogg and APE files are shown correctly
-- Tags are still found after long lyrics in FLAC and Ogg files (new, not tested on a player yet)
-- Damaged or half-downloaded songs no longer freeze the player
-- Longer artist, album and genre names in the lists
+- Albums in track order in every supported format, also with several discs, over 100 tracks or a large library
+- Albums with the same name by different artists stay apart, if the songs have an album artist tag
 - Similar names stay apart, such as "Greatest Hits 1980" and "Greatest Hits 1990". Stock mixes names that start with the same 8 letters
-- Albums with the same name by different artists stay apart, if the songs have an album artist tag (new, not tested on a player yet)
+- Longer titles, artist, album and genre names
+- Tags from WAV files, and from many files where stock misses some or all of them, such as those with long lyrics or large covers
+- Genres from M4A and older MP3 files, and names for genres stored as a number, such as `(17)`
+- Accents, other alphabets, curly quotes and emoji no longer turn into wrong or repeated letters. The player may not be able to draw every emoji
+- Names no longer run into each other, shrink to one letter or show the album artist by mistake
+- M4A files without an artist are listed under `Unknown Artist`, as in the other formats. Stock has `Unknown Author` for them
+- Damaged or half-downloaded songs no longer freeze the player
+- System Info shows the Mandal version
 
 **On your Bluetooth speaker, headphones or car**
 
-- Title, artist, album, genre, track number and position. Stock sends no song info at all
+- Title, artist, album, genre, track number, number of tracks and position. Stock sends no song info at all
 - The right song and play status, also if you connect during a song or while paused
 - Shuffle and repeat can be shown on the connected device and changed from there
 - Battery status, for devices that show it
 - The player's volume buttons work with more devices, every press counts, and they continue from a volume set on the connected device
 - A muted device stays muted when the player connects
+- Rewind, fast forward and mute are refused, because the player does not have them. Stock reports them as done
 - Pairing with a code, which some cars require
 - The player appears as `AGPTEK M3PL`, a portable audio player. Stock appears as `ZS285AH_TARNS`, a video recorder that is also a phone
 
-Unless marked, these work on the test unit. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
+Most of this works on the test unit. These parts have only passed simulated tests: the low battery status, and the number of tracks and the longest titles over Bluetooth from some formats. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
 ## Known limitations
 
 - No cover art over Bluetooth, and no browsing of your music from the speaker or car.
 - Play and pause act as one button, as in stock. If a device sends "pause" while the player is paused, the music starts.
-- Two albums with the same name are listed as one if their songs have no album artist tag. In WMA and APE files the player does not read that tag.
+- The lists show the first 4,000 songs that the player finds, as in stock.
+- If a song has several artist tags, only the first artist is shown, as in stock. Some MP3 files store them as one text, such as `First/Second`, which is shown whole.
+- Two albums with the same name are listed as one if their songs have no album artist tag.
+- A connected device shows `?` in place of an emoji.
 
 ## Install
 

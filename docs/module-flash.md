@@ -1,8 +1,8 @@
 # Flashing the Bluetooth module (spare unit only)
 
 How to install the `dump` image on a spare M3PL, check its Bluetooth module, and then try the track
-metadata patch. **All steps except 7 have run on one spare unit (2026-12-29).** What the images
-change, and why:
+metadata patch. **The steps have run on one spare unit (2026-12-29)**, except step 7 and the parts of step 2
+that need a backup through the board. What the images change, and why:
 [avrcp-module-patch.md](research/avrcp-module-patch.md).
 
 **If you can open the case, do not start here.** First read the module's original firmware through the board, and

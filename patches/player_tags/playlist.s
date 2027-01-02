@@ -1,4 +1,4 @@
-@ Library scan in playlist.ap: song titles, long names, similar names, disc numbers and track numbers.
+@ Library scan in playlist.ap: song titles, long names, similar names, album artists, disc numbers and track numbers.
 @ Each section is named after the address it replaces.
 	.syntax unified
 	.cpu cortex-m3
@@ -8,10 +8,10 @@
 	.equ FILE_SYSTEM, 0x200098
 	.equ TRACK_TEXT, 0x8c
 	.equ TRACK_NUMBER, 0x9a		@ set when the tag holds a number (M4A, WMA, ID3v1), else 0 or 0xffff
-	.equ DISC_TEXT, 0xf4		@ 8 of the 12 spare bytes at the end of the record
-	.equ TRACKS_PER_DISC, 36
-	.equ KEY_FILE, 0x2000c4
-	.equ TRACK_KEYS, 0x133000	@ one byte for each song, 2,048 at a time
+	.equ TRACK_SIZE, 10		@ nine characters. The last two bytes are free until names clears them
+	.equ DISC_TEXT, 0xf8		@ the last 8 of the 12 spare bytes at the end of the record
+	.equ DISC_SIZE, 8
+	.equ NO_NUMBER, 0xffff		@ sorts after the numbered songs
 
 @ The scan fetches the file name into the title a second time. Do that only for an empty title.
 	.section .p18041004, "ax"
@@ -41,9 +41,8 @@
 	str	r0, [r1, #0x14]
 	adds	r0, #DISC_TEXT - TRACK_TEXT
 	str	r0, [r1, #0x10]
-	movs	r0, #8
-	strb	r0, [r1, #0x1d]
-	strb	r0, [r1, #0x1c]
+	movw	r0, #TRACK_SIZE << 8 | DISC_SIZE
+	strh	r0, [r1, #0x1c]
 	b	. + 0x4c		@ unchanged
 
 @ Work out the sort key within an album. Replaces a digit parser that cannot read UTF-16.
@@ -79,22 +78,19 @@ base:
 	add	sp, #44
 	pop	{r3}
 	mov	r2, r0
+	movs	r0, #0
 	cbnz	r2, limit
-	movs	r2, #255		@ after the numbered songs
+	movw	r2, #NO_NUMBER
 	b	store
 disc:
 	add	r0, r3, #DISC_TEXT - TRACK_TEXT
 	bl	number
-	cmp	r0, #1
-	bls	limit
-	@ shortcut: the key is one byte, so discs mix if one before the last has over 36 tracks
 	subs	r0, #1
-	movs	r1, #TRACKS_PER_DISC
-	mla	r2, r0, r1, r2
+	usat	r0, #6, r0
+	lsls	r0, r0, #10
 limit:
-	cmp	r2, #254
-	it	hi
-	movhi	r2, #254
+	usat	r2, #10, r2
+	orrs	r2, r0
 store:
 	strh	r2, [r3, #TRACK_NUMBER - TRACK_TEXT]
 	pop	{r3, pc}
@@ -122,29 +118,15 @@ number:
 	pop	{r4, r5, pc}
 	.pool
 
-@ The last block of artist keys is written here. Stock never writes the last block of track numbers of a library with
-@ over 2,048 songs, and sorts by what an earlier scan left there. r0 to r3: the arguments of the write, r4: 8 bytes for each song in the block.
-	.section .p18041694, "ax"
-	.balign	4
-flush:
-	push	{r4, lr}
-	bl	flush + 0x18041652 - 0x18041694
-	lsrs	r2, r4, #3
-	ldr	r1, =TRACK_KEYS
-	ldr	r0, =KEY_FILE
-	ldr	r0, [r0]
-	bl	flush + 0x18041652 - 0x18041694
-	pop	{r4, pc}
-	.pool
-
 @ The reader has more room for the artist, album and genre than the record: at ARTIST, and in the part of the record that is
 @ filled in after the reader returns. Shorten them into the record. r0: the result of the reader
 	.equ ARTIST, 0x38
 	.equ OWNER_TEXT, 0x72		@ free until the genre is stored, see guard.s
-	.equ OWNER_SIZE, 26
-	.equ OWNER, 0xfc		@ a number for the album artist, or 0. The library gets the first three bytes
-	.equ ALBUM_TEXT, 0x94		@ 58 bytes
-	.equ GENRE_TEXT, 0xce		@ 38 bytes
+	.equ OWNER_LETTERS, 25		@ all that fit as one-byte text. UTF-16 has room for 11
+	.equ OWNER, 0xf4		@ a number for the album artist, or 0
+	.equ FREE, 0x94			@ up to OWNER
+	.equ ALBUM_TEXT, 0x96		@ 58 bytes
+	.equ GENRE_TEXT, 0xd0		@ 38 bytes
 	.equ NAME_LEN, 28
 	.equ WIDE_LETTERS, 12		@ of UTF-16 in NAME_LEN bytes, with the byte-order mark and the end
 	.section .p180416b0, "ax"
@@ -153,11 +135,11 @@ names:
 	push	{r0, r4, r5, r6, r7, lr}
 	ldr	r4, =RECORD_PTR
 	ldr	r4, [r4]
-	@ A number for the album artist, whose text gives way to the genre. UTF-16 has room for 11 letters, so take no more
+	@ A number for the album artist, whose text gives way to the genre. It is the same for each encoding of the text
 	movs	r7, #0
 	cbz	r0, 3f
 	add	r1, r4, #OWNER_TEXT
-	movs	r3, #11
+	movs	r3, #OWNER_LETTERS
 	movs	r5, #1
 	ldrh	r0, [r1]
 	movw	r6, #0xfeff
@@ -166,14 +148,19 @@ names:
 	addeq	r1, #2
 	moveq	r5, #2
 2:	ldrb	r0, [r1]
+	cmp	r5, #2
+	it	eq
+	ldrheq	r0, [r1]
 	cbz	r0, 3f
+	cmp	r0, #' '		@ only some parsers drop the spaces at the ends
+	beq	7f
 	bic	r0, #0x20		@ small letters are capitals
 	add	r7, r7, r7, lsl #5
 	eors	r7, r0
-	add	r1, r5
+7:	add	r1, r5
 	subs	r3, #1
 	bne	2b
-3:	str	r7, [r4, #OWNER]
+3:	mov	ip, r7
 	add	r0, r4, #ARTIST
 	mov	r1, r0
 	bl	name
@@ -181,12 +168,13 @@ names:
 	bl	name
 	add	r1, r4, #GENRE_TEXT
 	bl	name
-	add	r0, r4, #ALBUM_TEXT
-	movs	r1, #(DISC_TEXT - ALBUM_TEXT) / 4
+	add	r0, r4, #FREE
+	movs	r1, #(OWNER - FREE) / 4
 	movs	r2, #0
 1:	str	r2, [r0], #4
 	subs	r1, #1
 	bne	1b
+	str	ip, [r0]		@ at OWNER
 	pop	{r0, r4, r5, r6, r7, lr}
 	cbz	r0, 2f
 	movs	r0, #1			@ unchanged
@@ -202,19 +190,21 @@ name:
 	movw	r3, #0xfeff
 	cmp	r2, r3
 	bne	copy
-	movs	r3, #0
-1:	add	r7, r1, r3, lsl #1
+	mov	r3, #-1			@ counts the ASCII letters. text.s uses UTF-16 only for a text with other ones
+1:	adds	r3, #1
+	add	r7, r1, r3, lsl #1
 	ldrh	r2, [r7, #2]
-	cbz	r2, 2f
+	subs	r2, #1			@ also stops at the end
 	cmp	r2, #0x7f
-	bhi	3f
-	adds	r3, #1
-	cmp	r3, r6
 	blo	1b
-2:	cbnz	r3, 4f
-3:	cmp	r3, #WIDE_LETTERS
+	cmp	r3, #WIDE_LETTERS
 	bhi	4f
 	movs	r6, #2 + 2 * WIDE_LETTERS
+	ldrh	r2, [r1, #2 * WIDE_LETTERS]
+	lsrs	r2, r2, #10
+	cmp	r2, #0xd800 >> 10	@ not only half of a letter
+	it	eq
+	moveq	r6, #2 * WIDE_LETTERS
 	b	copy
 4:	mov	r6, r3
 	movs	r5, #2
@@ -232,36 +222,6 @@ copy:
 	blo	1b
 	bx	lr
 	.pool
-
-@ Copy the album artist from a comment of an Ogg or FLAC file. guard.s calls it. r0: the track text, r1: the comment, r2: its size
-	.org	0xc0
-comment:
-	push	{r4, lr}
-	adr	r4, comment_name
-1:	subs	r2, #1
-	bls	3f
-	ldrb	r3, [r1], #1
-	ands	r3, #~0x20		@ a space or a small letter
-	beq	1b
-	ldrb	ip, [r4], #1
-	cmp	r3, ip
-	bne	3f
-	cmp	r3, #'=' & ~0x20
-	bne	1b
-	subs	r0, #TRACK_TEXT - OWNER_TEXT
-	cmp	r2, #OWNER_SIZE - 1
-	it	hi
-	movhi	r2, #OWNER_SIZE - 1
-2:	ldrb	r3, [r1], #1
-	strb	r3, [r0], #1
-	subs	r2, #1
-	bne	2b
-	strb	r2, [r0]
-3:	pop	{r4, pc}
-	.balign	4
-comment_name:
-	.ascii	"ALBUMARTIST"
-	.byte	'=' & ~0x20
 
 @ Stock sorts and groups albums, artists and genres by the first 8 letters. After each of these sorts, sort the songs with the
 @ same 8 letters by the whole name, and albums with one name by the number of the album artist. Give them new keys. The code
@@ -490,4 +450,72 @@ compare:
 	tst	r0, #ENTRY - 1		@ keeps the carry flag
 	bne	1b
 2:	bx	lr
+	.pool
+
+@ Stock keeps one byte of the sort number of each song. Use all of it, from the library, for the sort within the albums.
+	.equ SORT_KEYS, 0x128000	@ free from the sort by title to the one within the albums
+	.equ TITLE_KEYS, 0x1c		@ from STATE: points to the place of each title in the alphabet
+	.section .p18081436, "ax"
+	.balign	4
+call_keys:
+	movw	r3, #:lower16:0x1cc10e29	@ keys
+	movt	r3, #:upper16:0x1cc10e29
+	blx	r3
+	b	call_keys + 0x18081456 - 0x18081436
+	.org	0x18
+	ldr	r4, [pc, #0x84]		@ unchanged
+	b	call_keys
+
+@ Compare the songs whose numbers are at r0 and r1. The sign of r0 is the result
+	.section .p1cc10e00, "ax"
+	.balign	4
+	ldrh	r0, [r0]
+	ldrh	r1, [r1]
+	ldr	r2, =SORT_KEYS
+	ldrh	r3, [r2, r0, lsl #1]
+	ldrh	r2, [r2, r1, lsl #1]
+	subs	r3, r2
+	bne	1f
+	ldr	r2, =STATE
+	ldr	r2, [r2, #TITLE_KEYS]
+	ldrh	r3, [r2, r0, lsl #1]
+	ldrh	r2, [r2, r1, lsl #1]
+	subs	r3, r2
+1:	mov	r0, r3
+	bx	lr
+	.balign	4
+	.org	0x28
+keys:
+	push	{r2, r3, r4, r5, r6, lr}
+	ldr	r4, =STATE
+	mov	r6, #SECTOR
+	ldrh	r1, [r4, #FIRST_SECTOR]
+	lsls	r1, r1, #9
+	movs	r2, #0
+	movs	r0, #0xb		@ seek
+	bl	library
+	movs	r5, #0
+1:	ldrh	r0, [r4, #SONGS]
+	cmp	r5, r0
+	bhs	2f
+	movs	r0, #0xd		@ read two records
+	mov	r1, r6
+	mov	r2, #512
+	bl	library
+	ldrh	r0, [r6, #TRACK_NUMBER]
+	ldrh	r1, [r6, #0x100 + TRACK_NUMBER]
+	orr	r0, r0, r1, lsl #16
+	ldr	r1, =SORT_KEYS
+	str	r0, [r1, r5, lsl #1]
+	adds	r5, #2
+	b	1b
+2:	pop	{r2, r3, r4, r5, r6, pc}
+
+@ r0: function, r1 and r2: its arguments. Uses the caller's [sp]
+library:
+	str	r0, [sp]
+	ldr	r3, [r4, #LIBRARY]
+	ldr	r0, [r4, #FILE_SYSTEM_OFFSET]
+	ldr	ip, =0x11043f		@ the file system call
+	bx	ip
 	.pool

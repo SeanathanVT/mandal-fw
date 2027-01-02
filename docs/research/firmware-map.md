@@ -78,7 +78,9 @@ a unit's date-format setting was changed (YYYY-MM-DD → MM-DD-YYYY), the device
 (ADFU session), and the LFI re-dumped (`work/2026-12-24T13-48-44/`). The dump is
 **byte-identical** to the pre-change backup (sha256 `7bd8be19…908`, all 96,213 sectors).
 The LFI is factory software + factory provisioning only; user state lives elsewhere
-(outside the dumped LFI extent; where exactly is unmapped). **Confirmed.**
+(outside the dumped LFI extent). **Confirmed.** **Hypothesis:** it is in the 12 MB settings area that a
+[USB write clears](adfu-dump-design.md#what-a-write-does), because a flash resets the settings. A dump of that area before and
+after a change would confirm it.
 
 ## Device comparisons
 
@@ -130,7 +132,7 @@ way to start another upgrade from its menu. Only flashing the stock package woul
 
 - ~~Does the device write user-modifiable state into the LFI at runtime?~~ **Resolved
   2026-12-24: no.** Setting-change experiment: date format changed, power-cycled,
-  re-dumped — byte-identical to the pre-change backup (see above). Where user settings
-  are actually stored (outside the LFI extent) is unmapped; not needed for patch safety.
+  re-dumped — byte-identical to the pre-change backup (see above). A flash
+  resets the settings all the same ([recovery.md](../recovery.md#6-result-of-the-human-test)).
 - **What exactly differs in the 12 files?** They are factory provisioning, but the precise
   deltas (especially `config.ap` at equal size) are unmapped.

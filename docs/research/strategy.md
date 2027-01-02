@@ -5,6 +5,10 @@ Status: **approved** 2026-12-18; Phase 3 executed the same day — results in
 Phase 2 decision tree; every claim tagged **Confirmed** (evidence) or **Hypothesis**
 (what would confirm it). Predecessor: [INVESTIGATION.md](../INVESTIGATION.md).
 
+> **The plan as approved, not the current procedure.** Do not flash the stock package with the vendor tool, as Phase 4 below
+> suggests: [recovery.md](../recovery.md) explains why and has the tested way. The first patch is the
+> [player patch](player-metadata.md#the-patch), not one of the Phase 5 candidates.
+
 ## Branch: RTOS blob
 
 **Confirmed.** The firmware is an Actions Semiconductor USDK130 blob environment on a

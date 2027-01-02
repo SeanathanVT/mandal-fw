@@ -252,7 +252,8 @@ transmitter mode announces `0x2f042c` (`0xbf059f7c`), a VCR that also offers net
 - Services Audio and Capturing. BlueZ gives an audio source Capturing as well (`get_uuid_mask` in `src/adapter.c`).
 
 **Confirmed** (emulator): the module's function returns the new value in transmitter mode, and the stock headset value in receiver mode.
-**Hypothesis:** a receiver shows a fitting icon and connects as before. A connection to each receiver would confirm it.
+**Confirmed** (spare unit, 2026-12-30): a laptop, a car and a Bluetooth speaker connect with it.
+**Hypothesis:** a receiver shows a fitting icon. One that showed the wrong icon for the stock player would confirm it.
 
 ### Compared with the specification
 
@@ -300,17 +301,17 @@ the position to a laptop. The Bluetooth speaker asks for the numbers, and never 
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
-- **Memory use is one allocation of 844 bytes**, kept until a restart, from the module's heap of 7 pages of
+- **Memory use is one allocation of 840 bytes** (844 in `avrcp-debug`), kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
   the next command. The [player list](#player-list) adds 280 bytes, only once a receiver opens its channel. An upgrade needs three free pages. **Confirmed** (emulator): the module's updater still
   completes with both allocations, and with the log. **Hypothesis:** enough pages are free in normal use.
   Reading that byte on a running module would confirm it.
-- **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes, and
-  the notices take up to 264 of the work queue's 1,280 (`0xbf076d20`), 280 in `avrcp-debug`, both without the
+- **Stack use is small.** The longest new path on the UART thread takes 308 of its 2,048 bytes, 316 in `avrcp-debug`, and
+  the notices take up to 268 of the work queue's 1,280 (`0xbf076d20`), both without the
   module's own buffer allocation. Requests that
-  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack. The player list takes up to 372 bytes of that stack, and
-  the stock answer to a service record request takes 644 (**Confirmed**, emulator).
+  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack. The player list takes up to 404 bytes of that stack. An
+  answer to a service record request takes 644 in the stock image, and 732 with the patch's longer record (**Confirmed**, emulator).
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 309 bytes.
 - **The host sends UTF-8.** `mengine.ap` (`0x1a1718a0`) converts UTF-16 tags to UTF-8, passes
@@ -329,7 +330,7 @@ the position to a laptop. The Bluetooth speaker asks for the numbers, and never 
   adding that time itself, or needs something else from the module.
 - **The first notice comes with the first song.** The player opens the audio stream on connecting and sends
   silence. The replies hold no attributes until a song starts.
-- **The title is always the file name, and the player cuts long text.** Both happen in the player, before the module
+- **With the stock player, the title is always the file name, and long text is cut.** Both happen in the player, before the module
   gets the text. Cause, limits and a player patch: [player-metadata.md](player-metadata.md).
 - **The second version of `avrcp` runs** (version code `0x70704`). The speaker's app shows title, artist and
   album; its web app shows no album. A laptop reads the play status and position from version code `0x70707`.
@@ -500,6 +501,6 @@ Each step needs the human's approval and stops the sequence if it fails. Each ne
 2. The original, rebuilt by `module_check.py --restore`: Bluetooth works as it did before `dump`. This proves the
    way back, for as long as the module starts and accepts upgrades. It needs a backup through the board, so the
    spare unit cannot do it.
-3. `avrcp`: a receiver shows title, artist and album, and follows track changes. **Installed** on the spare unit, second
-   version; all three appear in the speaker's app.
-4. `avrcp-debug`: logs what a receiver and the module exchange. **Installed** on the spare unit.
+3. `avrcp`: a receiver shows title, artist and album, and follows track changes. **Done** on the spare unit;
+   all three appear in the speaker's app. The installed version: [STATUS.md](STATUS.md#next-needs-the-human).
+4. `avrcp-debug`: logs what a receiver and the module exchange. **Done** on the spare unit.

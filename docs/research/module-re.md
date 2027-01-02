@@ -81,7 +81,7 @@ the M3PL.
 
 **Open observation:** the blob decodes as 22 consecutive `svc` traps; whether
 that is an OS syscall sequence or data is unresolved, and it does not gate the
-repack pipeline (the round trip already proves the updater accepts our package).
+repack pipeline (the package passes a replay of the updater's checks; no player has installed it).
 
 **Hypothesis:** the placement difference is a linker/build artifact (same
 source, different build). Would confirm: vendor build IDs or a matching
