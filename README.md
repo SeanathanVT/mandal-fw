@@ -1,6 +1,10 @@
 # Mandal
 
-Firmware research toolkit and patcher for the AGPTEK M3PL digital audio player.
+> Firmware research toolkit and patcher for the AGPTEK M3PL digital audio player
+
+(The project name is a Star Wars deep cut: MandalMotors made the M3-A Scyk interceptor; M3-A → M3PL.)
+
+## Overview
 
 Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 
