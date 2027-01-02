@@ -35,7 +35,7 @@
 ### Task 1: Find the player and switch it to recovery
 
 **Files:**
-- Create: `mandal/__init__.py` (`__version__ = "0.1.0"`, `ROOT` = the clone as a `Path`), `mandal/device.py`
+- Create: `mandal/__init__.py` (`version()` from the git tag, `ROOT` = the clone as a `Path`), `mandal/device.py`
 - Test: `tests/test_mandal_device.py`
 
 **Interfaces:**
@@ -130,7 +130,7 @@ Behavior that the signatures do not show:
 | `fetch` | `bash tools/fetch_firmware.sh` |
 | `backup` | `enter_recovery()`, `adfu_dryrun.py <fw> <data>/sessions`, takes the path from the line `full logical backup: PATH  sha256 HASH`, `store.add_backup` |
 | `backup --use PATH` | `store.add_backup` only |
-| `build [--version V]` | `player_patch.py <fw> <data>/builds/<timestamp> --from-device <backup> --version V`, default `__version__`, records `built` |
+| `build [--version V]` | `player_patch.py <fw> <data>/builds/<timestamp> --from-device <backup> --version V`, default `version()`, records `built` |
 | `flash [--yes]` | writes `built` |
 | `undo [--yes]` | writes the backup file itself |
 | `flash` or `undo` with `--retry session\|restart` | writes the `pending` image |
@@ -160,7 +160,7 @@ Rules for `flash` and `undo`:
 - [ ] **Step 2: Run** `python3 -m unittest tests.test_mandal_cli -v`. Expected: import error.
 - [ ] **Step 3: Implement `mandal/cli.py` and `mandal/__main__.py`.**
 - [ ] **Step 4: Run the tests.** Expected: OK.
-- [ ] **Step 5: Add `pyproject.toml`.** Build backend `setuptools==84.2.1`, name `mandal`, dynamic version from `mandal.__version__`, `requires-python = ">=3.10"`, license `GPL-3.0-only`, packages `["mandal"]`, script `mandal = "mandal.cli:main"`.
+- [ ] **Step 5: Add `pyproject.toml`.** Build backend `setuptools==84.2.1`, name `mandal`, version `0`, because the real one is the git tag, `requires-python = ">=3.10"`, license `GPL-3.0-only`, packages `["mandal"]`, script `mandal = "mandal.cli:main"`.
 - [ ] **Step 6: Write `tools/setup.sh`** in the style of `tools/fetch_firmware.sh`.
   1. Check `git make cc curl bsdtar sha256sum udisksctl arm-none-eabi-as arm-none-eabi-objdump`, the header `libusb-1.0/libusb.h` with `cc -E`, and `python3 -m venv`. List everything missing at once, and print one install command:
      - `dnf`: `git make gcc curl bsdtar udisks2 libusb1-devel arm-none-eabi-binutils-cs python3`
@@ -182,7 +182,7 @@ Each write needs its own approval. The spare has the player patch on it, so this
 - [ ] `mandal backup`. Expected: the read works, and the result is refused as "already patched".
 - [ ] `mandal undo`. Expected: `DONE`, and System Info shows `AGP-M3-V1.0`.
 - [ ] `mandal backup`. Expected: the same hash as the stock backup.
-- [ ] `mandal build`, then `mandal flash`. Expected: `DONE`, and System Info shows `MDL-0.1.0`.
+- [ ] `mandal build`, then `mandal flash`. Expected: `DONE`, and System Info shows `MDL-` and the version that `mandal build` printed.
 - [ ] Record the results in `docs/recovery.md` section 6 and `docs/research/STATUS.md`, including that stock over a patched image works.
 
 If a write stops, leave the player connected and switched on, and run the `--retry` command that is shown.

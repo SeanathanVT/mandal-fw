@@ -105,7 +105,7 @@ class TestBackup(DataFolder):
             start, end = player_patch.version_span(data)
             data[start:end] = b"MDL-dev".ljust(end - start, b"\0")
             return bytes(data)
-        self.refused(self.changed("CONFIG.BIN", edit), "already patched")
+        self.refused(self.changed("CONFIG.BIN", edit), r"already patched .*\n.*System Info shows MDL-dev")
 
     def test_damaged_backup_is_refused(self):
         self.refused(self.stock[:-512], "damaged or incomplete")

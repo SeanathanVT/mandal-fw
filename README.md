@@ -8,7 +8,7 @@
 
 Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 
-**Status: experimental.** The patches run on one test unit, and there is no installer or release yet. The Bluetooth part replaces the firmware of a separate chip. That firmware cannot be backed up without opening the case, and a failed update can leave Bluetooth dead for good. Progress: [docs/research/STATUS.md](docs/research/STATUS.md).
+**Status: experimental.** The patches run on one test unit, and the releases have no installer. The Bluetooth part replaces the firmware of a separate chip. That firmware cannot be backed up without opening the case, and a failed update can leave Bluetooth dead for good. Progress: [docs/research/STATUS.md](docs/research/STATUS.md).
 
 ## Features
 
@@ -52,7 +52,7 @@ Most of this works on the test unit. These parts have only passed simulated test
 
 ## Install
 
-There is no release yet. You build both parts yourself on Linux and write them to the player, at your own risk. Do not use a player you need. Only the test unit's stock version, 20250704, is supported.
+The releases contain only source code. You build both parts yourself on Linux and write them to the player, at your own risk. Do not use a player you need. Only the test unit's stock version, 20250704, is supported.
 
 **Set up once.** The script checks for the packages it needs and offers to install them on systems with `dnf` or `apt`. It also downloads and builds [`actions_flash`](https://github.com/ilyakurdyukov/actions_flash), the USB tool:
 
@@ -78,7 +78,7 @@ Do not unplug the player or switch it off until `flash` or `undo` prints `DONE`.
 
 **Several players:** finish one before you connect the next, and run `backup`, `build` and `flash` for each. They all look the same over USB, so `mandal status` shows what was installed last on any of them.
 
-Settings > About Player > System Info then shows `MDL-` and the version. Backups are kept in `~/.local/share/mandal`. Details and risks: [player guide](docs/recovery.md#5-stock-reflash-test).
+Settings > About Player > System Info then shows `MDL-` and the version, such as `MDL-0.7.0`, or `MDL-0.7.0+2` if you built two commits after that release. Backups are kept in `~/.local/share/mandal`. Details and risks: [player guide](docs/recovery.md#5-stock-reflash-test).
 
 **Install the Bluetooth part,** which is optional: [module guide](docs/module-flash.md). Read its risks first: the first flash erases the original Bluetooth firmware for good, unless you opened the case and backed it up.
 

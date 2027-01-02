@@ -12,7 +12,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from mandal import ROOT, __version__, device, job, store
+from mandal import ROOT, device, job, store, version
 
 import repack
 
@@ -91,15 +91,16 @@ def backup(args):
 
 def build(args):
     need_stock()
+    number = args.version or version()
     state = store.load()
     lfi = need_file(state.get("backup"), "mandal backup")
     log = job.log_path("build")
     out = store.data_dir() / "builds" / log.stem
-    code = job.run("player_patch.py", [str(STOCK), str(out), "--from-device", str(lfi), "--version", args.version], log, args.lock)
+    code = job.run("player_patch.py", [str(STOCK), str(out), "--from-device", str(lfi), "--version", number], log, args.lock)
     need(code == 0, "the build failed. Log: %s" % log)
     image = out / "FWIMAGE.FW"
-    store.save({**state, "built": {"path": str(image), "sha256": repack.sha256(image.read_bytes()), "version": args.version}})
-    print("Ready to write version %s. Run: mandal flash" % args.version)
+    store.save({**state, "built": {"path": str(image), "sha256": repack.sha256(image.read_bytes()), "version": number}})
+    print("Ready to write version %s. Run: mandal flash" % number)
     return 0
 
 
@@ -159,11 +160,12 @@ def status(args):
         print(json.dumps({**state, "connected": connected, "running": running}, indent=2, ensure_ascii=False))
         return 0
     installed = state.get("installed")
-    version = installed and ("stock" if installed["version"] == "stock" else "MDL-" + installed["version"])
+    shown = installed and ("stock" if installed["version"] == "stock" else "MDL-" + installed["version"])
     print("Player     %s" % {"normal": "connected", "recovery": "connected, in USB recovery", None: "not connected"}[connected])
-    print("Installed  %s" % ("%s on %s (last installed with this tool, on any player)" % (version, installed["date"][:10]) if installed else "nothing with this tool yet"))
+    print("Installed  %s" % ("%s on %s (last installed with this tool, on any player)" % (shown, installed["date"][:10]) if installed else "nothing with this tool yet"))
     print("Backup     %s" % (state["backup"]["path"] if "backup" in state else "none yet"))
     print("Built      %s" % (state["built"]["version"] if "built" in state else "nothing yet"))
+    print("This copy  %s" % version())
     if running:
         print("\nAnother mandal command is still running. Leave the player plugged in and switched on.")
     elif "pending" in state:
@@ -181,7 +183,7 @@ def parser():
     p = sub.add_parser("backup", help="back up the player over USB, which only reads")
     p.add_argument("--use", metavar="PATH", help="use this existing backup instead")
     p = sub.add_parser("build", help="build the patched firmware from the backup")
-    p.add_argument("--version", default=__version__, help="shown as MDL-<version>, at most 7 characters (default: %(default)s)")
+    p.add_argument("--version", help="shown as MDL-<version>, at most 7 characters (default: the release tag of this copy)")
     for name, text in (("flash", "WRITE the patched firmware to the player"), ("undo", "WRITE the backup to the player, which removes the patch")):
         p = sub.add_parser(name, help=text)
         p.add_argument("--yes", action="store_true", help="do not ask first")

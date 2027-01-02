@@ -11,8 +11,9 @@ from test_mandal_store import ROOT, DataFolder
 
 import adfu_flash
 import repack
-from mandal import __version__, cli, store
+from mandal import cli, store
 
+VERSION = "0.7.0"
 DONE = "\nWriting. x\n\nDONE. Now: power switch OFF"
 UNFINISHED = "\nWriting. x\nSTOP: x\n" + adfu_flash.KEEP_ON
 NOT_WRITTEN = "STOP: x\n" + adfu_flash.NOT_WRITTEN
@@ -27,6 +28,7 @@ class TestCommands(DataFolder):
         self.fw.touch()
         for target, name, new in (
             (cli, "STOCK", self.fw),
+            (cli, "version", lambda: VERSION),
             (cli.device, "mode", lambda: self.mode),
             (cli.device, "enter_recovery", self.enter_recovery),
             (cli.job, "run", self.run_job),
@@ -104,7 +106,7 @@ class TestCommands(DataFolder):
         self.assertIn("mandal backup", out)
         backup, image = self.ready()
         built = store.load()["built"]
-        self.assertEqual(built, {"path": image, "sha256": repack.sha256(Path(image).read_bytes()), "version": __version__})
+        self.assertEqual(built, {"path": image, "sha256": repack.sha256(Path(image).read_bytes()), "version": VERSION})
         self.mandal("build", "--version", "1.2")
         script, args = self.jobs[0]
         self.assertEqual((script, args[0], args[2:]), ("player_patch.py", str(self.fw), ["--from-device", backup, "--version", "1.2"]))
@@ -126,7 +128,7 @@ class TestCommands(DataFolder):
         self.assertEqual(self.pending["image"], image)  # known before the script starts
         state = store.load()
         self.assertNotIn("pending", state)
-        self.assertEqual((state["installed"]["version"], state["installed"]["sha256"]), (__version__, state["built"]["sha256"]))
+        self.assertEqual((state["installed"]["version"], state["installed"]["sha256"]), (VERSION, state["built"]["sha256"]))
 
     def test_flash_needs_a_build(self):
         self.assertIn("mandal build", self.mandal("flash")[1])
@@ -182,7 +184,7 @@ class TestCommands(DataFolder):
         self.log_text, self.code = DONE, 0
         self.assertEqual(self.mandal("flash", "--retry", "session")[0], 0)
         self.assertEqual(self.jobs, [self.flash_args(image, backup, "--retry", "session")])
-        self.assertEqual(store.load()["installed"]["version"], __version__)
+        self.assertEqual(store.load()["installed"]["version"], VERSION)
         self.assertNotIn("pending", store.load())
 
     def test_retry_keeps_the_backup_of_the_first_try(self):
@@ -289,7 +291,8 @@ class TestCommands(DataFolder):
         self.mode = "normal"
         self.mandal("flash")
         out = self.mandal("status")[1]
-        self.assertIn("MDL-" + __version__, out)
+        self.assertIn("MDL-" + VERSION, out)
+        self.assertIn("This copy  0.7.0\n", out)
         self.assertIn("last installed with this tool, on any player", out)
 
     def test_other_systems(self):

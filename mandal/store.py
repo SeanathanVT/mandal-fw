@@ -2,6 +2,7 @@
 
 import json
 import os
+import struct
 from pathlib import Path
 
 import player_patch
@@ -42,6 +43,16 @@ def save(state):
     _replace(data_dir() / "state.json", json.dumps(state, indent=2, ensure_ascii=False).encode())
 
 
+def _shown_version(files):
+    """What System Info shows with this firmware, as a sentence, or nothing if it cannot be read."""
+    try:
+        config = files[player_patch.CONFIG.upper()]
+        start, end = player_patch.version_span(config)
+    except (KeyError, struct.error, SystemExit):
+        return ""
+    return "\nSystem Info shows %s with it." % config[start:end].rstrip(b"\0").decode("ascii", "replace")
+
+
 def add_backup(lfi, fw):
     """Keep a backup as the image for undo. Refuses one that is damaged or not stock."""
     try:
@@ -64,7 +75,8 @@ def add_backup(lfi, fw):
         player_patch.patch_version(config, "check")
     except SystemExit as e:
         raise SystemExit("error: this backup was not kept, because it cannot undo the patch.\n"
-                         "It is from a player that is already patched or has another firmware (%s).\n\n%s" % (str(e).removeprefix("error: "), hint))
+                         "It is from a player that is already patched or has another firmware (%s).%s\n\n%s"
+                         % (str(e).removeprefix("error: "), _shown_version(files), hint))
     digest = repack.sha256(data)
     path = data_dir() / "backups" / (digest + ".bin")
     path.parent.mkdir(exist_ok=True)

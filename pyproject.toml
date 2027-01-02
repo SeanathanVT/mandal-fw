@@ -8,13 +8,10 @@ description = "Firmware patcher for the AGPTEK M3PL digital audio player"
 readme = "README.md"
 license = "GPL-3.0-only"
 requires-python = ">=3.10"
-dynamic = ["version"]
+version = "0"  # unused: mandal takes its version from the git tag
 
 [project.scripts]
 mandal = "mandal.cli:main"
 
 [tool.setuptools]
 packages = ["mandal"]
-
-[tool.setuptools.dynamic]
-version = { attr = "mandal.__version__" }
