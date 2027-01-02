@@ -48,6 +48,11 @@ class TestRecord(DataFolder):
             with self.assertRaisesRegex(SystemExit, "state.json"):
                 store.load()
 
+    def test_unreadable_backup_file(self):
+        for path in (self.tmp / "none.bin", self.tmp):
+            with self.assertRaisesRegex(SystemExit, "error: cannot read .*%s" % path.name):
+                store.add_backup(path, STOCK)
+
 
 @unittest.skipUnless(STOCK.exists(), "needs firmware/m3pl-20250704.fw")
 class TestBackup(DataFolder):

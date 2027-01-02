@@ -44,7 +44,10 @@ def save(state):
 
 def add_backup(lfi, fw):
     """Keep a backup as the image for undo. Refuses one that is damaged or not stock."""
-    data = Path(lfi).read_bytes()
+    try:
+        data = Path(lfi).read_bytes()
+    except OSError as e:
+        raise SystemExit("error: cannot read %s: %s" % (lfi, e.strerror))
     try:
         if len(data) < 0x2000 or len(data) != repack.lfi_device_extent(data):
             raise ValueError("wrong size")
