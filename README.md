@@ -76,6 +76,8 @@ source .venv/bin/activate   # in each new terminal
 
 Do not unplug the player or switch it off until `flash` or `undo` prints `DONE`. Closing the terminal does not stop a write. If one fails, leave the player connected and run the command that is shown.
 
+**Several players:** finish one before you connect the next, and run `backup`, `build` and `flash` for each. They all look the same over USB, so `mandal status` shows what was installed last on any of them.
+
 Settings > About Player > System Info then shows `MDL-` and the version. Backups are kept in `~/.local/share/mandal`. Details and risks: [player guide](docs/recovery.md#5-stock-reflash-test).
 
 **Install the Bluetooth part,** which is optional: [module guide](docs/module-flash.md). Read its risks first: the first flash erases the original Bluetooth firmware for good, unless you opened the case and backed it up.

@@ -204,6 +204,21 @@ class TestCommands(DataFolder):
         self.assertIn("Leave the player plugged in and switched on", out)
         self.assertNotIn("switch it off", out)
 
+    def test_retry_asks_for_the_same_player(self):
+        """Players cannot be told apart over USB, and a retry does not compare the player with the backup."""
+        self.ready()
+        self.log_text = UNFINISHED
+        self.assertIn("same player", self.mandal("flash")[1])
+        self.jobs.clear()
+        self.answer = "no"
+        code, out = self.mandal("flash", "--retry", "session")
+        self.assertEqual((code, self.jobs), (1, []))
+        self.assertIn("same player", out)
+        self.assertIn("Leave the player plugged in and switched on", out)
+        self.assertIn("pending", store.load())
+        self.mandal("flash", "--retry", "session", "--yes")
+        self.assertEqual(len(self.jobs), 1)
+
     def test_missing_image_of_an_interrupted_write(self):
         _, image = self.ready()
         self.log_text = UNFINISHED
@@ -275,7 +290,7 @@ class TestCommands(DataFolder):
         self.mandal("flash")
         out = self.mandal("status")[1]
         self.assertIn("MDL-" + __version__, out)
-        self.assertIn("last installed with this tool", out)
+        self.assertIn("last installed with this tool, on any player", out)
 
     def test_other_systems(self):
         with mock.patch.object(cli.sys, "platform", "darwin"):

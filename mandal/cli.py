@@ -22,6 +22,9 @@ BEFORE_WRITING = """This writes the player's firmware.
 - Charge the player fully, and use a computer that will not go to sleep.
 - Do not unplug the player or switch it off until you see DONE.
 """
+BEFORE_RETRY = """This writes the image of the interrupted write again.
+Connect the same player. All players look the same over USB, and a retry cannot check which one it is.
+"""
 
 
 def need(ok, message):
@@ -47,6 +50,7 @@ def retry_command(pending):
 
 def unfinished(pending):
     return ("The last write did not finish. Leave the player plugged in and switched on, and run: %s\n"
+            "Use the same player. Do not connect another one until this is done.\n"
             "Only if it was already unplugged or switched off, use --retry restart instead." % retry_command(pending))
 
 
@@ -119,9 +123,10 @@ def write(args):
         pending = {"action": args.command, "image": entry["path"], "sha256": entry["sha256"], "backup": state["backup"]["path"],
                    "version": entry.get("version", "stock")}
 
-    if not args.retry and not args.yes:
-        print(BEFORE_WRITING)
-        need(input("Type yes to go on: ").strip() == "yes", "stopped, nothing was written")
+    if not args.yes:
+        print(BEFORE_RETRY if args.retry else BEFORE_WRITING)
+        need(input("Type yes to go on: ").strip() == "yes",
+             "stopped, nothing was written" + (" this time.\n" + unfinished(pending) if args.retry else ""))
     if args.retry and device.mode() == "recovery":
         pass  # where the interrupted write left it
     elif args.retry == "session":
@@ -156,7 +161,7 @@ def status(args):
     installed = state.get("installed")
     version = installed and ("stock" if installed["version"] == "stock" else "MDL-" + installed["version"])
     print("Player     %s" % {"normal": "connected", "recovery": "connected, in USB recovery", None: "not connected"}[connected])
-    print("Installed  %s" % ("%s on %s (last installed with this tool)" % (version, installed["date"][:10]) if installed else "nothing with this tool yet"))
+    print("Installed  %s" % ("%s on %s (last installed with this tool, on any player)" % (version, installed["date"][:10]) if installed else "nothing with this tool yet"))
     print("Backup     %s" % (state["backup"]["path"] if "backup" in state else "none yet"))
     print("Built      %s" % (state["built"]["version"] if "built" in state else "nothing yet"))
     if running:

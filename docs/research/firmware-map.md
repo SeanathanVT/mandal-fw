@@ -64,6 +64,8 @@ Inspected the actual bytes. **Confirmed:**
 
 - `sn.txt` = `SN487662000` — **already present in the stock `.fw`**, so it is a
   factory/batch value, not a per-unit serial. The device carries the same one.
+- The USB serial number is not per-unit either. **Confirmed** (2027-01-02, `/sys/bus/usb/devices/*/serial` in normal mode): two players
+  both report `CA4512482ADF0FEEEE`, which ends with the ID in the image header. Players cannot be told apart by it.
 - `setting.ini` = `[LANG] CHI=19 / TRI=20 / END=2` — language default.
 - `config.txt` — GBK button map ("//按钮参数 5 play 4 prev 6 next 10 vol …").
 - `config.spc` — GBK app/display config.
