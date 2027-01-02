@@ -140,8 +140,7 @@ reconfiguration routine around a shared init, and none of the extra opcodes is
 erase (`0xd060`) or program (`0x80`) — the only two content-changing opcodes in the
 a02-os ground-truth table (`nand_gate.py`). Two independent lines of evidence:
 
-1. **Opcode level.** The a02-os store sweep (`work/probe/writer_funcs.py`, output
-   `/tmp/opencode/writer_funcs.out`) attributes all 45 extra `+0x20` stores across
+1. **Opcode level.** The a02-os store sweep (`work/probe/writer_funcs.py`) attributes all 45 extra `+0x20` stores across
    the 9 failing drivers to 16 distinct opcodes; none is `0xd060`/`0x80`. (A `0x4b`
    seen earlier is an argument word at `+0x24`, not an opcode.)
 2. **Pattern level (RE).** Ghidra decompile + objdump show each issuing function

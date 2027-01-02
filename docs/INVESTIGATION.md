@@ -130,14 +130,14 @@ All results script-verified (the tool exits nonzero on any failed check):
 |---|---|---|
 | `.fw` no-op re-encrypt | byte-identical, sha256 `2fb58b38…` = manifest pin | byte-identical, sha256 `45b19845…` = a02-os pin |
 | LFI build (FWIMAGE.FW) | 141 files, dir sum `0x6eaec5ff`, size `0x2ef9600`, sha256 `8b9a6eb7…` | 147 files, dir sum `0x3f85b825`, size `0x383f800`, sha256 `221e6b23…` |
-| LFI vs real-device control | — (no M3PL device data yet) | **dir sum + size equal a02-os's `STOCK_LFI_DIR_SUM`/`STOCK_LFI_SIZE`, read from a real A02 player's NAND** |
+| LFI vs real-device control | with `--from-device`, byte-identical to the unit's own backup (2026-12-24) | **dir sum + size equal a02-os's `STOCK_LFI_DIR_SUM`/`STOCK_LFI_SIZE`, read from a real A02 player's NAND** |
 | UPGRADE.HEX + updater-check replay | pass, sha256 `04767f8f…`, 49,299,456 B | pass, sha256 `93bb9023…` |
 | ATJ2127 encrypt∘decrypt identity | probe sector pass | same |
 
 ~~NAND-ID membership check (unit's NAND unknown — board photos pending)~~ **Done 2026-12-23:**
 the dry-run hardware scan reported the unit's NAND ID `8984643ca5000000`, which matches a
 `flash_id.bin` record (slot 0x8080). Still not verified: device-side acceptance of the M3PL
-UPGRADE.HEX (Phase 4/5, human flash).
+UPGRADE.HEX. The player's menus do not offer that upgrade ([recovery.md](recovery.md#2-on-device-self-update-upgradehex)).
 
 ## 9. Open questions and next steps
 
@@ -156,8 +156,8 @@ UPGRADE.HEX (Phase 4/5, human flash).
    The dry-run's hardware scan reported the fitted NAND ID `8984643ca5000000`, which matches
    exactly one `flash_id.bin` record (slot 0x8080).
 3. **Phase 5 first patch** ([research/first-patch.md](research/first-patch.md)): `alarm1.mp3`
-   vetted and build-verified, then dropped (2026-12-29). The first patch to flash is the
-   [player patch](research/player-metadata.md#the-patch), after the stock reflash test.
+   vetted and build-verified, then dropped (2026-12-29). The first patch is the
+   [player patch](research/player-metadata.md#the-patch), which runs on the spare unit.
 4. ~~Human items~~ all resolved or declined: `lsusb` `10d6:1101` (2026-12-18); ADFU PID `10d6:10d6`
    (2026-12-20); board photos declined (2026-12-19); firmware version `20250704` confirmed; REA
    installed (2026-12-19). ~~A second M3PL firmware version for key-derivation cross-validation~~

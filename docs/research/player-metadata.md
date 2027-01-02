@@ -1,7 +1,8 @@
 # Track metadata in the player
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
-**It runs on one spare unit (2026-12-29)**. The tests below cover each fix of the tag reader with at least one song. Most damaged tags and rare combinations only pass their emulator tests.
+**It runs on one spare unit (2026-12-29)**. The tests below cover each fix of the tag reader on that unit with at least one song. Most damaged tags and rare combinations only pass their emulator tests.
+So do the newest changes, which no player has run yet: [STATUS.md](STATUS.md#next-needs-the-human), item 22.
 
 **Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
 tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
@@ -382,9 +383,9 @@ setup header behind the comments, or the comments if they have a page of their o
 
 ### Damaged files
 
-**Confirmed** (emulator): the stock parsers never return for some damaged files. An M4A file that ends before its tags do and a FLAC file that ends
-inside its picture are enough, so an incomplete download can freeze the player. Stock reads tags only while a receiver is connected and
-during the library scan. The patched engine reads them at every song start, so without a fix it would freeze more often.
+**Confirmed** (emulator): the stock parsers never return for some damaged files. An M4A file that ends in the sound, before its tags, and a FLAC file that ends
+inside its picture are enough, so an incomplete download can freeze the player. All four copies of the stock reader do this. The stock
+engine reads tags only while a receiver is connected. The patched one reads them at every song start, so without a fix it would freeze more often.
 
 [`guard.s`](../../patches/player_tags/guard.s) counts the reads of a parser. It ends the parser at the first read past the end of the file, or
 after 16,384 reads. **Confirmed** (spare unit, 2026-12-30): the library scan and playback get past both kinds of file, and both

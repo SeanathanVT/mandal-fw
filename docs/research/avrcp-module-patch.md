@@ -330,7 +330,7 @@ the position to a laptop. The Bluetooth speaker asks for the numbers, and never 
   adding that time itself, or needs something else from the module.
 - **The first notice comes with the first song.** The player opens the audio stream on connecting and sends
   silence. The replies hold no attributes until a song starts.
-- **The title is always the file name, and the player cuts long text.** Both happen in the player, before the module
+- **With the stock player, the title is always the file name, and long text is cut.** Both happen in the player, before the module
   gets the text. Cause, limits and a player patch: [player-metadata.md](player-metadata.md).
 - **The second version of `avrcp` runs** (version code `0x70704`). The speaker's app shows title, artist and
   album; its web app shows no album. A laptop reads the play status and position from version code `0x70707`.

@@ -27,8 +27,8 @@ ideally serves AVRCP track metadata. A new host OS achieves neither:
    it, and the missing AVRCP response is in the module firmware. Replacing the host OS does not
    change that ([bluetooth.md](bluetooth.md#avrcp-analysis)).
 
-**What is realistic is what this repo already does: patch the stock firmware** (data-only
-patches, strings, themes, module behaviour). A custom bare-metal/RTOS replacement OS in the
+**What is realistic is what this repo already does: patch the stock firmware**, of the
+player and of the Bluetooth module. A custom bare-metal/RTOS replacement OS in the
 a02-os mould is *theoretically* possible on this SoC family — there is a working precedent on
 sibling hardware — but it is a large reverse-engineering effort and **still would not deliver
 AVRCP metadata.**
@@ -248,11 +248,10 @@ project — and it leaves the AVRCP-metadata goal untouched.
 
 ## What is achievable (and what this repo already does)
 
-1. **Patch the stock firmware** — the realistic, valuable path. Data-only patches (alarm sound,
-   language tables, themes), string/UI changes, and (with RE effort) behaviour patches in the 22
-   `.ap` modules. The repack round trip is already script-verified
-   ([INVESTIGATION.md](../INVESTIGATION.md) §8, [first-patch.md](first-patch.md)). This improves
-   the device within its hardware limits and is fully reversible by reflash.
+1. **Patch the stock firmware** — the realistic, valuable path. The [player patch](player-metadata.md#the-patch) changes
+   seven of the 22 `.ap` modules and runs on a spare unit. Data-only patches (alarm sound, language
+   tables, themes) are possible too. This improves the device within its hardware limits. A reflash of
+   the stock image should undo it, which is [untested](../recovery.md#6-result-of-the-human-test).
 2. **AVRCP absolute volume**: works (`BTSTACK_AVRCP_VOLUME_SYNC = 1`). **Confirmed.**
 3. **A custom bare-metal/RTOS replacement OS** — theoretically possible (a02-os precedent), large
    effort, **no AVRCP metadata**, performance capped by the silicon. Only worth it if the goal is
@@ -265,10 +264,9 @@ project — and it leaves the AVRCP-metadata goal untouched.
 **Do not pursue an OS replacement as a route to AVRCP metadata.** The missing code is in the
 module firmware, not the host. If AVRCP track metadata is a hard requirement, the options are:
 
-1. **Accept the limitation** and use the patchable surface (what this repo does): improve the
-   stock player within its hardware limits.
-2. **Patch the module firmware** ([avrcp-module-patch.md](avrcp-module-patch.md)), once its
-   gates are met.
+1. **Patch the module firmware** ([avrcp-module-patch.md](avrcp-module-patch.md)). This repo does that, and
+   it works on a spare unit. Its [gates](avrcp-module-patch.md#gates-before-any-flash) apply to any other unit.
+2. **Accept the limitation** and patch only the player.
 3. **Choose different hardware** for AVRCP metadata — e.g. a device whose BT stack is host-side
    and patchable (Koensayr's Y1 / MediaTek model), or a device that already serves AVRCP
    metadata.

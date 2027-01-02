@@ -477,7 +477,7 @@ class TestFormats(unittest.TestCase):
                 self.assertTrue(artist == "Unknown Artist" or "Mi6".startswith(artist), (size, artist))
 
     def test_damaged_files_end(self):
-        """The stock parsers loop forever on these. A song still downloading ends early, too."""
+        """The stock parsers loop forever on all but "in a long atom". A song still downloading ends early, too."""
         def atom(name, data):
             return struct.pack(">I", len(data) + 8) + name + data
 

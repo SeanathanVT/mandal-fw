@@ -71,4 +71,4 @@ These are the flash drivers loaded during an ADFU session. Each driver correspon
 - a02-os `tools/flash/adfu_prep.py`: vendor ADFU procedure (port target)
 - a02-os `tools/unbrick/nand_gate.py`: fail-closed read-only proof (gate semantics)
 - [strategy.md](strategy.md): Phase 2 branch decision (RTOS blob, Actions us215a)
-- [recovery.md](../recovery.md): recovery paths (vendor forced-flash, UPGRADE.HEX self-update)
+- [recovery.md](../recovery.md): recovery paths (over USB, or with the vendor tool)

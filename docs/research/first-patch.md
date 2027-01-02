@@ -1,6 +1,6 @@
 # First patch — candidate vetting (Phase 5 prep)
 
-Status: **dropped 2026-12-29.** The [player patch](player-metadata.md#the-patch) is the first patch to flash. The candidates
+Status: **dropped 2026-12-29.** The [player patch](player-metadata.md#the-patch) is the first patch, and runs on the spare unit. The candidates
 below are kept for reference.
 
 ## Constraint that shapes every candidate
