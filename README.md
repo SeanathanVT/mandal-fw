@@ -39,7 +39,7 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Pairing with a code, which some cars require
 - The player appears as `AGPTEK M3PL`, a portable audio player. Stock appears as `ZS285AH_TARNS`, a video recorder that is also a phone
 
-Most of this works on the test unit. These parts have only passed simulated tests: the low battery status, albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs, longer titles, longer names with accents, genres of over 17 letters, album artists that start with the same 11 letters, curly quotes, genres stored as a number, the number of tracks from some formats, and the latest fixes for M4A, WMA and APE files. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
+Most of this works on the test unit. These parts have only passed simulated tests: the low battery status, and the number of tracks and the longest titles over Bluetooth from some formats. The full list, compared with stock, and what is still being tested: [feature status](docs/features.md).
 
 ## Known limitations
 

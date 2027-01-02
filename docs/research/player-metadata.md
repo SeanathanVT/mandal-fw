@@ -2,7 +2,6 @@
 
 How the player reads, stores, shows and sends song tags, and a patch for its main faults.
 **It runs on one spare unit (2026-12-29)**. The tests below cover each fix of the tag reader on that unit with at least one song. Most damaged tags and rare combinations only pass their emulator tests.
-So do the newest changes, which no player has run yet: [STATUS.md](STATUS.md#next-needs-the-human), item 22.
 
 **Confirmed** (spare unit, 2026-12-30, human test with 18 generated songs): an album with two discs plays in order, and genres from ID3v2.2 and M4A files,
 tags of WAV files (`INFO` and ID3, after the sound), and accents in Ogg and APE files show correctly in the lists.
@@ -25,6 +24,15 @@ a Bluetooth speaker shows the names of those played to it. They cover:
 - [Emoji](#utf-8) in M4A and ID3v2.4, and Latin-1 in FLAC, M4A and ID3v2.4. Cyrillic and Japanese in Ogg and APE, and UTF-8 in a WAV file
 - Artists and albums that start with a [space](#spaces) in FLAC, M4A, WMA and MP3
 - [Album artists](#album-artist) in ID3v2.2, ID3v2.4, WAV and APE files
+
+**Confirmed** (spare unit, 2027-01-02, human test with 322 generated songs): these show correctly in the lists and on the Now playing screen, and the built-in speaker, the headphone jack and Bluetooth work.
+
+- [Sort numbers](#sort-numbers): albums with 120 tracks, with discs of 45 and 5 tracks, with ten discs, and with tracks 250 to 261 are in order. So are WMA tracks stored as `1/12` to `10/12`, and M4A songs on disc 100 or without a track number
+- [Text limits](#text-limits): titles of 100 letters end at the same place in FLAC, Ogg, M4A, WMA, APE, MP3 and WAV files. An artist of 27 letters and a genre of 26, both with accents, are shown in full in these formats
+- [Windows punctuation](#windows-punctuation): an album with curly quotes and a dash in its name is one entry for 11 songs in these formats, also with the control characters that bad conversions leave
+- [Genre numbers](#genre-numbers): `17` is `Rock` and `128` is `Club-House` in each format. `80s Pop` in an APE tag is shown as written, also after an empty field
+- [Album artists](#album-artist): albums with one name stay apart for `The Rolling Stones` and `The Rolling Band`, and for two Japanese names. Spaces around a name and blank names make no difference
+- An M4A file without an artist is under `Unknown Artist`, and an MP3 with each frame twice shows the first ones
 
 Date: 2026-12-29. Firmware 20250704. Addresses starting with `0x18` to `0x1d` are overlay addresses
 ([how `.ap` files map](#overlays)). What the Bluetooth module does with the tags:

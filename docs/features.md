@@ -12,12 +12,12 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Song titles | Always the file name | The title from the song's tags. The file name is used only if there is none | Verified on device |
 | Album order | Often alphabetical by file name | By track number | Verified on device |
 | Albums with several discs | Discs are mixed together | Disc 1 first, then disc 2 | Verified on device |
-| Albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs | Often in the wrong order | By disc and track number, up to 64 discs with 1,023 tracks each | Emulator only |
+| Albums with 100 or more tracks, more than 36 tracks on a disc or more than 7 discs | Often in the wrong order | By disc and track number, up to 64 discs with 1,023 tracks each | Verified on device |
 | Genres in older MP3 files (ID3v2.2) | Shown as unknown | Read from the file | Verified on device |
 | Tags in WAV files | Not read, so the file name is shown | Title, artist, album, genre and track number, with accents and non-English letters | Verified on device |
-| Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters. Names with other letters than Western European ones, or with emoji, can still end after 12 | Verified on device, except for the longer names with accents or curly quotes and genres of over 17 letters |
+| Long artist, album and genre names in the lists | Cut after 12 letters in many files, such as FLAC, M4A and newer MP3 files | Up to 27 letters. Names with other letters than Western European ones, or with emoji, can still end after 12 | Verified on device |
 | Similar names, such as "Greatest Hits 1980" and "Greatest Hits 1990" | One entry for all names with the same first 8 letters | One entry for each name | Verified on device |
-| Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Artists whose names start with the same 25 letters count as one, or 11 letters in other alphabets than Western European ones. Compilations stay whole | Verified on device, except for artists that start with the same 11 letters |
+| Albums with the same name by different artists | One entry, with the songs mixed | One entry for each album artist, if the songs have that tag. Artists whose names start with the same 25 letters count as one, or 11 letters in other alphabets than Western European ones. Compilations stay whole | Verified on device |
 | Track and disc numbers in Ogg files | Not read | Read from the file | Verified on device |
 | FLAC and Ogg files with long lyrics or a large cover in their tags, and long texts in APE tags | Tags stored after them can be missing | Read from the file | Verified on device |
 | A few Ogg files, depending on the sizes in their first pages | All tags are missing | Read from the file | Verified on device |
@@ -32,14 +32,14 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Artist and album names that start with a space, in many files | Only the first letter is shown | The whole name, without the space | Verified on device |
 | MP3 files with old ID3v1 tags | Full fields run on into the next one, and a long comment can give a wrong track number | Shown correctly | Verified on device |
 | Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Verified on device |
-| Track numbers such as `3/12` in WMA files | Read as another number, so the album is out of order | Read correctly | Emulator only |
-| APE tags with an empty field | The tags after it are missing | Read from the file | Emulator only |
-| Genres that start with a digit in APE tags | Another genre is shown, such as `SouthernRock` for `80s Pop` | Shown as written | Emulator only |
-| Genres stored as a number, such as `17` or `(17)` | The name is shown for a few files only | The name in every format, such as `Rock` | Emulator only |
-| Genre numbers from 127 to 147 | The name of another genre, or none | The right name | Emulator only |
-| Curly quotes, dashes and `€` in tags | FLAC, M4A and newer MP3 files that were converted from older MP3 files can show a wrong character | The same character in every format | Emulator only |
-| Long titles | The file name is shown instead | Up to 55 letters in the lists and 91 on the Now playing screen, the same in every format. Titles with other letters than Western European ones, or with emoji, can end after 26 and 44 | Emulator only |
-| M4A files without an artist | Listed under `Unknown Author` | Listed under `Unknown Artist`, as in the other formats | Emulator only |
+| Track numbers such as `3/12` in WMA files | Read as another number, so the album is out of order | Read correctly | Verified on device |
+| APE tags with an empty field | The tags after it are missing | Read from the file | Verified on device |
+| Genres that start with a digit in APE tags | Another genre is shown, such as `SouthernRock` for `80s Pop` | Shown as written | Verified on device |
+| Genres stored as a number, such as `17` or `(17)` | The name is shown for a few files only | The name in every format, such as `Rock` | Verified on device |
+| Genre numbers from 127 to 147 | The name of another genre, or none | The right name | Verified on device |
+| Curly quotes, dashes and `€` in tags | FLAC, M4A and newer MP3 files that were converted from older MP3 files can show a wrong character | The same character in every format | Verified on device, except for `€` |
+| Long titles | The file name is shown instead | Up to 55 letters in the lists and 91 on the Now playing screen, the same in every format. Titles with other letters than Western European ones, or with emoji, can end after 26 and 44 | Verified on device, except for titles with other letters or emoji |
+| M4A files without an artist | Listed under `Unknown Author` | Listed under `Unknown Artist`, as in the other formats | Verified on device |
 | Genre in M4A files | Often missing | Read from the file | Verified on device |
 | Accents and non-English letters in Ogg and APE files | Garbled | Shown correctly | Verified on device |
 | Libraries with more than 2,048 songs | Some albums play in the wrong order | By track number | Verified on device |
