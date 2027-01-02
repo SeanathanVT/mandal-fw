@@ -62,10 +62,11 @@ def enter_recovery(timeout=30):
             raise SystemExit("error: cannot unmount %s, close every program that uses the player\n%s" % (disk, r.stderr.strip()))
     print("Switching the player to USB recovery...")
     r = subprocess.run(["./actions_dump", "--id", "10d6:1101", "adfu_reboot"], cwd=tool, capture_output=True, text=True)
-    if r.returncode:
-        raise SystemExit("error: the switch to USB recovery failed. If access was denied, run: bash tools/setup.sh\n%s" % (r.stdout + r.stderr).strip())
-    end = time.monotonic() + timeout
+    # The player can restart before it answers, which the tool reports as an error. What counts is whether it switched.
+    end = time.monotonic() + (min(timeout, 10) if r.returncode else timeout)
     while mode() != "recovery":
         if time.monotonic() > end:
+            if r.returncode:
+                raise SystemExit("error: the switch to USB recovery failed. If access was denied, run: bash tools/setup.sh\n%s" % (r.stdout + r.stderr).strip())
             raise SystemExit("error: the player did not switch to USB recovery. Now: switch it off, unplug it, switch it on and connect it again")
         time.sleep(0.5)

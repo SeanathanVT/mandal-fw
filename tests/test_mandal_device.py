@@ -88,6 +88,12 @@ class TestDevice(unittest.TestCase):
         self.assertIn("tool output", error)
         self.assertIn("bash tools/setup.sh", error)
 
+    def test_player_that_restarts_before_it_answers(self):
+        """actions_dump then reports LIBUSB_ERROR_IO, but the switch worked."""
+        calls, error = self.enter(["normal", "normal", None, "recovery"], codes=(0, 1))
+        self.assertIsNone(error)
+        self.assertEqual(calls, [self.SWITCH])
+
     def test_switch_timeout(self):
         self.assertIn("did not switch", self.enter(["normal"])[1])
 
