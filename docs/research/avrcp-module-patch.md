@@ -301,17 +301,17 @@ the position to a laptop. The Bluetooth speaker asks for the numbers, and never 
   send key events (`0x2e`, `0x2f`) was found in `btengine.ap` (20250704).
 - **The pointer's address is free.** `0xbfc2b53c` is the alignment gap between the end of `.bss` and the
   next object. Its only reference is the startup clear's end marker.
-- **Memory use is one allocation of 844 bytes**, kept until a restart, from the module's heap of 7 pages of
+- **Memory use is one allocation of 840 bytes** (844 in `avrcp-debug`), kept until a restart, from the module's heap of 7 pages of
   2 KiB. The firmware panics when that heap runs out (`0xbf074b18`), so the patch reads the free page count
   (`0xbfc2923c`) first. With fewer than two free pages, the module runs without metadata and tries again at
   the next command. The [player list](#player-list) adds 280 bytes, only once a receiver opens its channel. An upgrade needs three free pages. **Confirmed** (emulator): the module's updater still
   completes with both allocations, and with the log. **Hypothesis:** enough pages are free in normal use.
   Reading that byte on a running module would confirm it.
-- **Stack use is small.** The longest new path on the UART thread takes 312 of its 2,048 bytes, and
-  the notices take up to 264 of the work queue's 1,280 (`0xbf076d20`), 280 in `avrcp-debug`, both without the
+- **Stack use is small.** The longest new path on the UART thread takes 308 of its 2,048 bytes, 316 in `avrcp-debug`, and
+  the notices take up to 268 of the work queue's 1,280 (`0xbf076d20`), both without the
   module's own buffer allocation. Requests that
-  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack. The player list takes up to 372 bytes of that stack, and
-  the stock answer to a service record request takes 644 (**Confirmed**, emulator).
+  the patch passes on take up to 64 bytes more than in the stock image, on a 1,536-byte stack. The player list takes up to 404 bytes of that stack. An
+  answer to a service record request takes 644 in the stock image, and 732 with the patch's longer record (**Confirmed**, emulator).
 - **Replies fit.** Network buffers are 680 bytes (10 in the pool, descriptor `0xbfc25234`). The longest
   reply is 309 bytes.
 - **The host sends UTF-8.** `mengine.ap` (`0x1a1718a0`) converts UTF-16 tags to UTF-8, passes

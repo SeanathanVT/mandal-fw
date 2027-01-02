@@ -34,7 +34,7 @@ What the patches change, compared with stock firmware 20250704. What they do not
 | Damaged or half-downloaded songs | Some can freeze the player | The song's file name is shown, or the tags found so far | Verified on device |
 | Track numbers such as `3/12` in WMA files | Read as another number, so the album is out of order | Read correctly | Emulator only |
 | APE tags with an empty field | The tags after it are missing | Read from the file | Emulator only |
-| Genres that start with a digit in APE tags | Another genre is shown, such as `Gothic` for `80s Pop` | Shown as written | Emulator only |
+| Genres that start with a digit in APE tags | Another genre is shown, such as `SouthernRock` for `80s Pop` | Shown as written | Emulator only |
 | Genres stored as a number, such as `17` or `(17)` | The name is shown for a few files only | The name in every format, such as `Rock` | Emulator only |
 | Genre numbers from 127 to 147 | The name of another genre, or none | The right name | Emulator only |
 | Curly quotes, dashes and `€` in tags | FLAC, M4A and newer MP3 files that were converted from older MP3 files can show a wrong character | The same character in every format | Emulator only |

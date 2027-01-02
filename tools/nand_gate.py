@@ -1,7 +1,7 @@
 """Fail-closed binary scanner that proves the patched flash driver cannot write NAND.
 
-This is the read-only safety gate required before the ADFU flash backup (hard rule 2)
-and before any write-capable tooling exists. Design and ground truth:
+This is the read-only safety gate of the ADFU flash backup (hard rule 2), see
+tools/adfu_dryrun.py. Design and ground truth:
 docs/research/adfu-dump-design.md (M3PL); ported from the a02-os nand_gate.py.
 
 The scan (no capstone needed, just arm-none-eabi-objdump):

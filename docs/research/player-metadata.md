@@ -74,7 +74,7 @@ text to UTF-8 (`0x1a1718a0`) and hands it to `btengine.ap` ([bluetooth.md](bluet
 5. **Similar names merge.** Each list groups by the first 8 bytes of its own field, ignoring case. The album list looks at the album name alone: "Greatest Hits 1980"
    and "Greatest Hits 1990" become one album, and so do equal names by two artists. "The Beatles" and "The Beatles Revival Band" become one artist.
 6. **Songs after number 2,048 lose their track number.** The scan writes the track numbers in blocks and never writes the last, partial one (end of `0x18041234`).
-   In a library of 2,200 songs, 16 albums play in title order. With 2,040 songs, none does.
+   In a library of 110 albums with 20 songs each, the last 8 albums play in title order. With 2,040 songs, none does.
 
 The order of faults 1 and 2 matters: with only the title fixed, those albums would play in alphabetical order.
 
@@ -419,7 +419,7 @@ The artist and genre lists are right too. The headphone jack, the built-in speak
 
 **Not measured:** the exact scan time. The scan reads one more sector for each song in a group of similar names, in each of the three lists.
 On the spare unit, the difference was not noticeable (human tests, before and with the [album artist](#album-artist)). With the album artist, the album list also needs this for names that fit in the 8 letters:
-in the emulator, 400 songs in 40 such albums take 800 reads instead of 400. A library with thousands of similar names is untested.
+in the emulator, the sorts of 400 songs in 40 such albums read 400 sectors for the albums, 400 for one longer genre name that all songs share and 200 for the [sort numbers](#sort-numbers). Stock reads none. A library with thousands of similar names is untested.
 
 ### Album artist
 

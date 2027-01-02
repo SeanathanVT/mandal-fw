@@ -2,8 +2,7 @@
 
 Talks to no device: it reads the git-ignored stock flash drivers under work/ and
 grounds the gate's constants in the real binaries rather than the design doc. The
-stock->patched step here is exactly what the follow-on read-only ADFU dry-run will
-reuse.
+stock->patched step here is the one that tools/adfu_dryrun.py uses.
 """
 
 import sys

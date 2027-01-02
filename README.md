@@ -23,6 +23,7 @@ Mandal patches stock firmware that you supply. It does not ship vendor binaries.
 - Genres from M4A and older MP3 files, and names for genres stored as a number, such as `(17)`
 - Accents, other alphabets, curly quotes and emoji no longer turn into wrong or repeated letters. The player may not be able to draw every emoji
 - Names no longer run into each other, shrink to one letter or show the album artist by mistake
+- M4A files without an artist are listed under `Unknown Artist`, as in the other formats. Stock has `Unknown Author` for them
 - Damaged or half-downloaded songs no longer freeze the player
 - System Info shows the Mandal version
 
